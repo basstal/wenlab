@@ -1,0 +1,4 @@
+rules:
+  spellcheck: 0
+context:
+  codeblock: 0

@@ -1,0 +1,53 @@
+# AGENTS.md
+
+本仓库保存中文写作规范，以及检查 Markdown 文档质量的只读审计工具。多数任务是撰写、修订或审阅文档；其余是维护 `tools/docs-audit/` 中的 PowerShell 审计脚本。
+
+## 仓库地图
+
+- `docs/` — 写作规范，也是 Gate 的默认检查范围。
+  - [通用写作规范](docs/通用写作规范.md)：修改或审阅任何文档前先读。
+  - [当前状态文档写作规范](docs/当前状态文档写作规范.md)：文档描述当前有效的事实、方案或约束时（如工具说明、SOP、架构设计、简历）另外遵循。
+  - [Agent 写作备忘](docs/agent写作备忘.md)：按文章类型确定审阅重点。
+  - [AGENTS.md 编写规范](<docs/AGENTS.md 编写规范.md>)：修改本文件的依据。
+  - `dictionary.txt`：CSpell 的 wenlab 兜底词典，审计任何项目时都会加载；某个项目特有的专业词写进该项目自己的 `docs/dictionary.txt`。
+- `tools/docs-audit/` — Markdown 审计工具。
+  - `G1.ps1`、`G2.ps1`、`G3.ps1`：三级 Gate 入口。
+  - `DocsAudit.psm1`：编排逻辑，负责查找工具、核对固定版本、运行检查和汇总结果。
+  - `ReviewArtifacts.ps1`、`Open-Comparison.ps1`：生成审阅包，打开 Beyond Compare 比对。
+  - `.autocorrectrc`、`rumdl.toml`、`cspell.json`、`.prettierrc.json`、`prettier-plugin-asterisk-emphasis.mjs`（让 Prettier 的斜体符合 rumdl MD049）、`.vale.ini`、`styles/Wenlab/`、`lychee.toml`：各工具配置。
+  - `tests/`：模拟测试与真实工具测试。
+  - `docs/`：工具用法与依赖安装说明。
+- `.tmp/docs-audit/` — Gate 和测试的报告输出。`reports/` 是旧版输出目录，已不再写入。
+
+## 验证
+
+修改文档后：
+
+```powershell
+# 修改 docs/ 下的文档后
+pwsh -NoProfile -File ./tools/docs-audit/G1.ps1
+# 提交前
+pwsh -NoProfile -File ./tools/docs-audit/G2.ps1
+# 默认范围只有 docs/；检查其他目录或单个文件时用 -Path
+pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path tools/docs-audit/docs
+pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path AGENTS.md
+```
+
+退出码 0 才算通过；1 表示文档质量问题，2 表示缺工具、版本不符或配置故障。Gate 通过不代表语义审校完成，仍需按写作规范通读。G3 会访问文档中的外部网址，只在发布前或用户要求时运行。
+
+修改审计脚本后：
+
+```powershell
+# 模拟 CLI 响应，覆盖编排与故障分支
+pwsh -NoProfile -File ./tools/docs-audit/tests/Test-DocsAudit.ps1
+# 真实工具与本机回环 HTTP 服务
+pwsh -NoProfile -File ./tools/docs-audit/tests/Test-RealTools.ps1
+# 任意范围的审阅包、重复运行与过期预览拒绝
+pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ReviewArtifacts.ps1
+# wenlab 兜底词典、项目词典缺失警告、-Dictionary 附加与缺失报错
+pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectDictionary.ps1
+```
+
+修改 `DocsAudit.psm1` 或 Gate 入口后运行全部四个测试；只修改 `ReviewArtifacts.ps1` 或 `Open-Comparison.ps1` 时，至少运行 `Test-ReviewArtifacts.ps1`。
+
+修复审计脚本的缺陷时，先在 `tests/` 中找到或补充能复现问题的场景并确认它失败；修复后重新运行同一测试，再运行上述回归测试。
