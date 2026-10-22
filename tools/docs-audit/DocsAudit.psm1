@@ -98,7 +98,7 @@ function Get-AuditExecutable {
     $local = Join-Path $script:Root ".tools/docs-audit/$Name.exe"
     if (Test-Path -LiteralPath $local -PathType Leaf) { return $local }
     $command = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $command) { throw "Missing executable: $Name. See tools/docs-audit/docs/Nexus 依赖与安装说明.md; automatic installation is disabled." }
+    if (-not $command) { throw "Missing executable: $Name. See docs/Nexus 依赖与安装说明.md; automatic installation is disabled." }
     return $command.Source
 }
 
@@ -110,7 +110,7 @@ function Get-NpmAuditTool {
         throw 'Node.js >=22.18.0 is required.'
     }
     $folder = Join-Path $PSScriptRoot "node_modules/$Package"
-    if (-not (Test-Path -LiteralPath (Join-Path $folder 'package.json'))) { throw "Missing $Package@$Version. See tools/docs-audit/docs/Nexus 依赖与安装说明.md; automatic installation is disabled." }
+    if (-not (Test-Path -LiteralPath (Join-Path $folder 'package.json'))) { throw "Missing $Package@$Version. See docs/Nexus 依赖与安装说明.md; automatic installation is disabled." }
     $metadata = Get-Content -LiteralPath (Join-Path $folder 'package.json') -Raw | ConvertFrom-Json
     if ($metadata.version -ne $Version) { throw "$Package requires $Version; found $($metadata.version)." }
     $bin = if ($metadata.bin -is [string]) { $metadata.bin } else { $metadata.bin.PSObject.Properties[$Package].Value }

@@ -9,6 +9,8 @@
   - [当前状态文档写作规范](docs/当前状态文档写作规范.md)：文档描述当前有效的事实、方案或约束时（如工具说明、SOP、架构设计、简历）另外遵循。
   - [Agent 写作备忘](docs/agent写作备忘.md)：按文章类型确定审阅重点。
   - [AGENTS.md 编写规范](<docs/AGENTS.md 编写规范.md>)：修改本文件的依据。
+  - [Markdown 审计入口](<docs/Markdown 审计入口.md>)：Gate 的参数、检查内容、退出码、报告与审阅包结构。
+  - [Nexus 依赖与安装说明](<docs/Nexus 依赖与安装说明.md>)：工具固定版本、Nexus 来源与安装步骤。
   - `dictionary.txt`：CSpell 的 wenlab 兜底词典，审计任何项目时都会加载；某个项目特有的专业词写进该项目自己的 `docs/dictionary.txt`。
 - `tools/docs-audit/` — Markdown 审计工具。
   - `G1.ps1`、`G2.ps1`、`G3.ps1`：三级 Gate 入口。
@@ -16,7 +18,6 @@
   - `ReviewArtifacts.ps1`、`Open-Comparison.ps1`：生成审阅包，打开 Beyond Compare 比对。
   - `.autocorrectrc`、`rumdl.toml`、`cspell.json`、`.prettierrc.json`、`prettier-plugin-asterisk-emphasis.mjs`（让 Prettier 的斜体符合 rumdl MD049）、`.vale.ini`、`styles/Wenlab/`、`lychee.toml`：各工具配置。
   - `tests/`：模拟测试与真实工具测试。
-  - `docs/`：工具用法与依赖安装说明。
 - `.tmp/docs-audit/` — Gate 和测试的报告输出。`reports/` 是旧版输出目录，已不再写入。
 
 ## 验证
@@ -29,8 +30,8 @@ pwsh -NoProfile -File ./tools/docs-audit/G1.ps1
 # 提交前
 pwsh -NoProfile -File ./tools/docs-audit/G2.ps1
 # 默认范围只有 docs/；检查其他目录或单个文件时用 -Path
-pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path tools/docs-audit/docs
 pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path AGENTS.md
+pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path .
 ```
 
 退出码 0 才算通过；1 表示文档质量问题，2 表示缺工具、版本不符或配置故障。Gate 通过不代表语义审校完成，仍需按写作规范通读。G3 会访问文档中的外部网址，只在发布前或用户要求时运行。
