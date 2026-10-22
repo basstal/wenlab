@@ -1,24 +1,24 @@
 # AGENTS.md
 
-本仓库保存中文写作规范，以及检查 Markdown 文档质量的只读审计工具。多数任务是撰写、修订或审阅文档；其余是维护 `tools/docs-audit/` 中的 PowerShell 审计脚本。
+本仓库保存中文写作规范，以及检查 Markdown 文档质量的只读审计工具。多数任务是撰写、修订或审阅文档；其余是维护 `tools/docs-audit/` 中的审计脚本。
 
 ## 仓库地图
 
-- `docs/` — 写作规范，也是 Gate 的默认检查范围。
-  - [通用写作规范](docs/通用写作规范.md)：修改或审阅任何文档前先读。
-  - [当前状态文档写作规范](docs/当前状态文档写作规范.md)：文档描述当前有效的事实、方案或约束时（如工具说明、SOP、架构设计、简历）另外遵循。
-  - [Agent 写作备忘](docs/agent写作备忘.md)：按文章类型确定审阅重点。
-  - [AGENTS.md 编写规范](<docs/AGENTS.md 编写规范.md>)：修改本文件的依据。
-  - [Markdown 审计入口](<docs/Markdown 审计入口.md>)：Gate 的参数、检查内容、退出码、报告与审阅包结构。
-  - [Nexus 依赖与安装说明](<docs/Nexus 依赖与安装说明.md>)：工具固定版本、Nexus 来源与安装步骤。
-  - `dictionary.txt`：CSpell 的 wenlab 兜底词典，审计任何项目时都会加载；某个项目特有的专业词写进该项目自己的 `docs/dictionary.txt`。
-- `tools/docs-audit/` — Markdown 审计工具。
-  - `G1.ps1`、`G2.ps1`、`G3.ps1`：三级 Gate 入口。
-  - `DocsAudit.psm1`：编排逻辑，负责查找工具、核对固定版本、运行检查和汇总结果。
-  - `ReviewArtifacts.ps1`、`Open-Comparison.ps1`：生成审阅包，打开 Beyond Compare 比对。
-  - `.autocorrectrc`、`rumdl.toml`、`cspell.json`、`.prettierrc.json`、`prettier-plugin-asterisk-emphasis.mjs`（让 Prettier 的斜体符合 rumdl MD049）、`.vale.ini`、`styles/Wenlab/`、`lychee.toml`：各工具配置。
-  - `tests/`：模拟测试与真实工具测试。
-- `.tmp/docs-audit/` — Gate 和测试的报告输出。`reports/` 是旧版输出目录，已不再写入。
+- `docs/` — 写作规范、审计工具说明与 CSpell 兜底词典，也是 Gate 的默认检查范围
+  - [`docs/通用写作规范.md`](docs/通用写作规范.md) — 修改或审阅任何文档前先读
+  - [`docs/当前状态文档写作规范.md`](docs/当前状态文档写作规范.md) — 文档描述当前有效的事实、方案或约束时另外遵循
+  - [`docs/agent写作备忘.md`](docs/agent写作备忘.md) — 按文章类型确定审阅重点
+  - [`docs/AGENTS.md 编写规范.md`](<docs/AGENTS.md 编写规范.md>) — 修改本文件的依据
+  - [`docs/Markdown 审计入口.md`](<docs/Markdown 审计入口.md>) — Gate 的参数、检查内容、退出码与报告结构
+  - [`docs/Nexus 依赖与安装说明.md`](<docs/Nexus 依赖与安装说明.md>) — 工具固定版本、Nexus 来源与安装步骤
+  - `docs/dictionary.txt` — CSpell 兜底词典；某个项目特有的专业词写进该项目自己的 `docs/dictionary.txt`
+- `tools/docs-audit/` — Markdown 审计工具：Gate 入口、编排脚本、各检查工具的配置与测试
+  - `tools/docs-audit/G1.ps1`、`G2.ps1`、`G3.ps1` — 三级 Gate 入口
+  - `tools/docs-audit/DocsAudit.psm1` — 编排逻辑：查找工具、核对固定版本、运行检查、汇总结果
+  - `tools/docs-audit/ReviewArtifacts.ps1` — 生成诊断报告与审阅包
+  - `tools/docs-audit/Open-Comparison.ps1` — 打开 Beyond Compare 比对审阅包
+- `.tmp/` — 临时文件、一次性脚本、报告输出
+  - `.tmp/docs-audit/` — Gate 与测试的报告输出
 
 ## 验证
 
@@ -49,6 +49,16 @@ pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ReviewArtifacts.ps1
 pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectDictionary.ps1
 ```
 
-修改 `DocsAudit.psm1` 或 Gate 入口后运行全部四个测试；只修改 `ReviewArtifacts.ps1` 或 `Open-Comparison.ps1` 时，至少运行 `Test-ReviewArtifacts.ps1`。
+修改 `DocsAudit.psm1` 或 Gate 入口后运行全部四个测试；只修改 `ReviewArtifacts.ps1` 或 `Open-Comparison.ps1` 时，至少运行 `Test-ReviewArtifacts.ps1`；修改 `tools/docs-audit/` 下的 `.mjs` 脚本或各工具配置时，至少运行 `Test-RealTools.ps1` 和 `Test-ReviewArtifacts.ps1`。
 
 修复审计脚本的缺陷时，先在 `tests/` 中找到或补充能复现问题的场景并确认它失败；修复后重新运行同一测试，再运行上述回归测试。
+
+## 规则
+
+- 需要修改文档 frontmatter 中的“读者”“用途”“内容核心范围”“不涉及的范围”时，先只改 frontmatter 并说明变更，经用户确认后再修改正文；现有背景不足以确定这四项时，先询问用户，不凭空补写。
+- Gate 返回退出码 2 并提示缺工具或版本不符时，报告工具名、所需版本和错误信息后停止；不要从 Nexus 以外的来源安装，也不要修改 `DocsAudit.psm1` 或 `package.json` 中的固定版本来绕过。安装步骤见 [`docs/Nexus 依赖与安装说明.md`](<docs/Nexus 依赖与安装说明.md>)。
+- 一次性脚本与临时文件应输出到 .tmp/ 目录下，不要输出到 tools/docs-audit 或其他目录。
+
+## 修改范围
+
+- 修改审计脚本时，只改与当前任务直接相关的代码，不顺带重构、改名或引入新依赖；修订文档时，按 [`docs/通用写作规范.md`](docs/通用写作规范.md) 根据语义影响范围决定修改粒度，允许重写段落或章节，不为缩小 Diff 保留不合理的结构。
