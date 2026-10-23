@@ -1,10 +1,10 @@
 Authenticode
 AutoCorrect
-autocorrectrc
 autocorrectignore
+autocorrectrc
 bcpkg
-CheatSheetSeries
 ChatGPT
+CheatSheetSeries
 Codex
 CSpell
 Docusaurus
@@ -18,6 +18,7 @@ Nexus
 Obsidian
 OWASP
 PowerShell
+pyproject
 rumdl
 rustc
 textlint

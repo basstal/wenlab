@@ -82,7 +82,7 @@ Next.js 的根 AGENTS.md 开头先列出 `packages/`、`turbopack/`、`crates/`�
 
 ### 佐证：Kubernetes
 
-Kubernetes 不只要求“运行测试”，而是直接给出 `make test WHAT=./pkg/kubelet`、`make test-integration WHAT=./test/integration/scheduler`、`make verify` 和 `make update` 等带参数的命令，Agent 可以直接执行。
+Kubernetes 直接给出 `make test WHAT=./pkg/kubelet`、`make test-integration WHAT=./test/integration/scheduler`、`make verify` 和 `make update` 等带参数的命令，Agent 可以直接执行。
 
 ### 佐证：Next.js
 
@@ -101,7 +101,7 @@ Do not manually edit files under `Generated/`. Regenerate them with `dotnet run 
 
 Runtime assemblies must not reference `Editor` assemblies.
 
-Run `dotnet test Game.Tests` after modifying gameplay logic.
+Run `dotnet test Tests/Game.Tests.csproj` after modifying gameplay logic.
 
 Do not add a NuGet package if the same capability already exists under `Shared/`.
 ```

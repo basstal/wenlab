@@ -3,10 +3,12 @@
 "用途": "说明如何选择和运行 G1～G3、解读检查结果，并借助审阅包审阅格式修复"
 "内容核心范围":
   - "Gate 分级与执行时机：G1～G3 的检查内容、只读约束和网络访问范围。"
-  - "运行方式：默认范围、-Path 与 -ReportDirectory 参数、超时和报告目录结构。"
+  - "检查范围：默认范围、-Path 的文件清单规则与项目根目录的确定。"
+  - "项目级配置：.wenlab/ 下的项目词典与规则覆盖，以及 -Dictionary 附加词典。"
+  - "运行参数与报告：-ReportDirectory、-TimeoutSeconds、-Profiler，报告目录结构与诊断报告各节。"
   - "结果判定：退出码、FAIL/REVIEW/ERROR 的归类规则及人工复核要求。"
   - "审阅包与 GUI 比对：修复预览、Beyond Compare 专用会话和过期预览保护。"
-  - "各工具的配置取舍与审计脚本的测试命令。"
+  - "各工具的配置位置、配置取舍与审计脚本的测试命令。"
 "不涉及的范围":
   - "工具与依赖的安装、来源核验和固定版本记录。"
   - "文档语义审校、中文语病和跨文档一致性检查。"
@@ -27,7 +29,7 @@ Gate 通过不代表中文语病、跨文档语义冲突与内容重复已经审
 | G2   | 提交、合并前    | G1 + Vale 3.24.0 + lychee 0.24.2 离线文件与锚点检查            |
 | G3   | 发布前、定期 CI | G2 + lychee 在线 HTTP/HTTPS 与锚点检查                         |
 
-- 所有入口只读，不执行安装、自动修复、npx、Vale 包同步或外部规则下载。
+- 所有入口只读，不执行安装、自动修复、npx、Vale 包同步或外部规则下载。检查前后比较源文件 SHA256，出现变化时报告 ERROR。
 - G1、G2 不访问外部网址。G3 会访问文档引用的网址，相同 URL 在不同文件中可能重复请求。
 
 ## 运行
@@ -39,10 +41,14 @@ pwsh -NoProfile -File ./tools/docs-audit/G3.ps1
 # 指定检查范围和超时
 pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path "docs/Markdown 审计入口.md" -TimeoutSeconds 120
 # 检查其他目录或仓库中的文档，需使用绝对路径
-pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path D:/Documents/GitRepositories/MyObsidianVault
+pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path D:/Projects/other-repo
 # 记录各项检测及内部调用的耗时（G1、G3 同样支持）
 pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path docs -Profiler
 ```
+
+可从任意工作目录调用脚本的绝对路径。文件名通过参数数组传递，支持中文和空格。
+
+### 检查范围与项目根目录
 
 - 默认范围是本仓库 `docs` 目录下递归找到的所有 `.md`、`.markdown` 文件。
 - `-Path` 可以是任意目录、子目录或单个 Markdown 文件，不要求位于 Git 工作区中。相对路径按本仓库根目录解析；本仓库以外的范围用绝对路径指定。
@@ -51,22 +57,24 @@ pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path docs -Profiler
   - 其他目录（如 Git 仓库下的 `docs`，或不在 Git 中的目录）递归收集其中所有 Markdown，包括被 `.gitignore` 忽略的文件；只跳过名为 `.git` 和 `node_modules` 的目录、当次报告输出目录，以及符号链接或目录联接指向的目录。
   - `-Path` 是单个文件时只检查该文件。
 - 项目根目录：`-Path` 位于 Git 工作区中时取该工作区根目录，否则取 `-Path` 所在的目录本身。检查工具以项目根目录为工作目录运行，lychee 也以它为根目录解析以 `/` 开头的链接。
-- 报告默认仍写入本仓库的 `.tmp/docs-audit/`，不在被检查的仓库中写入任何文件。
-- `-ReportDirectory` 同样按仓库根目录解析，也支持绝对路径；指定的输出目录不会作为源文档再次扫描。
-- 可从任意工作目录调用脚本的绝对路径。文件名通过参数数组传递，支持中文和空格。
+- 不存在的路径和不含 Markdown 的范围返回 ERROR。
+- CSpell 通过 `--file-list`、lychee 通过 `--files-from` 读取本次 `input-files.txt`，清单为 UTF-8 无 BOM，每行一个绝对路径。Prettier 检查通过本地 `Check-Markdown.mjs` 读取 JSON 清单并调用已安装的 Prettier API。三者都只在命令行上传递清单路径，每种工具一次调用处理整份清单，也不自行扩大审计范围。
+
+### 项目级配置
+
 - 项目级配置统一放在项目根目录下的 `.wenlab/` 目录：`dictionary.txt` 为项目词典，`docs-audit.json` 为规则覆盖；其他位置的同名文件不会被读取。wenlab 仓库自身同样遵守这一规则。
 - CSpell 词典按三层叠加：wenlab 词典 [.wenlab/dictionary.txt](../.wenlab/dictionary.txt) 始终加载，作为兜底；审计 wenlab 自身时，它同时就是项目词典，只加载一次；被审计项目的 `.wenlab/dictionary.txt` 默认加载，不存在时在终端、`summary.json` 和 `diagnosis.md` 中给出警告，检查照常进行，警告不影响退出码；`-Dictionary` 再附加一个词典文件，不替换前两层，相对路径按项目根目录解析，文件不存在时返回 ERROR。
 - 被审计项目可用 `.wenlab/docs-audit.json` 按项目调整规则；文件不存在时使用默认规则，不发警告。格式为 JSON，只接受以下两项：
   - `rumdl.disable`：在 wenlab 的 rumdl 配置之上额外关闭的规则，如 `["MD025", "MD036"]`，通过 `--extend-disable` 传入。
   - `lychee.exclude`：不检查的链接，每项是一个正则表达式，匹配 lychee 解析后的完整地址（本地文件为 `file:///` 开头的百分号编码路径），通过 `--exclude` 传入。
   - 文件不是合法 JSON、出现其他字段、规则名不是 `MD` 加三位数字，或正则无法解析时，返回 ERROR。
-- `diagnosis.md` 在“打开 GUI 全量规则比对”之前用“配置与警告”一节集中列出：全部警告、项目根目录与 `.wenlab/` 位置、文件清单规则、实际使用的各层词典、项目审计配置中的覆盖项、Prettier 的 EditorConfig 与配置指纹，以及各工具基础配置所在目录。没有生成审阅包时，该节位于“重新运行”之前。
+
+### 运行参数
+
+- `-ReportDirectory` 指定报告输出目录，相对路径按本仓库根目录解析，也支持绝对路径；不指定时写入本仓库的 `.tmp/docs-audit/`。报告不会写入被检查的仓库，指定的输出目录也不会作为源文档再次扫描。
 - `-TimeoutSeconds` 默认 180 秒。逐文件调用使用此超时；清单检查及预览进程的超时为此值乘以该批文件数。检查进程的总超时不超过 PowerShell 进程等待接口支持的范围。批处理不能单独中断某个文件，超时会将整批判为执行故障。
-- CSpell 通过 `--file-list`、lychee 通过 `--files-from` 读取本次 `input-files.txt`，清单为 UTF-8 无 BOM，每行一个绝对路径。Prettier 检查通过本地 `Check-Markdown.mjs` 读取 JSON 清单并调用已安装的 Prettier API。三者都只在命令行上传递清单路径，不再按 128 个文件分批，也不自行扩大审计范围。
-- `summary.json` 中的 `ExitCodes` 按调用记录，`Batches` 保存各次调用对应的文件、退出码及超时信息；批次退出码不能当作每个文件的结果。Prettier 的逐文件 PASS、FAIL、ERROR 及耗时见 `prettier-check.json`，错误文件不会阻断同次进程中其他文件的检查。具体问题文件也保留在工具日志和诊断报告中。
 - `-Profiler` 启用可选的耗时统计。终端显示各工具总耗时，以及项目根目录定位与文件扫描、版本探测、逐文件或批量检测与预览调用的次数、合计、平均和最大耗时。失败、超时及启动异常也计时，不改变 Gate 的判定规则；默认关闭。
-- 不存在的路径和不含 Markdown 的范围返回 ERROR。
-- 检查前后比较源文件 SHA256，出现变化时报告 ERROR。
+- `-Dictionary` 附加一个项目词典，见“项目级配置”。
 
 ## 结果判定
 
@@ -90,22 +98,24 @@ Vale 逐篇检查，单篇文档出现执行故障（如 frontmatter 的 YAML �
 
 每次运行生成独立的报告目录 `.tmp/docs-audit/<Gate>/<UTC时间>-<运行ID>/`，不同运行互不覆盖，无论是否通过都会保存。目录中包含 `summary.json`、逐工具日志、lychee 原始 JSON，以及为当次范围生成的审阅包：
 
-“定位与修复建议”按实际执行的每项检查分别列出结果。AutoCorrect 提供文件、行列及原文和建议片段；CSpell 提供未知词及行列；rumdl、Vale 提供规则诊断，Vale 另列执行失败文件；Prettier 列出格式问题文件；lychee 列出来源、目标链接、状态及修复或人工复核建议。通过项明确标注通过，执行失败或无可解析定位时保留日志入口，不将其当作通过。
+| 文件/目录             | 用途                                                         |
+| --------------------- | ------------------------------------------------------------ |
+| `diagnosis.md`        | 本次诊断：各项检查的问题定位与修复建议、配置与警告、重跑命令 |
+| `repair-preview/`     | 按本次目录结构保存的 Prettier 格式修复副本，原文不改写       |
+| `comparison.json`     | 原始目录、当次预览、文件哈希和独立的比较会话名               |
+| `Open-Comparison.ps1` | 直接打开本次 Beyond Compare GUI 规则比对的脚本               |
 
-| 文件/目录             | 用途                                                   |
-| --------------------- | ------------------------------------------------------ |
-| `diagnosis.md`        | 本次诊断、rumdl 精确位置、逐项修复建议和工具证据链接   |
-| `repair-preview/`     | 按本次目录结构保存的 Prettier 格式修复副本，原文不改写 |
-| `comparison.json`     | 原始目录、当次预览、文件哈希和独立的比较会话名         |
-| `Open-Comparison.ps1` | 直接打开本次 Beyond Compare GUI 规则比对的脚本         |
+`diagnosis.md` 中的“定位与修复建议”按实际执行的每项检查分别列出结果。AutoCorrect 提供文件、行列及原文和建议片段；CSpell 提供未知词及行列；rumdl、Vale 提供规则诊断，Vale 另列执行失败文件；Prettier 列出格式问题文件；lychee 列出来源、目标链接、状态及修复或人工复核建议。通过项明确标注通过，执行失败或无可解析定位时保留日志入口，不将其当作通过。
+
+“打开 GUI 全量规则比对”之前的“配置与警告”一节集中列出：全部警告、项目根目录与 `.wenlab/` 位置、文件清单规则、实际使用的各层词典、项目审计配置中的覆盖项、Prettier 的 EditorConfig 与配置指纹，以及各工具基础配置所在目录。没有生成审阅包时，该节位于“重新运行”之前。
+
+`summary.json` 中的 `ExitCodes` 按调用记录，`Batches` 保存各次调用对应的文件、退出码及超时信息；批次退出码不能当作每个文件的结果。Prettier 的逐文件 PASS、FAIL、ERROR 及耗时见 `prettier-check.json`，错误文件不会阻断同次进程中其他文件的检查。具体问题文件也保留在工具日志和诊断报告中。
 
 全部 PASS 时，终端只显示各项检查结果和汇总。存在 FAIL、REVIEW 或 ERROR 时，汇总后打印“诊断与修复建议”及 `diagnosis.md` 的完整路径；审阅包可用时，再打印“打开 GUI 全量规则比对”及完整的启动命令。终端不打印报告目录，也不会自动打开 GUI。
 
-启用 `-Profiler` 后，终端额外输出耗时统计。`diagnosis.md` 汇总各工具与内部调用的耗时，`summary.json` 和额外生成的 `profile.json` 保存汇总及逐次调用明细，包括文件、耗时、退出码、超时和异常。统计使用墙钟时间，工具总耗时包含版本探测、逐文件检查与编排开销；审阅包生成耗时包含预览调用，不能重复相加。总耗时截至审阅包生成完毕，不包含最终报告序列化和落盘。报告末尾的重跑命令保留 `-Profiler` 和非默认超时参数。
+启用 `-Profiler` 后，终端额外输出耗时统计。`diagnosis.md` 汇总各工具与内部调用的耗时，`summary.json` 和额外生成的 `profile.json` 保存汇总及逐次调用明细，包括文件、耗时、退出码、超时和异常。统计使用墙钟时间，工具总耗时包含版本探测、逐文件检查与编排开销；审阅包生成耗时包含预览调用，不能重复相加。总耗时截至审阅包生成完毕，不包含最终报告序列化和落盘。Prettier 的检查与预览各有两层计时，彼此重叠，不能相加：`check` 为整个检查进程耗时，`check-api` 为其内部逐文件 API 与读文件耗时；`preview-batch` 为整个预览进程耗时，`preview` 为其内部逐文件 API 与读写耗时。报告末尾的重跑命令保留 `-Profiler`、非默认超时参数和 `-Dictionary`。
 
-预览通过本地脚本 `Format-Previews.mjs` 在一个 Node 进程内调用已安装的 Prettier API，只写入本次报告下的预览与诊断副本。逐文件状态、错误和耗时保存在 `prettier-preview.json`。Profiler 中 `preview-batch` 为整个预览进程耗时，`preview` 为其内部逐文件 API 与读写耗时，两者重叠，不能相加。格式化失败的文件保留原始副本，并继续处理后续文件。
-
-Profiler 中 Prettier 的 `check` 为整个检查进程耗时，`check-api` 为其内部逐文件 API 与读文件耗时，两者重叠，不能相加。检查 API 遵循固定配置、本地插件、忽略规则及 `.editorconfig`，不写入原文。
+Prettier 检查 API 遵循固定配置、本地插件、忽略规则及 `.editorconfig`，不写入原文。预览通过本地脚本 `Format-Previews.mjs` 在一个 Node 进程内调用已安装的 Prettier API，只写入本次报告下的预览与诊断副本；逐文件状态、错误和耗时保存在 `prettier-preview.json`。格式化失败的文件保留原始副本，并继续处理后续文件。
 
 ### 预览稳定性与配置保护
 
@@ -135,7 +145,7 @@ Profiler 中 Prettier 的 `check` 为整个检查进程耗时，`check-api` 为�
 ### Beyond Compare 比对
 
 - 程序位置保存在 [beyond-compare.json](../.wenlab/beyond-compare.json)，可用启动脚本的 `-BeyondComparePath` 参数或 `BEYOND_COMPARE_EXE` 环境变量覆盖。
-- 启动脚本在当次报告目录生成只含专用目录会话的 `.bcpkg` 设置包，自动导入后打开 GUI，无需手工创建会话。会话只包含 `*.md` 文件，使用"仅比较文件"视图隐藏不含 `*.md` 的文件夹，启用规则内容比较、关闭快速相同跳过、加载时展开全部子目录。
+- 启动脚本在当次报告目录生成只含专用目录会话的 `.bcpkg` 设置包，自动导入后打开 GUI，无需手工创建会话。会话只包含 `*.md` 文件，使用“仅比较文件”视图隐藏不含 `*.md` 的文件夹，启用规则内容比较、关闭快速相同跳过、加载时展开全部子目录。
 - 每次运行使用独立会话，避免串用其他目录的配置；不修改全局默认规则，不输出 Beyond Compare 日志或 HTML。
 - 启动前核对源文件、预览以及已记录的配置和插件 SHA256。内容已修改时拒绝打开旧预览，需重新运行 Gate。存在被隔离的预览时，启动脚本会提示先查看报告清单。
 - 目录比对的会话过滤器为 `*.md`，单文件范围的过滤器为该文件名。`.markdown` 文件仍会审计并生成预览，但不出现在比对窗口中。未进入本次文件清单的 Markdown（被跳过的目录，或在仓库根目录范围下被 Git 忽略的文件）可能在 GUI 中显示为单边项目，实际审计覆盖范围以 `comparison.json` 为准。
@@ -149,7 +159,10 @@ Profiler 中 Prettier 的 `check` 为整个检查进程耗时，`check-api` 为�
 
 - AutoCorrect：关闭代码块处理与内置拼写检查，使用 JSON 收集逐项诊断。2.16.3 的 JSON 模式即使发现问题也可能返回 0，因此 Gate 按诊断判定严格检查结果；日志与 `ExitCodes` 仍保留原生工具的实际退出码。
 - rumdl：使用 check 而非 fmt/fix，显式禁用代码块外部工具和磁盘缓存，并将配置警告视为执行错误。显式启用标题、围栏语言、引用、图片、表格和 GitHub 风格片段等结构规则，不启用长行与内联 HTML 限制。
-- Prettier：保留段落软换行，保留文件原有的 CRLF 或 LF 换行符（`endOfLine` 为 `auto`）；同一文件混用两种换行符时，Prettier 会按第一行统一并判为格式问题，这一行为无法通过配置关闭，不格式化代码块内容（与 AutoCorrect、rumdl 跳过代码块的做法一致，文档中故意写的反例不会被改写）。Prettier 本身固定用 `_` 输出斜体，没有对应配置项；项目通过本地插件 [prettier-plugin-asterisk-emphasis.mjs](../tools/docs-audit/prettier-plugin-asterisk-emphasis.mjs) 改为输出 `*`，与 rumdl MD049 的要求一致。斜体的首尾紧挨着另一个斜体或粗体时，插件保留 `_`，以免标记合并成 `**` 而改变含义；这种嵌套写法会被 rumdl 报出，应改写为不嵌套的形式。
+- Prettier：
+  - 保留段落软换行；不格式化代码块内容，与 AutoCorrect、rumdl 跳过代码块的做法一致，文档中故意写的反例不会被改写。
+  - 保留文件原有的 CRLF 或 LF 换行符（`endOfLine` 为 `auto`）。同一文件混用两种换行符时，Prettier 会按第一行统一并判为格式问题，这一行为无法通过配置关闭。
+  - Prettier 本身固定用 `_` 输出斜体，没有对应配置项；项目通过本地插件 [prettier-plugin-asterisk-emphasis.mjs](../tools/docs-audit/prettier-plugin-asterisk-emphasis.mjs) 改为输出 `*`，与 rumdl MD049 的要求一致。斜体的首尾紧挨着另一个斜体或粗体时，插件保留 `_`，以免标记合并成 `**` 而改变含义；这种嵌套写法会被 rumdl 报出，应改写为不嵌套的形式。
 - CSpell：同时使用随包词典、wenlab 词典、项目词典和 `-Dictionary` 附加的词典（见“运行”）。wenlab 词典只收录审计工具相关的专有名词；某个项目特有的专业词应写进该项目的 `.wenlab/dictionary.txt`。两类词典都只逐项收录经判断的专有名词，不批量接受未知词。
 - Vale：对 `.md` 和 `.markdown` 文件使用 `.wenlab/styles/Wenlab/` 的术语规则，既检查英文品牌名，也检查明确的中文术语，不依赖在线规则包。
 
