@@ -4,7 +4,7 @@
   "useGitignore": false,
   "ignorePaths": [],
   "dictionaryDefinitions": [
-    { "name": "wenlab", "path": "../../docs/dictionary.txt", "addWords": true }
+    { "name": "wenlab", "path": "./dictionary.txt", "addWords": true }
   ],
   "dictionaries": ["wenlab"],
   "ignoreRegExpList": ["/https?:\\/\\/[^\\s)]+/g"]

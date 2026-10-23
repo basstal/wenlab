@@ -1,6 +1,6 @@
 #requires -Version 7.2
 # Real CLI regression: CSpell always uses the wenlab dictionary, adds the project's
-# docs/dictionary.txt when present, and appends -Dictionary without replacing either.
+# .wenlab/dictionary.txt when present, and appends -Dictionary without replacing either.
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../DocsAudit.psm1') -Force
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
@@ -8,10 +8,10 @@ $id = [guid]::NewGuid().ToString('N')
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $project = Join-Path $temp "wenlab-audit-dictionary-$id"
 $output = Join-Path $root ".tmp/docs-audit/dictionary-tests/$id"
-$toolDictionary = [IO.Path]::GetFullPath((Join-Path $root 'docs/dictionary.txt'))
+$toolDictionary = [IO.Path]::GetFullPath((Join-Path $root '.wenlab/dictionary.txt'))
 $toolHash = (Get-FileHash -LiteralPath $toolDictionary).Hash
 $utf8 = [Text.UTF8Encoding]::new($false)
-$projectDictionary = Join-Path $project 'docs/dictionary.txt'
+$projectDictionary = Join-Path $project '.wenlab/dictionary.txt'
 $extraDictionary = Join-Path $project 'config/words.txt'
 
 function Invoke-Case {
@@ -23,8 +23,13 @@ function Invoke-Case {
     if ($code -ne $ExpectedExit) { throw "$Name expected exit $ExpectedExit, got $code." }
     $warned = @($summary.Warnings | Where-Object { $_ -like '项目词典不存在*' }).Count -eq 1
     if ($warned -ne $ExpectWarning) { throw "$Name expected missing-dictionary warning=$ExpectWarning." }
-    if ($ExpectWarning -and -not $diagnosis.Contains('## 警告')) { throw "$Name diagnosis omits the warning." }
+    if ($ExpectWarning -and -not $diagnosis.Contains('项目词典不存在')) { throw "$Name diagnosis omits the warning." }
     if (-not $diagnosis.Contains("wenlab 词典（兜底）：``$toolDictionary``")) { throw "$Name diagnosis omits the wenlab dictionary." }
+    # Settings and warnings are listed right before the GUI command, or before the rerun command without a GUI.
+    $section = $diagnosis.IndexOf('## 配置与警告')
+    $gui = $diagnosis.IndexOf('## 打开 GUI 全量规则比对')
+    $next = if ($gui -ge 0) { $gui } else { $diagnosis.IndexOf('## 重新运行') }
+    if ($section -lt 0 -or $section -gt $next -or $diagnosis.IndexOf('## 定位与修复建议') -gt $section) { throw "$Name diagnosis does not place settings and warnings before the GUI section." }
     return @{ Summary = $summary; Diagnosis = $diagnosis }
 }
 
@@ -45,11 +50,11 @@ try {
     [void](Invoke-Case -Name 'extra-only' -ExpectedExit 0 -ExpectWarning $true -Dictionary 'config/words.txt')
     Write-Host 'PASS: -Dictionary is added even without a project dictionary; the warning remains'
 
+    [void][IO.Directory]::CreateDirectory((Split-Path $projectDictionary))
     [IO.File]::WriteAllText($projectDictionary, "Zyxwvutq`nQwvbnmlk`n", $utf8)
-    $projectHash = (Get-FileHash -LiteralPath $projectDictionary).Hash
     $default = Invoke-Case -Name 'project' -ExpectedExit 0 -ExpectWarning $false
     if (-not $default.Diagnosis.Contains("项目词典：``$projectDictionary``")) { throw 'Diagnosis does not show the project dictionary.' }
-    Write-Host 'PASS: docs/dictionary.txt is used by default with the wenlab dictionary'
+    Write-Host 'PASS: .wenlab/dictionary.txt is used by default with the wenlab dictionary'
 
     [IO.File]::WriteAllText($projectDictionary, "Zyxwvutq`n", $utf8)
     [IO.File]::WriteAllText($extraDictionary, "Qwvbnmlk`n", $utf8)
@@ -67,8 +72,8 @@ try {
 
     $self = Invoke-DocsAudit -Gate G1 -Path (Join-Path $root 'tools/docs-audit/tests/fixtures') -ReportDirectory (Join-Path $output 'self')
     $selfSummary = Get-ChildItem -LiteralPath (Join-Path $output 'self') -Filter summary.json -Recurse | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json
-    if ($self -ne 0 -or @($selfSummary.Warnings).Count -or -not $selfSummary.Dictionary.ProjectIsBase) { throw 'Auditing wenlab itself must use docs/dictionary.txt as both fallback and project dictionary without a warning.' }
-    Write-Host 'PASS: wenlab self-audit uses docs/dictionary.txt once and does not warn'
+    if ($self -ne 0 -or @($selfSummary.Warnings).Count -or -not $selfSummary.Dictionary.ProjectIsBase) { throw 'Auditing wenlab itself must use .wenlab/dictionary.txt as both fallback and project dictionary without a warning.' }
+    Write-Host 'PASS: wenlab self-audit uses .wenlab/dictionary.txt once and does not warn'
 
     if ((Get-FileHash -LiteralPath $toolDictionary).Hash -ne $toolHash) { throw 'Audit modified the wenlab dictionary.' }
 } finally {

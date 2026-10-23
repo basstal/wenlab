@@ -4,7 +4,8 @@
 $ErrorActionPreference = 'Stop'
 $module = Import-Module (Join-Path $PSScriptRoot '../DocsAudit.psm1') -Force -PassThru
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-$config = Split-Path $PSScriptRoot
+$config = Join-Path $root '.wenlab'
+$tool = Split-Path $PSScriptRoot
 $work = Join-Path $root ".tmp/docs-audit/real-tests/$([guid]::NewGuid().ToString('N'))"
 [void][IO.Directory]::CreateDirectory($work)
 $before = @{}
@@ -115,7 +116,7 @@ $requestPath=Join-Path $work 'preview-request.json'
 @{PreviewRoot=$previewRoot;Config=(Join-Path $config '.prettierrc.json');IgnorePath=(Join-Path $config '.prettierignore');Files=$plan} | ConvertTo-Json -Depth 8 | Set-Content $requestPath -Encoding utf8
 $sourceHashes=@{}
 foreach($entry in $plan){$sourceHashes[$entry.Source]=(Get-FileHash $entry.Source).Hash}
-$batchOutput=& $module {param($helper,$request) $node=Get-AuditExecutable node;Invoke-AuditProcess $node @($helper,$request) 30} (Join-Path $config 'Format-Previews.mjs') $requestPath
+$batchOutput=& $module {param($helper,$request) $node=Get-AuditExecutable node;Invoke-AuditProcess $node @($helper,$request) 30} (Join-Path $tool 'Format-Previews.mjs') $requestPath
 if($batchOutput.ExitCode -ne 0 -or $batchOutput.TimedOut){throw "Preview batch failed: $($batchOutput.Stderr)"}
 $records=@($batchOutput.Stdout | ConvertFrom-Json)
 if($records.Count -ne $plan.Count){throw 'Preview batch skipped files.'}
@@ -131,14 +132,14 @@ foreach($entry in $plan){
 }
 $plan[0].Target=$plan[0].Source
 @{PreviewRoot=$previewRoot;Config=(Join-Path $config '.prettierrc.json');IgnorePath=(Join-Path $config '.prettierignore');Files=$plan} | ConvertTo-Json -Depth 8 | Set-Content $requestPath -Encoding utf8
-$rejected=& $module {param($helper,$request) Invoke-AuditProcess (Get-AuditExecutable node) @($helper,$request) 30} (Join-Path $config 'Format-Previews.mjs') $requestPath
+$rejected=& $module {param($helper,$request) Invoke-AuditProcess (Get-AuditExecutable node) @($helper,$request) 30} (Join-Path $tool 'Format-Previews.mjs') $requestPath
 if($rejected.ExitCode -ne 2 -or (Get-FileHash $plan[0].Source).Hash -ne $sourceHashes[$plan[0].Source]){throw 'Preview worker accepted a source destination.'}
 Write-Host 'PASS: batched preview parity, CRLF, syntax error continuation and source protection'
 
 # Check API uses the same configuration and returns a result for every file, even after a parse error.
 $checkRequest=Join-Path $work 'check-request.json'
 @{Config=(Join-Path $config '.prettierrc.json');IgnorePath=(Join-Path $config '.prettierignore');Files=$plan} | ConvertTo-Json -Depth 8 | Set-Content $checkRequest -Encoding utf8
-$checkOutput=& $module {param($helper,$request) Invoke-AuditProcess (Get-AuditExecutable node) @($helper,$request) 30} (Join-Path $config 'Check-Markdown.mjs') $checkRequest
+$checkOutput=& $module {param($helper,$request) Invoke-AuditProcess (Get-AuditExecutable node) @($helper,$request) 30} (Join-Path $tool 'Check-Markdown.mjs') $checkRequest
 $checks=@($checkOutput.Stdout | ConvertFrom-Json)
 if($checkOutput.ExitCode -ne 2 -or $checks.Count -ne $plan.Count){throw 'Check API did not preserve errors or file coverage.'}
 foreach($entry in $plan){
@@ -161,18 +162,18 @@ $guardPreview=Join-Path $guardDir 'preview'
 $guardPlan=@(@{File='unstable.md';Source=$unstable;Target=(Join-Path $guardPreview 'unstable.md')},@{File='stable.md';Source=$asterisk;Target=(Join-Path $guardPreview 'stable.md')})
 $guardRequest=Join-Path $guardDir 'request.json'
 @{PreviewRoot=$guardPreview;Config=(Join-Path $config '.prettierrc.json');IgnorePath=(Join-Path $config '.prettierignore');Files=$guardPlan} | ConvertTo-Json -Depth 8 | Set-Content $guardRequest -Encoding utf8
-$guardOutput=& $module {param($helper,$request) Invoke-AuditProcess (Get-AuditExecutable node) @($helper,$request) 30} (Join-Path $config 'Format-Previews.mjs') $guardRequest
+$guardOutput=& $module {param($helper,$request) Invoke-AuditProcess (Get-AuditExecutable node) @($helper,$request) 30} (Join-Path $tool 'Format-Previews.mjs') $guardRequest
 $guardRecords=@($guardOutput.Stdout | ConvertFrom-Json)
 if($guardRecords[0].PreviewStatus -ne 'UNSTABLE_FORMAT' -or (Get-FileHash $guardPlan[0].Target).Hash -ne (Get-FileHash $unstable).Hash){throw 'Non-idempotent output was offered as a repair preview.'}
 if($guardRecords[0].Configuration.Options.printWidth -ne 60 -or -not $guardRecords[0].SecondPassPerformed){throw 'Preview did not apply EditorConfig or verify the changed candidate.'}
 if($guardRecords[1].SecondPassPerformed){throw 'Unchanged text was unnecessarily formatted twice.'}
-$guardCheck=& $module {param($helper,$request) Invoke-AuditProcess (Get-AuditExecutable node) @($helper,$request) 30} (Join-Path $config 'Check-Markdown.mjs') $guardRequest
+$guardCheck=& $module {param($helper,$request) Invoke-AuditProcess (Get-AuditExecutable node) @($helper,$request) 30} (Join-Path $tool 'Check-Markdown.mjs') $guardRequest
 $guardChecks=@($guardCheck.Stdout | ConvertFrom-Json)
 if($guardChecks[0].Configuration.Fingerprint -ne $guardRecords[0].Configuration.Fingerprint){throw 'Check and preview resolved different effective configuration.'}
 if(-not @($guardRecords[0].Configuration.Files | Where-Object {$_.Path -like '*prettier-plugin-asterisk-emphasis.mjs' -and $_.Sha256}).Count){throw 'Local plugin fingerprint is missing.'}
 $guardPlan[0].ExpectedFingerprint='stale-fingerprint'
 @{PreviewRoot=$guardPreview;Config=(Join-Path $config '.prettierrc.json');IgnorePath=(Join-Path $config '.prettierignore');Files=$guardPlan} | ConvertTo-Json -Depth 8 | Set-Content $guardRequest -Encoding utf8
-$mismatch=& $module {param($helper,$request) Invoke-AuditProcess (Get-AuditExecutable node) @($helper,$request) 30} (Join-Path $config 'Format-Previews.mjs') $guardRequest
+$mismatch=& $module {param($helper,$request) Invoke-AuditProcess (Get-AuditExecutable node) @($helper,$request) 30} (Join-Path $tool 'Format-Previews.mjs') $guardRequest
 if(@($mismatch.Stdout | ConvertFrom-Json)[0].PreviewStatus -ne 'CONFIGURATION_MISMATCH'){throw 'A stale check configuration was accepted for the preview.'}
 Write-Host 'PASS: stability isolation, shared EditorConfig, plugin fingerprints and configuration drift rejection'
 

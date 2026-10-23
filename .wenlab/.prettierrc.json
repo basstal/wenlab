@@ -4,5 +4,5 @@
   "tabWidth": 2,
   "useTabs": false,
   "embeddedLanguageFormatting": "off",
-  "plugins": ["./prettier-plugin-asterisk-emphasis.mjs"]
+  "plugins": ["../tools/docs-audit/prettier-plugin-asterisk-emphasis.mjs"]
 }

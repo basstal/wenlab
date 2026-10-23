@@ -18,14 +18,16 @@ try {
     [IO.File]::WriteAllText((Join-Path $fixture '中文 子目录/child.md'),$doc,[Text.UTF8Encoding]::new($false))
     & git init -q -- $external
     if($LASTEXITCODE -ne 0){throw 'git init failed.'}
-    [IO.File]::WriteAllText((Join-Path $external '.gitignore'),"ignored.md`n",[Text.UTF8Encoding]::new($false))
-    foreach($name in @('readme.md','notes/中文 子目录/child.md','ignored.md')){[IO.File]::WriteAllText((Join-Path $external $name),$doc,[Text.UTF8Encoding]::new($false))}
+    [IO.File]::WriteAllText((Join-Path $external '.gitignore'),"ignored.md`nnotes/ignored-note.md`nnode_modules/`n",[Text.UTF8Encoding]::new($false))
+    # The repository root follows Git ignore rules; a subdirectory scope collects every Markdown except dependencies.
+    foreach($name in @('readme.md','notes/中文 子目录/child.md','ignored.md','notes/ignored-note.md','node_modules/pkg/README.md','notes/node_modules/pkg/README.md')){[void][IO.Directory]::CreateDirectory((Split-Path (Join-Path $external $name)));[IO.File]::WriteAllText((Join-Path $external $name),$doc,[Text.UTF8Encoding]::new($false))}
     [IO.File]::WriteAllText((Join-Path $plain 'plain.md'),$doc,[Text.UTF8Encoding]::new($false))
     $cases=@(
         @{Gate='G1';Scope=$fixture;Count=2;Root=$root},
         @{Gate='G2';Scope=(Join-Path $fixture '中文 子目录');Count=1;Root=$root},
         @{Gate='G3';Scope=(Join-Path $fixture 'root.md');Count=1;Root=$root},
-        @{Gate='G2';Scope=$external;Count=2;Root=$external},
+        @{Gate='G2';Scope=$external;Count=2;Root=$external;Mode='git';Must=@('readme.md');MustNot=@('ignored.md','notes/ignored-note.md','node_modules/pkg/README.md')},
+        @{Gate='G1';Scope=(Join-Path $external 'notes');Count=2;Root=$external;Mode='recursive';Must=@('notes/ignored-note.md');MustNot=@('notes/node_modules/pkg/README.md')},
         @{Gate='G1';Scope=(Join-Path $external 'notes/中文 子目录/child.md');Count=1;Root=$external},
         @{Gate='G1';Scope=$fixture;Count=2;Root=$root}
     )
@@ -41,7 +43,9 @@ try {
         $manifest=Get-Content (Join-Path $run.FullName 'comparison.json') -Raw | ConvertFrom-Json
         if($manifest.Files.Count -ne $case.Count -or $summary.Review.Status -ne 'READY'){throw 'Review inventory mismatch.'}
         if($summary.Root.TrimEnd('\','/') -ne $case.Root.TrimEnd('\','/')){throw "Unexpected document root: $($summary.Root)"}
-        if(@($summary.Files | Where-Object {$_ -like '*ignored.md'}).Count){throw 'A Git-ignored file entered the audit inventory.'}
+        if($case.Mode -and $summary.ScanMode -ne $case.Mode){throw "Expected scan mode $($case.Mode), got $($summary.ScanMode)."}
+        foreach($name in @($case.Must)){if($name -and $name -notin $summary.Files){throw "Missing from the audit inventory: $name"}}
+        foreach($name in @($case.MustNot)){if($name -and $name -in $summary.Files){throw "Unexpected in the audit inventory: $name"}}
         $expectedFilter=if(Test-Path -LiteralPath $case.Scope -PathType Leaf){[IO.Path]::GetFileName($case.Scope)}else{'*.md'}
         if($manifest.NameFilters -cne $expectedFilter){throw "Unexpected name filter: $($manifest.NameFilters)"}
         foreach($name in @('diagnosis.md','Open-Comparison.ps1','comparison.json','repair-preview')){if(-not(Test-Path (Join-Path $run.FullName $name))){throw "Missing $name"}}
@@ -103,8 +107,10 @@ try {
     if(-not $rejected){throw 'Stale preview was accepted.'}
     Write-Host 'PASS: edited source rejected before opening GUI'
     $exitCode=Invoke-DocsAudit -Gate G1 -Path $plain -ReportDirectory $output
-    if($exitCode -ne 2){throw "Expected ERROR for a directory outside any Git work tree: $exitCode"}
-    Write-Host 'PASS: non-Git directory rejected'
+    $plainRun=Get-ChildItem (Join-Path $root "$output/G1") -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $plainSummary=Get-Content (Join-Path $plainRun.FullName 'summary.json') -Raw | ConvertFrom-Json
+    if($exitCode -ne 0 -or $plainSummary.Root.TrimEnd('\','/') -ne $plain.TrimEnd('\','/') -or @($plainSummary.Files).Count -ne 1){throw "A non-Git directory must be audited with itself as the project root: $exitCode"}
+    Write-Host 'PASS: non-Git directory audited with itself as the project root'
     [void][IO.Directory]::CreateDirectory((Join-Path $external 'bad'))
     [IO.File]::WriteAllText((Join-Path $external 'bad/typo.md'),"# Typo`n`nThisss izzz spelinggg.`n",[Text.UTF8Encoding]::new($false))
     $exitCode=Invoke-DocsAudit -Gate G1 -Path (Join-Path $external 'bad') -ReportDirectory $output

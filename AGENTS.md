@@ -4,15 +4,16 @@
 
 ## 仓库地图
 
-- `docs/` — 写作规范、审计工具说明与 CSpell 兜底词典，也是 Gate 的默认检查范围
+- `docs/` — 写作规范与审计工具说明，也是 Gate 的默认检查范围
   - [`docs/通用写作规范.md`](docs/通用写作规范.md) — 修改或审阅任何文档前先读
   - [`docs/当前状态文档写作规范.md`](docs/当前状态文档写作规范.md) — 文档描述当前有效的事实、方案或约束时另外遵循
   - [`docs/agent写作备忘.md`](docs/agent写作备忘.md) — 按文章类型确定审阅重点
   - [`docs/AGENTS.md 编写规范.md`](<docs/AGENTS.md 编写规范.md>) — 修改本文件的依据
   - [`docs/Markdown 审计入口.md`](<docs/Markdown 审计入口.md>) — Gate 的参数、检查内容、退出码与报告结构
   - [`docs/Nexus 依赖与安装说明.md`](<docs/Nexus 依赖与安装说明.md>) — 工具固定版本、Nexus 来源与安装步骤
-  - `docs/dictionary.txt` — CSpell 兜底词典；某个项目特有的专业词写进该项目自己的 `docs/dictionary.txt`
-- `tools/docs-audit/` — Markdown 审计工具：Gate 入口、编排脚本、各检查工具的配置与测试
+- `.wenlab/` — 各检查工具与审阅包的基础配置（审计任何项目都会加载），也是 wenlab 仓库自身的项目级审计配置；其他项目的配置放在各自根目录的 `.wenlab/` 下
+  - `.wenlab/dictionary.txt` — CSpell 词典，审计任何项目时都作为兜底词典加载
+- `tools/docs-audit/` — Markdown 审计工具：Gate 入口、编排脚本与测试
   - `tools/docs-audit/G1.ps1`、`G2.ps1`、`G3.ps1` — 三级 Gate 入口
   - `tools/docs-audit/DocsAudit.psm1` — 编排逻辑：查找工具、核对固定版本、运行检查、汇总结果
   - `tools/docs-audit/ReviewArtifacts.ps1` — 生成诊断报告与审阅包
@@ -47,9 +48,11 @@ pwsh -NoProfile -File ./tools/docs-audit/tests/Test-RealTools.ps1
 pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ReviewArtifacts.ps1
 # wenlab 兜底词典、项目词典缺失警告、-Dictionary 附加与缺失报错
 pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectDictionary.ps1
+# 项目级 .wenlab/docs-audit.json 的规则覆盖、链接排除与无效配置报错
+pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectConfig.ps1
 ```
 
-修改 `DocsAudit.psm1` 或 Gate 入口后运行全部四个测试；只修改 `ReviewArtifacts.ps1` 或 `Open-Comparison.ps1` 时，至少运行 `Test-ReviewArtifacts.ps1`；修改 `tools/docs-audit/` 下的 `.mjs` 脚本或各工具配置时，至少运行 `Test-RealTools.ps1` 和 `Test-ReviewArtifacts.ps1`。
+修改 `DocsAudit.psm1` 或 Gate 入口后运行全部五个测试；只修改 `ReviewArtifacts.ps1` 或 `Open-Comparison.ps1` 时，至少运行 `Test-ReviewArtifacts.ps1`；修改 `tools/docs-audit/` 下的 `.mjs` 脚本或 `.wenlab/` 下的工具配置时，至少运行 `Test-RealTools.ps1` 和 `Test-ReviewArtifacts.ps1`。
 
 修复审计脚本的缺陷时，先在 `tests/` 中找到或补充能复现问题的场景并确认它失败；修复后重新运行同一测试，再运行上述回归测试。
 

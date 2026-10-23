@@ -27,7 +27,7 @@ function New-AuditReviewArtifacts {
         $plan+=@{File=$file;Source=$source;Target=$target;RelativePath=$relative;SourceSha256=$sourceHash;ExpectedFingerprint=$expected[$file]}
     }
     $requestPath=Join-Path $Run 'prettier-preview-request.json'
-    @{PreviewRoot=$preview;Config=(Join-Path $PSScriptRoot '.prettierrc.json');IgnorePath=(Join-Path $PSScriptRoot '.prettierignore');Files=$plan} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $requestPath -Encoding utf8
+    @{PreviewRoot=$preview;Config=(Join-Path $script:ConfigRoot '.prettierrc.json');IgnorePath=(Join-Path $script:ConfigRoot '.prettierignore');Files=$plan} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $requestPath -Encoding utf8
     $batchTimeout=$TimeoutSeconds*$plan.Count
     $formatted=Invoke-ProfiledAuditProcess $formatter.Executable @((Join-Path $PSScriptRoot 'Format-Previews.mjs'),$requestPath) $batchTimeout $Summary.Root -Tool 'prettier' -Phase 'preview-batch' -Files $Summary.Files
     $formatted.Stderr | Set-Content -LiteralPath (Join-Path $Run 'prettier-preview.log') -Encoding utf8
@@ -43,12 +43,49 @@ function New-AuditReviewArtifacts {
         $files += @{File=$entry.File;RelativePath=$entry.RelativePath;SourceSha256=$entry.SourceSha256;PreviewSha256=$previewHash;PreviewStatus=$record.PreviewStatus;Changed=($entry.SourceSha256 -ne $previewHash);Configuration=$record.Configuration;SecondPassPerformed=$record.SecondPassPerformed;Stability=$record.Stability;Error=$record.Error}
         if($null -ne $script:ProfileCalls){$script:ProfileCalls.Add([pscustomobject]@{Tool='prettier';Phase='preview';File=$entry.File;Files=@($entry.File);Executable='Prettier API';DurationMs=$record.DurationMs;ExitCode=$(if($record.PreviewStatus -eq 'FORMATTED'){0}else{2});TimedOut=$false;Error=$record.Error})}
     }
-    $config=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'beyond-compare.json') -Raw | ConvertFrom-Json
+    $config=Get-Content -LiteralPath (Join-Path $script:ConfigRoot 'beyond-compare.json') -Raw | ConvertFrom-Json
     $nameFilters=if(Test-Path -LiteralPath $Scope -PathType Leaf){[IO.Path]::GetFileName($Scope)}else{'*.md'}
     $manifest=[ordered]@{Version=1;Gate=$Summary.Gate;OriginalDirectory=$original;NameFilters=$nameFilters;SessionName="wenlab-audit-$($Summary.Gate)-$([guid]::NewGuid().ToString('N').Substring(0,12))";BeyondCompareExecutable=$config.executable;Files=$files}
     $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $Run 'comparison.json') -Encoding utf8
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Open-Comparison.ps1') -Destination (Join-Path $Run 'Open-Comparison.ps1')
     return @{Status='READY';Report='diagnosis.md';Preview='repair-preview';Manifest='comparison.json';Launcher='Open-Comparison.ps1';Files=$files;UnstableFiles=@($files | Where-Object PreviewStatus -eq 'UNSTABLE_FORMAT');RejectedFiles=@($files | Where-Object PreviewStatus -ne 'FORMATTED')}
+}
+
+function Add-AuditConfigurationSection {
+    param($Summary,[Collections.Generic.List[string]]$Lines)
+    $Lines.Add('');$Lines.Add('## 配置与警告');$Lines.Add('')
+    $Lines.Add('### 警告');$Lines.Add('')
+    if($Summary.Contains('Warnings') -and $Summary.Warnings.Count){foreach($warning in $Summary.Warnings){$Lines.Add("- $warning")}}else{$Lines.Add('无。')}
+    $Lines.Add('');$Lines.Add('### 应用的配置');$Lines.Add('')
+    if($Summary.Root){
+        $Lines.Add("- 项目根目录：``$($Summary.Root)``")
+        $Lines.Add("- 项目级配置目录：``$([IO.Path]::Combine($Summary.Root,'.wenlab'))``")
+    }
+    if($Summary.Contains('ScanMode') -and $Summary.ScanMode){
+        $Lines.Add($(if($Summary.ScanMode -eq 'git'){'- 文件清单：范围是 Git 仓库根目录，按 Git 规则收集已跟踪及未被忽略的 Markdown。'}else{'- 文件清单：递归收集范围内的所有 Markdown（包括被 Git 忽略的文件），跳过 `.git`、`node_modules` 和报告输出目录。'}))
+    }
+    if($Summary.Contains('Dictionary') -and $Summary.Dictionary -and $Summary.Dictionary.Contains('Base')){
+        $Lines.Add('- CSpell 词典：')
+        $Lines.Add("  - wenlab 词典（兜底）：``$($Summary.Dictionary.Base)``")
+        if($Summary.Dictionary.Contains('ProjectIsBase') -and $Summary.Dictionary.ProjectIsBase){$Lines.Add('  - 项目词典：与 wenlab 词典相同（审计 wenlab 自身）')}
+        elseif($Summary.Dictionary.Project){$Lines.Add("  - 项目词典：``$($Summary.Dictionary.Project)``$(if(-not $Summary.Dictionary.ProjectFound){'（不存在，未使用）'})")}
+        if($Summary.Dictionary.Extra){$Lines.Add("  - 附加词典（-Dictionary）：``$($Summary.Dictionary.Extra)``")}
+    }
+    if($Summary.Contains('ProjectConfig') -and $Summary.ProjectConfig){
+        if($Summary.ProjectConfig.Found){
+            $Lines.Add("- 项目审计配置：``$($Summary.ProjectConfig.Path)``")
+            $disabled=if($Summary.ProjectConfig.RumdlDisable.Count){($Summary.ProjectConfig.RumdlDisable -join '、')}else{'无'}
+            $Lines.Add("  - rumdl 额外关闭的规则：$disabled")
+            if($Summary.ProjectConfig.LycheeExclude.Count){
+                $Lines.Add('  - lychee 排除的链接（正则）：')
+                foreach($pattern in $Summary.ProjectConfig.LycheeExclude){$Lines.Add("    - ``$pattern``")}
+            } else { $Lines.Add('  - lychee 排除的链接：无') }
+        } else { $Lines.Add("- 项目审计配置：未提供（``$($Summary.ProjectConfig.Path)`` 不存在），使用默认规则。") }
+    }
+    if($Summary.Contains('Review') -and $Summary.Review.Contains('UnstableFiles')){
+        $Lines.Add('- Prettier：检查与预览统一启用 EditorConfig，并对比配置指纹。逐文件有效选项、配置与本地插件的 SHA256 指纹见 [prettier-check.json](prettier-check.json)、[prettier-preview.json](prettier-preview.json) 和 [comparison.json](comparison.json)。')
+    }
+    $Lines.Add("- 各工具的基础配置：``$([IO.Path]::GetFullPath($script:ConfigRoot))``")
 }
 
 function Write-AuditDiagnosis {
@@ -57,17 +94,6 @@ function Write-AuditDiagnosis {
     $lines.Add("# $($Summary.Gate) Markdown 诊断与修复建议")
     $lines.Add('')
     $lines.Add("检查时间（UTC）：$($Summary.TimestampUtc)。范围：``$($Summary.Scope)``，共 $($Summary.Files.Count) 篇。结果：**$($Summary.Status)**，退出码 $($Summary.ExitCode)。")
-    if($Summary.Contains('Warnings') -and $Summary.Warnings.Count){
-        $lines.Add('');$lines.Add('## 警告');$lines.Add('')
-        foreach($warning in $Summary.Warnings){$lines.Add("- $warning")}
-    }
-    if($Summary.Contains('Dictionary') -and $Summary.Dictionary -and $Summary.Dictionary.Contains('Base')){
-        $lines.Add('');$lines.Add('CSpell 词典：');$lines.Add('')
-        $lines.Add("- wenlab 词典（兜底）：``$($Summary.Dictionary.Base)``")
-        if($Summary.Dictionary.Contains('ProjectIsBase') -and $Summary.Dictionary.ProjectIsBase){$lines.Add('- 项目词典：与 wenlab 词典相同（审计 wenlab 自身）')}
-        elseif($Summary.Dictionary.Project){$lines.Add("- 项目词典：``$($Summary.Dictionary.Project)``$(if(-not $Summary.Dictionary.ProjectFound){'（不存在，未使用）'})")}
-        if($Summary.Dictionary.Extra){$lines.Add("- 附加词典（-Dictionary）：``$($Summary.Dictionary.Extra)``")}
-    }
     $lines.Add('')
     $lines.Add('| 检查 | 版本 | 状态 | 详细证据 |')
     $lines.Add('| --- | --- | --- | --- |')
@@ -91,7 +117,6 @@ function Write-AuditDiagnosis {
             $lines.Add('');$lines.Add('### 其他被隔离的预览');$lines.Add('')
             foreach($file in $otherRejected){$lines.Add("- ``$($file.File)`` **$($file.PreviewStatus)**：$($file.Error)")}
         }
-        $lines.Add('');$lines.Add('检查与预览统一启用 EditorConfig，并对比配置指纹。逐文件有效选项、配置与本地插件的 SHA256 指纹见 [prettier-check.json](prettier-check.json)、[prettier-preview.json](prettier-preview.json) 和 [comparison.json](comparison.json)。')
     }
     if($Summary.Contains('Profile') -and $Summary.Profile.Enabled){
         $lines.Add('');$lines.Add('## 耗时统计');$lines.Add('')
@@ -106,7 +131,7 @@ function Write-AuditDiagnosis {
         $lines.Add('');$lines.Add('| 工具 | 内部调用 | 次数 | 合计（秒） | 平均（毫秒） | 最小（毫秒） | 最大（毫秒） |')
         $lines.Add('| --- | --- | ---: | ---: | ---: | ---: | ---: |')
         foreach($stat in $Summary.Profile.Statistics){$lines.Add(('| {0} | {1} | {2} | {3:F3} | {4:F3} | {5:F3} | {6:F3} |' -f $stat.Tool,$stat.Phase,$stat.Count,($stat.TotalMs/1000),$stat.AverageMs,$stat.MinMs,$stat.MaxMs))}
-        $lines.Add('');$lines.Add('内部调用：`git-root` / `git-scan` 为范围扫描，`node-version` / `version` 为版本探测，`check` 为逐文件或清单检测（各次文件清单见 profile.json 的 Files），`check-api` 为 Prettier 检查进程内逐文件耗时，`preview-batch` 为整个预览进程，`preview` 为其内部逐文件 API 与读写耗时。check-api 包含在 Prettier 的 check 中，preview 包含在 preview-batch 中，不能重复相加。失败、超时及启动异常的调用同样计时；批次退出码不代表每篇文档的结果。')
+        $lines.Add('');$lines.Add('内部调用：`git-root` 为定位项目根目录，`git-scan`（范围是仓库根目录时）或 `file-scan`（其他范围）为收集文件清单，`node-version` / `version` 为版本探测，`check` 为逐文件或清单检测（各次文件清单见 profile.json 的 Files），`check-api` 为 Prettier 检查进程内逐文件耗时，`preview-batch` 为整个预览进程，`preview` 为其内部逐文件 API 与读写耗时。check-api 包含在 Prettier 的 check 中，preview 包含在 preview-batch 中，不能重复相加。失败、超时及启动异常的调用同样计时；批次退出码不代表每篇文档的结果。')
         $lines.Add('');$lines.Add('完整逐次调用耗时、文件、退出码和异常见 [profile.json](profile.json)，汇总同时保存于 [summary.json](summary.json)。')
     }
     $lines.Add('');$lines.Add('## 定位与修复建议');$lines.Add('')
@@ -169,6 +194,7 @@ function Write-AuditDiagnosis {
     if(-not $Summary.Contains('Review') -or $Summary.Review.Status -ne 'READY') {
         $lines.Add('');$lines.Add('预览未生成，请先解决依赖或预览生成故障，再执行 Gate。')
     }
+    Add-AuditConfigurationSection -Summary $Summary -Lines $lines
     if($Summary.Contains('Review') -and $Summary.Review.Status -eq 'READY') {
         $launcherPath=[IO.Path]::GetFullPath((Join-Path $Run $Summary.Review.Launcher)).Replace("'", "''")
         $lines.Add('');$lines.Add('## 打开 GUI 全量规则比对');$lines.Add('')

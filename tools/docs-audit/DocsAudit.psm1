@@ -2,6 +2,8 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:Root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+# Detection settings shared by every audit live in this repository's own .wenlab directory.
+$script:ConfigRoot = Join-Path $script:Root '.wenlab'
 . (Join-Path $PSScriptRoot 'ReviewArtifacts.ps1')
 $script:ProfileCalls = $null
 
@@ -182,11 +184,74 @@ function Invoke-ValeAudit {
     return $collected
 }
 
+function Read-ProjectAuditConfig {
+    param([string]$Path)
+    # Optional per-project overrides; an unreadable or unexpected file fails closed.
+    $config = [ordered]@{ Path = $Path; Found = $false; RumdlDisable = @(); LycheeExclude = @() }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $config }
+    $config.Found = $true
+    try { $data = Get-Content -LiteralPath $Path -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable -ErrorAction Stop }
+    catch { throw "Invalid project audit config ${Path}: not valid JSON." }
+    if ($data -isnot [hashtable]) { throw "Invalid project audit config ${Path}: the top level must be an object." }
+    foreach ($key in $data.Keys) {
+        if ($key -notin @('rumdl','lychee')) { throw "Invalid project audit config ${Path}: unsupported key '$key'." }
+        if ($data[$key] -isnot [hashtable]) { throw "Invalid project audit config ${Path}: '$key' must be an object." }
+    }
+    if ($data.ContainsKey('rumdl')) {
+        foreach ($key in $data.rumdl.Keys) { if ($key -ne 'disable') { throw "Invalid project audit config ${Path}: unsupported key 'rumdl.$key'." } }
+        foreach ($rule in @($data.rumdl.disable)) {
+            if ($rule -isnot [string] -or $rule -notmatch '^MD\d{3}$') { throw "Invalid project audit config ${Path}: rumdl.disable entry '$rule' is not a rule such as MD036." }
+            $config.RumdlDisable += $rule
+        }
+    }
+    if ($data.ContainsKey('lychee')) {
+        foreach ($key in $data.lychee.Keys) { if ($key -ne 'exclude') { throw "Invalid project audit config ${Path}: unsupported key 'lychee.$key'." } }
+        foreach ($pattern in @($data.lychee.exclude)) {
+            if ($pattern -isnot [string] -or -not $pattern) { throw "Invalid project audit config ${Path}: lychee.exclude entries must be non-empty strings." }
+            try { [void][regex]::new($pattern) } catch { throw "Invalid project audit config ${Path}: lychee.exclude '$pattern' is not a valid regular expression." }
+            $config.LycheeExclude += $pattern
+        }
+    }
+    return $config
+}
+
+function Get-AuditMarkdownFiles {
+    param([string]$Scope,[string]$DocRoot,[string]$ReportRoot)
+    # Every Markdown file under the scope is audited, Git-ignored ones included; only Git metadata,
+    # installed dependencies and the report output are skipped. Linked directories are not followed.
+    $skippedNames = @('.git','node_modules')
+    $reportBase = $ReportRoot.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
+    $candidates = [Collections.Generic.List[string]]::new()
+    if (Test-Path -LiteralPath $Scope -PathType Leaf) { $candidates.Add($Scope) }
+    else {
+        $pending = [Collections.Generic.Stack[string]]::new()
+        $pending.Push($Scope)
+        while ($pending.Count) {
+            $directory = $pending.Pop()
+            foreach ($child in [IO.Directory]::EnumerateDirectories($directory)) {
+                $info = [IO.DirectoryInfo]::new($child)
+                if ($info.Name -in $skippedNames -or ($info.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+                if (($info.FullName + [IO.Path]::DirectorySeparatorChar).StartsWith($reportBase,[StringComparison]::OrdinalIgnoreCase)) { continue }
+                $pending.Push($info.FullName)
+            }
+            foreach ($file in [IO.Directory]::EnumerateFiles($directory)) { $candidates.Add($file) }
+        }
+    }
+    $found = foreach ($file in $candidates) {
+        $full = [IO.Path]::GetFullPath($file)
+        if ([IO.Path]::GetExtension($full) -notin @('.md','.markdown') -or $full.StartsWith($reportBase,[StringComparison]::OrdinalIgnoreCase)) { continue }
+        [IO.Path]::GetRelativePath($DocRoot,$full).Replace('\','/')
+    }
+    return @($found | Sort-Object -Unique)
+}
+
 function Invoke-DocsAudit {
     [CmdletBinding()]
     param([ValidateSet('G1','G2','G3')][string]$Gate, [string]$Path = 'docs', [string]$ReportDirectory = '.tmp/docs-audit', [int]$TimeoutSeconds = 180, [switch]$Profiler, [string]$Dictionary)
     $script:ProfileCalls=$null
-    $dictionaryInfo = [ordered]@{ Base = [IO.Path]::GetFullPath((Join-Path $script:Root 'docs/dictionary.txt')); Project = $null; ProjectFound = $false; ProjectIsBase = $false; Extra = $null }
+    $dictionaryInfo = [ordered]@{ Base = [IO.Path]::GetFullPath((Join-Path $script:Root '.wenlab/dictionary.txt')); Project = $null; ProjectFound = $false; ProjectIsBase = $false; Extra = $null }
+    $scanMode = $null
+    $projectConfig = $null
     $warnings = [Collections.Generic.List[string]]::new()
     if($Profiler){$script:ProfileCalls=[Collections.Generic.List[object]]::new()}
     $auditTimer=[Diagnostics.Stopwatch]::StartNew()
@@ -202,15 +267,19 @@ function Invoke-DocsAudit {
         [void][IO.Directory]::CreateDirectory($run)
         if (-not (Test-Path -LiteralPath $scope)) { throw "Path not found: $scope" }
         $git = Get-AuditExecutable git
-        # The scope's own Git work tree defines the inventory, even outside this repository.
+        # The project root is the scope's Git work tree root, or the scope directory itself outside Git.
         $scopeDirectory = if (Test-Path -LiteralPath $scope -PathType Leaf) { Split-Path $scope } else { $scope }
         $top = Invoke-ProfiledAuditProcess $git @('-C',$scopeDirectory,'rev-parse','--show-toplevel') 30 -Tool 'orchestrator' -Phase 'git-root'
-        if ($top.ExitCode -ne 0 -or $top.TimedOut -or -not $top.Stdout.Trim()) { throw "Path is not inside a Git work tree: $scope" }
-        $docRoot = [IO.Path]::GetFullPath($top.Stdout.Trim())
+        $inGit = $top.ExitCode -eq 0 -and -not $top.TimedOut -and [bool]$top.Stdout.Trim()
+        $docRoot = if ($inGit) { [IO.Path]::GetFullPath($top.Stdout.Trim()) } else { [IO.Path]::GetFullPath($scopeDirectory) }
+        # Only a scope that is the repository root itself follows Git ignore rules.
+        $scanMode = if ($inGit -and (Test-Path -LiteralPath $scope -PathType Container) -and [IO.Path]::GetFullPath($scope).TrimEnd('\','/') -eq $docRoot.TrimEnd('\','/')) { 'git' } else { 'recursive' }
         $relative = [IO.Path]::GetRelativePath($docRoot, $scope).Replace('\','/')
         if ($relative -eq '..' -or $relative.StartsWith('../') -or [IO.Path]::IsPathRooted($relative)) { throw "Path is outside its Git work tree: $scope" }
         # Project-specific CSpell words live in the audited project, not in this tool.
-        $dictionaryInfo.Project = [IO.Path]::GetFullPath((Join-Path $docRoot 'docs/dictionary.txt'))
+        # All project-level audit settings live in <project root>/.wenlab/.
+        $settingsDirectory = [IO.Path]::GetFullPath((Join-Path $docRoot '.wenlab'))
+        $dictionaryInfo.Project = Join-Path $settingsDirectory 'dictionary.txt'
         $dictionaryInfo.ProjectFound = Test-Path -LiteralPath $dictionaryInfo.Project -PathType Leaf
         # Auditing wenlab itself: the project dictionary is the fallback dictionary already loaded by cspell.json.
         $dictionaryInfo.ProjectIsBase = $dictionaryInfo.Project -eq $dictionaryInfo.Base
@@ -222,13 +291,21 @@ function Invoke-DocsAudit {
             if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { throw "Dictionary not found: $candidate" }
             $dictionaryInfo.Extra = $candidate
         }
-        $scan = Invoke-ProfiledAuditProcess $git @('-C',$docRoot,'ls-files','-z','--cached','--others','--exclude-standard','--',$relative) 30 -Tool 'orchestrator' -Phase 'git-scan'
-        if ($scan.ExitCode -ne 0 -or $scan.TimedOut) { throw "Git scan failed: $($scan.Stderr)" }
-        $reportBase = $reportRoot.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
-        $files = @($scan.Stdout.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries) | Where-Object {
-            [IO.Path]::GetExtension($_) -in @('.md','.markdown') -and -not [IO.Path]::GetFullPath((Join-Path $docRoot $_)).StartsWith($reportBase,[StringComparison]::OrdinalIgnoreCase)
-        } | Sort-Object -Unique)
-        if (-not $files.Count) { throw "No Git-visible Markdown files under $Path." }
+        $projectConfig = Read-ProjectAuditConfig (Join-Path $settingsDirectory 'docs-audit.json')
+        if ($scanMode -eq 'git') {
+            $scan = Invoke-ProfiledAuditProcess $git @('-C',$docRoot,'ls-files','-z','--cached','--others','--exclude-standard') 30 -Tool 'orchestrator' -Phase 'git-scan'
+            if ($scan.ExitCode -ne 0 -or $scan.TimedOut) { throw "Git scan failed: $($scan.Stderr)" }
+            $reportBase = $reportRoot.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
+            $files = @($scan.Stdout.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries) | Where-Object {
+                [IO.Path]::GetExtension($_) -in @('.md','.markdown') -and -not [IO.Path]::GetFullPath((Join-Path $docRoot $_)).StartsWith($reportBase,[StringComparison]::OrdinalIgnoreCase)
+            } | Sort-Object -Unique)
+        } else {
+            $scanTimer = [Diagnostics.Stopwatch]::StartNew()
+            $files = @(Get-AuditMarkdownFiles -Scope $scope -DocRoot $docRoot -ReportRoot $reportRoot)
+            $scanTimer.Stop()
+            if ($null -ne $script:ProfileCalls) { $script:ProfileCalls.Add([pscustomobject][ordered]@{ Tool='orchestrator'; Phase='file-scan'; File=''; Files=@(); Executable='filesystem'; DurationMs=$scanTimer.Elapsed.TotalMilliseconds; ExitCode=0; TimedOut=$false; Error='' }) }
+        }
+        if (-not $files.Count) { throw "No Markdown files under $Path." }
         foreach ($file in $files) { if (-not (Test-Path -LiteralPath (Join-Path $docRoot $file) -PathType Leaf)) { throw "Missing input file: $file" } }
         $before = @{}
         foreach ($file in $files) { $before[$file] = (Get-FileHash -LiteralPath (Join-Path $docRoot $file) -Algorithm SHA256).Hash }
@@ -247,17 +324,18 @@ function Invoke-DocsAudit {
                 switch ($check) {
                     'autocorrect' {
                         $exe = Get-AuditExecutable autocorrect
-                        $config = Join-Path $PSScriptRoot '.autocorrectrc'
+                        $config = Join-Path $script:ConfigRoot '.autocorrectrc'
                         $arguments = @('--lint','--strict','--format','json','--config',$config)
                     }
                     'rumdl' {
                         $exe = Get-AuditExecutable rumdl
-                        $config = Join-Path $PSScriptRoot 'rumdl.toml'
+                        $config = Join-Path $script:ConfigRoot 'rumdl.toml'
                         $arguments = @('check','--config',$config,'--no-code-block-tools','--no-cache','--deny-config-warnings','--fail-on','any','--output-format','json','--color','never')
+                        if ($projectConfig.RumdlDisable.Count) { $arguments += @('--extend-disable', ($projectConfig.RumdlDisable -join ',')) }
                     }
                     'cspell' {
                         $tool = Get-NpmAuditTool $check '10.3.6'; $exe = $tool.Executable; $prefix = $tool.Prefix
-                        $config = Join-Path $PSScriptRoot 'cspell.json'
+                        $config = Join-Path $script:ConfigRoot 'cspell.json'
                         # cspell.json always loads the wenlab dictionary; project and extra dictionaries are added on top.
                         $definitions = @()
                         if ($dictionaryInfo.ProjectFound -and -not $dictionaryInfo.ProjectIsBase) { $definitions += @{ name = 'project'; path = $dictionaryInfo.Project; addWords = $true } }
@@ -271,19 +349,20 @@ function Invoke-DocsAudit {
                     }
                     'prettier' {
                         $tool = Get-NpmAuditTool $check '3.9.9'; $exe = $tool.Executable; $prefix = $tool.Prefix
-                        $config = Join-Path $PSScriptRoot '.prettierrc.json'
-                        $arguments = @('--check','--config',$config,'--ignore-path',(Join-Path $PSScriptRoot '.prettierignore'))
+                        $config = Join-Path $script:ConfigRoot '.prettierrc.json'
+                        $arguments = @('--check','--config',$config,'--ignore-path',(Join-Path $script:ConfigRoot '.prettierignore'))
                     }
                     'vale' {
                         $exe = Get-AuditExecutable vale
-                        $config = Join-Path $PSScriptRoot '.vale.ini'
+                        $config = Join-Path $script:ConfigRoot '.vale.ini'
                         $arguments = @('--config',$config,'--output=JSON')
                     }
                     default {
                         $exe = Get-AuditExecutable lychee
-                        $config = Join-Path $PSScriptRoot 'lychee.toml'
+                        $config = Join-Path $script:ConfigRoot 'lychee.toml'
                         $arguments = @('--config',$config,'--no-progress','--format','json','--include-fragments','--root-dir',$docRoot)
                         if ($check -eq 'lychee-local') { $arguments += '--offline' }
+                        foreach ($pattern in $projectConfig.LycheeExclude) { $arguments += @('--exclude', $pattern) }
                         $qualityExit = 2
                     }
                 }
@@ -297,7 +376,7 @@ function Invoke-DocsAudit {
                 if ($check -like 'lychee-*' -and $result.Version -ne 'lychee 0.24.2') { throw 'lychee 0.24.2 is required.' }
                 if($check -eq 'prettier'){
                     $requestPath=Join-Path $run 'prettier-check-request.json'
-                    @{Config=$config;IgnorePath=(Join-Path $PSScriptRoot '.prettierignore');Files=@($files | ForEach-Object {@{File=$_;Source=(Join-Path $docRoot $_)}})} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $requestPath -Encoding utf8
+                    @{Config=$config;IgnorePath=(Join-Path $script:ConfigRoot '.prettierignore');Files=@($files | ForEach-Object {@{File=$_;Source=(Join-Path $docRoot $_)}})} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $requestPath -Encoding utf8
                     $prefix=@((Join-Path $PSScriptRoot 'Check-Markdown.mjs'))
                     $arguments=@($requestPath)
                 }
@@ -390,7 +469,7 @@ function Invoke-DocsAudit {
     $summary = [ordered]@{
         Gate = $Gate; Status = $(if ($exitCode -eq 2) {'ERROR'} elseif ('FAIL' -in $statuses) {'FAIL'} elseif ('REVIEW' -in $statuses) {'REVIEW'} else {'PASS'})
         ExitCode = $exitCode; TimestampUtc = [DateTime]::UtcNow.ToString('o'); Root = $docRoot
-        Scope = $Path; Files = $files; Results = $results.ToArray(); Dictionary = $dictionaryInfo; Warnings = $warnings.ToArray()
+        Scope = $Path; ScanMode = $scanMode; Files = $files; Results = $results.ToArray(); Dictionary = $dictionaryInfo; ProjectConfig = $projectConfig; Warnings = $warnings.ToArray()
         Invocation = @{ TimeoutSeconds=$TimeoutSeconds; Profiler=[bool]$Profiler; Dictionary=$Dictionary }
         NotVerified = @('中文错别字与语病','跨文档语义一致性与重复','Obsidian/MDX 等扩展语法') + $(if ($Gate -ne 'G3') { @('外部 URL 可达性') } else { @() })
     }

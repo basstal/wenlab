@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../DocsAudit.psm1') -Force
 $module = Get-Module DocsAudit
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-$expectedFiles = @(& git -C $root -c core.quotepath=false ls-files --cached --others --exclude-standard -- docs | Where-Object { [IO.Path]::GetExtension($_) -in @('.md','.markdown') } | Sort-Object -Unique).Count
+$expectedFiles = @(Get-ChildItem -LiteralPath (Join-Path $root 'docs') -Recurse -File -Force | Where-Object { $_.Extension -in @('.md','.markdown') }).Count
 if (-not $expectedFiles) { throw 'Tests require Markdown documents in docs.' }
 & $module {
     $script:CheckCalls=@()

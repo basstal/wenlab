@@ -38,24 +38,34 @@ pwsh -NoProfile -File ./tools/docs-audit/G2.ps1
 pwsh -NoProfile -File ./tools/docs-audit/G3.ps1
 # 指定检查范围和超时
 pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path "docs/Markdown 审计入口.md" -TimeoutSeconds 120
-# 检查其他 Git 仓库中的文档，需使用绝对路径
+# 检查其他目录或仓库中的文档，需使用绝对路径
 pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path D:/Documents/GitRepositories/MyObsidianVault
 # 记录各项检测及内部调用的耗时（G1、G3 同样支持）
 pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path docs -Profiler
 ```
 
-- 默认范围是仓库 `docs` 下所有已跟踪及未忽略的未跟踪 `.md`、`.markdown` 文件。
-- `-Path` 可以是任意 Git 工作区中的目录、子目录或单个 Markdown 文件。相对路径按本仓库根目录解析；本仓库以外的范围用绝对路径指定。
-- 文件清单取自 `-Path` 所在 Git 工作区的已跟踪及未忽略的未跟踪文件，遵循该工作区自己的 `.gitignore`。检查工具以该工作区根目录为工作目录运行，lychee 也以它为根目录解析以 `/` 开头的链接。
+- 默认范围是本仓库 `docs` 目录下递归找到的所有 `.md`、`.markdown` 文件。
+- `-Path` 可以是任意目录、子目录或单个 Markdown 文件，不要求位于 Git 工作区中。相对路径按本仓库根目录解析；本仓库以外的范围用绝对路径指定。
+- 文件清单按 `-Path` 选择规则，`diagnosis.md` 的“配置与警告”一节写明本次使用的规则：
+  - `-Path` 正好是 Git 仓库根目录时，按 Git 规则收集已跟踪及未被 `.gitignore` 忽略的 Markdown。已删除但仍在 Git 索引中的文档返回 ERROR。
+  - 其他目录（如 Git 仓库下的 `docs`，或不在 Git 中的目录）递归收集其中所有 Markdown，包括被 `.gitignore` 忽略的文件；只跳过名为 `.git` 和 `node_modules` 的目录、当次报告输出目录，以及符号链接或目录联接指向的目录。
+  - `-Path` 是单个文件时只检查该文件。
+- 项目根目录：`-Path` 位于 Git 工作区中时取该工作区根目录，否则取 `-Path` 所在的目录本身。检查工具以项目根目录为工作目录运行，lychee 也以它为根目录解析以 `/` 开头的链接。
 - 报告默认仍写入本仓库的 `.tmp/docs-audit/`，不在被检查的仓库中写入任何文件。
 - `-ReportDirectory` 同样按仓库根目录解析，也支持绝对路径；指定的输出目录不会作为源文档再次扫描。
 - 可从任意工作目录调用脚本的绝对路径。文件名通过参数数组传递，支持中文和空格。
-- CSpell 词典按三层叠加：wenlab 词典 [docs/dictionary.txt](dictionary.txt) 始终加载，作为兜底；审计 wenlab 自身时，它同时就是项目词典，只加载一次；被审计项目 Git 根目录下的 `docs/dictionary.txt` 默认加载，不存在时在终端、`summary.json` 和 `diagnosis.md` 中给出警告，检查照常进行，警告不影响退出码；`-Dictionary` 再附加一个词典文件，不替换前两层，相对路径按项目的 Git 根目录解析，文件不存在时返回 ERROR。`diagnosis.md` 开头列出本次实际使用的词典。
+- 项目级配置统一放在项目根目录下的 `.wenlab/` 目录：`dictionary.txt` 为项目词典，`docs-audit.json` 为规则覆盖；其他位置的同名文件不会被读取。wenlab 仓库自身同样遵守这一规则。
+- CSpell 词典按三层叠加：wenlab 词典 [.wenlab/dictionary.txt](../.wenlab/dictionary.txt) 始终加载，作为兜底；审计 wenlab 自身时，它同时就是项目词典，只加载一次；被审计项目的 `.wenlab/dictionary.txt` 默认加载，不存在时在终端、`summary.json` 和 `diagnosis.md` 中给出警告，检查照常进行，警告不影响退出码；`-Dictionary` 再附加一个词典文件，不替换前两层，相对路径按项目根目录解析，文件不存在时返回 ERROR。
+- 被审计项目可用 `.wenlab/docs-audit.json` 按项目调整规则；文件不存在时使用默认规则，不发警告。格式为 JSON，只接受以下两项：
+  - `rumdl.disable`：在 wenlab 的 rumdl 配置之上额外关闭的规则，如 `["MD025", "MD036"]`，通过 `--extend-disable` 传入。
+  - `lychee.exclude`：不检查的链接，每项是一个正则表达式，匹配 lychee 解析后的完整地址（本地文件为 `file:///` 开头的百分号编码路径），通过 `--exclude` 传入。
+  - 文件不是合法 JSON、出现其他字段、规则名不是 `MD` 加三位数字，或正则无法解析时，返回 ERROR。
+- `diagnosis.md` 在“打开 GUI 全量规则比对”之前用“配置与警告”一节集中列出：全部警告、项目根目录与 `.wenlab/` 位置、文件清单规则、实际使用的各层词典、项目审计配置中的覆盖项、Prettier 的 EditorConfig 与配置指纹，以及各工具基础配置所在目录。没有生成审阅包时，该节位于“重新运行”之前。
 - `-TimeoutSeconds` 默认 180 秒。逐文件调用使用此超时；清单检查及预览进程的超时为此值乘以该批文件数。检查进程的总超时不超过 PowerShell 进程等待接口支持的范围。批处理不能单独中断某个文件，超时会将整批判为执行故障。
-- CSpell 通过 `--file-list`、lychee 通过 `--files-from` 读取本次 `input-files.txt`，清单为 UTF-8 无 BOM，每行一个绝对路径。Prettier 检查通过本地 `Check-Markdown.mjs` 读取 JSON 清单并调用已安装的 Prettier API。三者都只在命令行上传递清单路径，不再按 128 个文件分批，也不递归扩大 Git 审计范围。
+- CSpell 通过 `--file-list`、lychee 通过 `--files-from` 读取本次 `input-files.txt`，清单为 UTF-8 无 BOM，每行一个绝对路径。Prettier 检查通过本地 `Check-Markdown.mjs` 读取 JSON 清单并调用已安装的 Prettier API。三者都只在命令行上传递清单路径，不再按 128 个文件分批，也不自行扩大审计范围。
 - `summary.json` 中的 `ExitCodes` 按调用记录，`Batches` 保存各次调用对应的文件、退出码及超时信息；批次退出码不能当作每个文件的结果。Prettier 的逐文件 PASS、FAIL、ERROR 及耗时见 `prettier-check.json`，错误文件不会阻断同次进程中其他文件的检查。具体问题文件也保留在工具日志和诊断报告中。
-- `-Profiler` 启用可选的耗时统计。终端显示各工具总耗时，以及 Git 范围扫描、版本探测、逐文件或批量检测与预览调用的次数、合计、平均和最大耗时。失败、超时及启动异常也计时，不改变 Gate 的判定规则；默认关闭。
-- 不存在的路径、已删除但仍在 Git 索引中的文档、不含 Markdown 的范围及不在任何 Git 工作区中的范围均返回 ERROR。
+- `-Profiler` 启用可选的耗时统计。终端显示各工具总耗时，以及项目根目录定位与文件扫描、版本探测、逐文件或批量检测与预览调用的次数、合计、平均和最大耗时。失败、超时及启动异常也计时，不改变 Gate 的判定规则；默认关闭。
+- 不存在的路径和不含 Markdown 的范围返回 ERROR。
 - 检查前后比较源文件 SHA256，出现变化时报告 ERROR。
 
 ## 结果判定
@@ -124,22 +134,24 @@ Profiler 中 Prettier 的 `check` 为整个检查进程耗时，`check-api` 为�
 
 ### Beyond Compare 比对
 
-- 程序位置保存在 [beyond-compare.json](../tools/docs-audit/beyond-compare.json)，可用启动脚本的 `-BeyondComparePath` 参数或 `BEYOND_COMPARE_EXE` 环境变量覆盖。
+- 程序位置保存在 [beyond-compare.json](../.wenlab/beyond-compare.json)，可用启动脚本的 `-BeyondComparePath` 参数或 `BEYOND_COMPARE_EXE` 环境变量覆盖。
 - 启动脚本在当次报告目录生成只含专用目录会话的 `.bcpkg` 设置包，自动导入后打开 GUI，无需手工创建会话。会话只包含 `*.md` 文件，使用"仅比较文件"视图隐藏不含 `*.md` 的文件夹，启用规则内容比较、关闭快速相同跳过、加载时展开全部子目录。
 - 每次运行使用独立会话，避免串用其他目录的配置；不修改全局默认规则，不输出 Beyond Compare 日志或 HTML。
 - 启动前核对源文件、预览以及已记录的配置和插件 SHA256。内容已修改时拒绝打开旧预览，需重新运行 Gate。存在被隔离的预览时，启动脚本会提示先查看报告清单。
-- 目录比对的会话过滤器为 `*.md`，单文件范围的过滤器为该文件名。`.markdown` 文件仍会审计并生成预览，但不出现在比对窗口中。未列入 Git 审计清单的 Markdown 可能在 GUI 中显示为单边项目，实际审计覆盖范围以 `comparison.json` 为准。
+- 目录比对的会话过滤器为 `*.md`，单文件范围的过滤器为该文件名。`.markdown` 文件仍会审计并生成预览，但不出现在比对窗口中。未进入本次文件清单的 Markdown（被跳过的目录，或在仓库根目录范围下被 Git 忽略的文件）可能在 GUI 中显示为单边项目，实际审计覆盖范围以 `comparison.json` 为准。
 - 会话格式已在 Beyond Compare 4.3.4 验证，其他主版本需要另行验证。
 
 ## 工具查找与配置
 
 原生工具优先从 `.tools/docs-audit/<工具名>.exe` 查找，然后查 PATH；npm CLI 直接调用项目 `node_modules` 中固定版本的入口。
 
+各检查工具的基础配置都放在 wenlab 仓库的 `.wenlab/` 目录：`.autocorrectrc`、`rumdl.toml`、`cspell.json`、`dictionary.txt`、`.prettierrc.json`、`.prettierignore`、`.vale.ini` 与 `styles/Wenlab/`、`lychee.toml`，以及审阅包使用的 Beyond Compare 程序位置 `beyond-compare.json`。审计脚本、Prettier 斜体插件和 npm 依赖清单不是配置，仍在 `tools/docs-audit/`。
+
 - AutoCorrect：关闭代码块处理与内置拼写检查，使用 JSON 收集逐项诊断。2.16.3 的 JSON 模式即使发现问题也可能返回 0，因此 Gate 按诊断判定严格检查结果；日志与 `ExitCodes` 仍保留原生工具的实际退出码。
 - rumdl：使用 check 而非 fmt/fix，显式禁用代码块外部工具和磁盘缓存，并将配置警告视为执行错误。显式启用标题、围栏语言、引用、图片、表格和 GitHub 风格片段等结构规则，不启用长行与内联 HTML 限制。
 - Prettier：保留段落软换行，保留文件原有的 CRLF 或 LF 换行符（`endOfLine` 为 `auto`）；同一文件混用两种换行符时，Prettier 会按第一行统一并判为格式问题，这一行为无法通过配置关闭，不格式化代码块内容（与 AutoCorrect、rumdl 跳过代码块的做法一致，文档中故意写的反例不会被改写）。Prettier 本身固定用 `_` 输出斜体，没有对应配置项；项目通过本地插件 [prettier-plugin-asterisk-emphasis.mjs](../tools/docs-audit/prettier-plugin-asterisk-emphasis.mjs) 改为输出 `*`，与 rumdl MD049 的要求一致。斜体的首尾紧挨着另一个斜体或粗体时，插件保留 `_`，以免标记合并成 `**` 而改变含义；这种嵌套写法会被 rumdl 报出，应改写为不嵌套的形式。
-- CSpell：同时使用随包词典、wenlab 词典、项目词典和 `-Dictionary` 附加的词典（见“运行”）。wenlab 词典只收录审计工具相关的专有名词；某个项目特有的专业词应写进该项目的 `docs/dictionary.txt`。两类词典都只逐项收录经判断的专有名词，不批量接受未知词。
-- Vale：对 `.md` 和 `.markdown` 文件使用仓库内 `styles/Wenlab/` 的术语规则，既检查英文品牌名，也检查明确的中文术语，不依赖在线规则包。
+- CSpell：同时使用随包词典、wenlab 词典、项目词典和 `-Dictionary` 附加的词典（见“运行”）。wenlab 词典只收录审计工具相关的专有名词；某个项目特有的专业词应写进该项目的 `.wenlab/dictionary.txt`。两类词典都只逐项收录经判断的专有名词，不批量接受未知词。
+- Vale：对 `.md` 和 `.markdown` 文件使用 `.wenlab/styles/Wenlab/` 的术语规则，既检查英文品牌名，也检查明确的中文术语，不依赖在线规则包。
 
 ## 测试
 
@@ -152,4 +164,6 @@ pwsh -NoProfile -File ./tools/docs-audit/tests/Test-RealTools.ps1
 pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ReviewArtifacts.ps1
 # 验证 wenlab 兜底词典、项目词典缺失时的警告、-Dictionary 附加及缺失时报错。
 pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectDictionary.ps1
+# 验证项目级 .wenlab/docs-audit.json 的规则覆盖、链接排除及无效配置报错。
+pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectConfig.ps1
 ```
