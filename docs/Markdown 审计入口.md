@@ -66,7 +66,9 @@ pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path docs -Profiler
 - CSpell 词典按三层叠加：wenlab 词典 [.wenlab/dictionary.txt](../.wenlab/dictionary.txt) 始终加载，作为兜底；审计 wenlab 自身时，它同时就是项目词典，只加载一次；被审计项目的 `.wenlab/dictionary.txt` 默认加载，不存在时在终端、`summary.json` 和 `diagnosis.md` 中给出警告，检查照常进行，警告不影响退出码；`-Dictionary` 再附加一个词典文件，不替换前两层，相对路径按项目根目录解析，文件不存在时返回 ERROR。
 - 被审计项目可用 `.wenlab/docs-audit.json` 按项目调整规则；文件不存在时使用默认规则，不发警告。格式为 JSON，只接受以下两项：
   - `rumdl.disable`：在 wenlab 的 rumdl 配置之上额外关闭的规则，如 `["MD025", "MD036"]`，通过 `--extend-disable` 传入。
-  - 文件不是合法 JSON、出现其他字段、规则名不是 `MD` 加三位数字，或正则无法解析时，返回 ERROR。
+  - `lychee.exclude`：用正则表达式数组排除不检查的链接，同时用于本地和在线检查。
+
+文件不是合法 JSON、出现其他字段、规则名不是 `MD` 加三位数字、排除项不是非空字符串，或正则无法解析时，返回 ERROR。
 
 ### 运行参数
 
