@@ -9,5 +9,3 @@ swap:
   '\bPowershell\b': PowerShell
   '\bTypescript\b': TypeScript
   '\bJavascript\b': JavaScript
-  '帐户': 账户
-  '登陆': 登录

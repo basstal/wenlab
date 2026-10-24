@@ -13,7 +13,7 @@ $config = Join-Path $project '.wenlab/docs-audit.json'
 
 function Invoke-Case {
     param([string]$Name, [int]$ExpectedExit)
-    $code = Invoke-DocsAudit -Gate G2 -Path (Join-Path $project 'docs') -ReportDirectory (Join-Path $output $Name)
+    $code = Invoke-DocsAudit -Gate LocalGate -Path (Join-Path $project 'docs') -ReportDirectory (Join-Path $output $Name)
     $summaryFile = Get-ChildItem -LiteralPath (Join-Path $output $Name) -Filter summary.json -Recurse | Select-Object -First 1
     if ($code -ne $ExpectedExit) { throw "$Name expected exit $ExpectedExit, got $code." }
     return @{
@@ -36,6 +36,7 @@ try {
     $none = Invoke-Case -Name 'none' -ExpectedExit 1
     if ((Get-Status $none.Summary 'rumdl') -ne 'FAIL' -or (Get-Status $none.Summary 'lychee-local') -ne 'FAIL') { throw 'Without a project config, MD036 and the missing link must fail.' }
     if ($none.Summary.ProjectConfig.Found) { throw 'No project config should be reported as found.' }
+    if ($none.Diagnosis.Contains('MD057')) { throw 'MD057 is disabled; the missing link is reported by lychee only.' }
     Write-Host 'PASS: without .wenlab/docs-audit.json the default rules apply'
 
     [IO.File]::WriteAllText($config, '{ "rumdl": { "disable": ["MD036"] }, "lychee": { "exclude": ["/src/"] } }', $utf8)

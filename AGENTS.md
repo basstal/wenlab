@@ -13,10 +13,10 @@
   - [`docs/Nexus 依赖与安装说明.md`](<docs/Nexus 依赖与安装说明.md>) — 工具固定版本、Nexus 来源与安装步骤
 - `.wenlab/` — 各检查工具与审阅包的基础配置，审计任何项目时都从这里读取；同时也是 wenlab 仓库自身的项目级审计配置。其他项目的配置放在各自根目录的 `.wenlab/` 下
   - `.wenlab/dictionary.txt` — CSpell 词典，审计任何项目时都作为兜底词典加载
-- `.agents/skills/` — Agent Skills；以目录联接注册到 Cursor（`~/.cursor/skills/`）、Codex（`~/.codex/skills/`）和 `D:\Documents\CodexDesktop-Custom\codex-custom-home\skills\` 的全局 skills，修改此处即全局生效
+- `.agents/skills/` — Agent Skills；以目录联接注册到 Cursor（`~/.cursor/skills/`）、Codex（`~/.codex/skills/`）和 <https://gitlab.home.arpa/basstal/codexdesktop-custom> 的全局 skills，修改此处即全局生效
   - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对目录或 Git 项目做格式、内容、编辑质量审计
 - `tools/docs-audit/` — Markdown 审计工具：Gate 入口、编排脚本与测试
-  - `tools/docs-audit/G1.ps1`、`G2.ps1`、`G3.ps1` — 三级 Gate 入口
+  - `tools/docs-audit/LocalGate.ps1`、`RemoteGate.ps1` — 本地格式质量阀门与远程格式质量阀门的入口
   - `tools/docs-audit/DocsAudit.psm1` — 编排逻辑：查找工具、核对固定版本、运行检查、汇总结果
   - `tools/docs-audit/ReviewArtifacts.ps1` — 生成诊断报告与审阅包
   - `tools/docs-audit/Open-Comparison.ps1` — 打开 Beyond Compare 比对审阅包
@@ -27,16 +27,14 @@
 修改文档后：
 
 ```powershell
-# 修改 docs/ 下的文档后
-pwsh -NoProfile -File ./tools/docs-audit/G1.ps1
-# 提交前
-pwsh -NoProfile -File ./tools/docs-audit/G2.ps1
+# 修改 docs/ 下的文档后、提交前
+pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1
 # 默认范围只有 docs/；检查其他目录或单个文件时用 -Path
-pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path AGENTS.md
-pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path .
+pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path AGENTS.md
+pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path .
 ```
 
-退出码 0 才算通过；1 表示文档质量问题，2 表示缺工具、版本不符或配置故障。Gate 通过不代表语义审校完成，仍需按写作规范通读；内容质量与编辑质量的审校可使用 `.agents/skills/wenlab-docs-audit/` skill。G3 会访问文档中的外部网址，只在发布前或用户要求时运行。
+退出码 0 才算通过；1 表示文档质量问题，2 表示缺工具、版本不符或配置故障。Gate 通过不代表语义审校完成，仍需按写作规范通读；内容质量与编辑质量的审校可使用 `.agents/skills/wenlab-docs-audit/` skill。`RemoteGate.ps1` 会访问文档中的外部网址，只在发布前或用户要求时运行。
 
 修改审计脚本后：
 

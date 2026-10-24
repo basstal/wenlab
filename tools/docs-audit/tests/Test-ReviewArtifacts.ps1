@@ -20,16 +20,19 @@ try {
     if($LASTEXITCODE -ne 0){throw 'git init failed.'}
     [IO.File]::WriteAllText((Join-Path $external '.gitignore'),"ignored.md`nnotes/ignored-note.md`nnode_modules/`n",[Text.UTF8Encoding]::new($false))
     # The repository root follows Git ignore rules; a subdirectory scope collects every Markdown except dependencies.
-    foreach($name in @('readme.md','notes/中文 子目录/child.md','ignored.md','notes/ignored-note.md','node_modules/pkg/README.md','notes/node_modules/pkg/README.md')){[void][IO.Directory]::CreateDirectory((Split-Path (Join-Path $external $name)));[IO.File]::WriteAllText((Join-Path $external $name),$doc,[Text.UTF8Encoding]::new($false))}
+    # Directories named archive (any case) inside the scope are skipped; archives/ is an ordinary directory.
+    foreach($name in @('readme.md','notes/中文 子目录/child.md','ignored.md','notes/ignored-note.md','node_modules/pkg/README.md','notes/node_modules/pkg/README.md','Archive/old.md','notes/ARCHIVE/deep/x.md','notes/archives/kept.md')){[void][IO.Directory]::CreateDirectory((Split-Path (Join-Path $external $name)));[IO.File]::WriteAllText((Join-Path $external $name),$doc,[Text.UTF8Encoding]::new($false))}
     [IO.File]::WriteAllText((Join-Path $plain 'plain.md'),$doc,[Text.UTF8Encoding]::new($false))
     $cases=@(
-        @{Gate='G1';Scope=$fixture;Count=2;Root=$root},
-        @{Gate='G2';Scope=(Join-Path $fixture '中文 子目录');Count=1;Root=$root},
-        @{Gate='G3';Scope=(Join-Path $fixture 'root.md');Count=1;Root=$root},
-        @{Gate='G2';Scope=$external;Count=2;Root=$external;Mode='git';Must=@('readme.md');MustNot=@('ignored.md','notes/ignored-note.md','node_modules/pkg/README.md')},
-        @{Gate='G1';Scope=(Join-Path $external 'notes');Count=2;Root=$external;Mode='recursive';Must=@('notes/ignored-note.md');MustNot=@('notes/node_modules/pkg/README.md')},
-        @{Gate='G1';Scope=(Join-Path $external 'notes/中文 子目录/child.md');Count=1;Root=$external},
-        @{Gate='G1';Scope=$fixture;Count=2;Root=$root}
+        @{Gate='LocalGate';Scope=$fixture;Count=2;Root=$root},
+        @{Gate='LocalGate';Scope=(Join-Path $fixture '中文 子目录');Count=1;Root=$root},
+        @{Gate='RemoteGate';Scope=(Join-Path $fixture 'root.md');Count=1;Root=$root},
+        @{Gate='LocalGate';Scope=$external;Count=3;Root=$external;Mode='git';Must=@('readme.md','notes/archives/kept.md');MustNot=@('ignored.md','notes/ignored-note.md','node_modules/pkg/README.md','Archive/old.md','notes/ARCHIVE/deep/x.md')},
+        @{Gate='LocalGate';Scope=(Join-Path $external 'notes');Count=3;Root=$external;Mode='recursive';Must=@('notes/ignored-note.md','notes/archives/kept.md');MustNot=@('notes/node_modules/pkg/README.md','notes/ARCHIVE/deep/x.md')},
+        @{Gate='LocalGate';Scope=(Join-Path $external 'notes/ARCHIVE');Count=1;Root=$external;Mode='recursive';Must=@('notes/ARCHIVE/deep/x.md')},
+        @{Gate='LocalGate';Scope=(Join-Path $external 'Archive/old.md');Count=1;Root=$external},
+        @{Gate='LocalGate';Scope=(Join-Path $external 'notes/中文 子目录/child.md');Count=1;Root=$external},
+        @{Gate='LocalGate';Scope=$fixture;Count=2;Root=$root}
     )
     $seen=@()
     $lastRun=$null
@@ -50,6 +53,8 @@ try {
         if($manifest.NameFilters -cne $expectedFilter){throw "Unexpected name filter: $($manifest.NameFilters)"}
         foreach($name in @('diagnosis.md','Open-Comparison.ps1','comparison.json','repair-preview')){if(-not(Test-Path (Join-Path $run.FullName $name))){throw "Missing $name"}}
         $diagnosis=Get-Content -LiteralPath (Join-Path $run.FullName 'diagnosis.md') -Raw
+        $gateName=if($case.Gate -eq 'RemoteGate'){'远程格式质量阀门'}else{'本地格式质量阀门'}
+        if(-not $diagnosis.StartsWith("# $gateName（$($case.Gate)）Markdown 诊断与修复建议")){throw "Diagnosis title must name the $($case.Gate) gate."}
         foreach($toolName in $summary.Results.Tool){if($diagnosis -notmatch [regex]::Escape("### $toolName")){throw "Missing diagnosis section for $toolName."}}
         if($diagnosis.Contains('## 修复预览与 GUI 对比') -or $diagnosis.Contains('| 文件 | 预览状态 | 内容变化 |')){throw 'Diagnosis repeats the GUI preview inventory.'}
         $launcherPath=[IO.Path]::GetFullPath((Join-Path $run.FullName 'Open-Comparison.ps1')).Replace("'", "''")
@@ -73,7 +78,7 @@ try {
     $quotedSummary.Scope=$quotedSummary.Root
     # Legacy/compact manifests omit these optional fields; report generation must still work.
     foreach($item in $quotedSummary.Review.Files){$item.Remove('TextChanged');$item.Remove('CrLfCount')}
-    $quotedRun=Join-Path $root "$output/quoted/G1/run"
+    $quotedRun=Join-Path $root "$output/quoted/LocalGate/run"
     [void][IO.Directory]::CreateDirectory($quotedRun)
     & $module { param($summary,$run) Write-AuditDiagnosis -Summary $summary -Run $run } $quotedSummary $quotedRun
     $quotedDiagnosis=Get-Content (Join-Path $quotedRun 'diagnosis.md') -Raw
@@ -94,7 +99,7 @@ try {
         @{Tool='lychee-local';Status='FAIL';Version='0.24.2';Message='';Log='lychee-local.log';Findings=@(@{Source='local.md';Url='file:///missing.md';Category='FAIL';Status=@{code=$null;text='Missing file'}})},
         @{Tool='lychee-online';Status='REVIEW';Version='0.24.2';Message='';Log='lychee-online.log';Findings=@(@{Source='online.md';Url='https://example.invalid/test';Category='REVIEW';Status=@{code=403;text='Forbidden'}})}
     )
-    $diagnosisRun=Join-Path $root "$output/diagnosis/G3/run"
+    $diagnosisRun=Join-Path $root "$output/diagnosis/RemoteGate/run"
     [void][IO.Directory]::CreateDirectory($diagnosisRun)
     & $module {param($s,$r) Write-AuditDiagnosis -Summary $s -Run $r} $diagnosisCase $diagnosisRun
     $diagnosisText=Get-Content (Join-Path $diagnosisRun 'diagnosis.md') -Raw
@@ -106,15 +111,29 @@ try {
     try { & (Join-Path $lastRun 'Open-Comparison.ps1') -CheckOnly } catch { $rejected=$_.Exception.Message -match '原文已变化' }
     if(-not $rejected){throw 'Stale preview was accepted.'}
     Write-Host 'PASS: edited source rejected before opening GUI'
-    $exitCode=Invoke-DocsAudit -Gate G1 -Path $plain -ReportDirectory $output
-    $plainRun=Get-ChildItem (Join-Path $root "$output/G1") -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $exitCode=Invoke-DocsAudit -Gate LocalGate -Path $plain -ReportDirectory $output
+    $plainRun=Get-ChildItem (Join-Path $root "$output/LocalGate") -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     $plainSummary=Get-Content (Join-Path $plainRun.FullName 'summary.json') -Raw | ConvertFrom-Json
     if($exitCode -ne 0 -or $plainSummary.Root.TrimEnd('\','/') -ne $plain.TrimEnd('\','/') -or @($plainSummary.Files).Count -ne 1){throw "A non-Git directory must be audited with itself as the project root: $exitCode"}
     Write-Host 'PASS: non-Git directory audited with itself as the project root'
+    # Links from current documents into archive directories are listed without changing the exit code; code is ignored.
+    $links=Join-Path $plain 'links'
+    foreach($name in @('archive/old.md','archive/with space.md','archives/kept.md')){[void][IO.Directory]::CreateDirectory((Split-Path (Join-Path $links $name)));[IO.File]::WriteAllText((Join-Path $links $name),"# Old`n",[Text.UTF8Encoding]::new($false))}
+    [IO.File]::WriteAllBytes((Join-Path $links 'archive/p.png'),[byte[]](137,80,78,71))
+    $linkDoc="# Current`n`n- [a](archive/old.md)`n- [b](Archive/old.md#old)`n- ![img](archive/p.png)`n- [ref link][ref]`n- [d](<archive/with space.md>)`n- [ok](archives/kept.md)`n- [web](https://example.com/archive/x)`n- ``[x](archive/old.md)```n`n``````text`n[y](archive/old.md)`n```````n`n[ref]: ./archive/old.md`n"
+    [IO.File]::WriteAllText((Join-Path $links 'current.md'),$linkDoc,[Text.UTF8Encoding]::new($false))
+    $exitCode=Invoke-DocsAudit -Gate LocalGate -Path $links -ReportDirectory $output
+    $linkRun=Get-ChildItem (Join-Path $root "$output/LocalGate") -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $linkSummary=Get-Content (Join-Path $linkRun.FullName 'summary.json') -Raw | ConvertFrom-Json
+    $listed=@($linkSummary.ArchiveLinks | ForEach-Object {"$($_.Line):$($_.Target)"}) -join '|'
+    if($exitCode -ne 0 -or $listed -ne '3:archive/old.md|4:Archive/old.md#old|5:archive/p.png|7:archive/with space.md|16:./archive/old.md'){throw "Archive links were not listed exactly, or changed the exit code: $exitCode $listed"}
+    $linkDiagnosis=Get-Content (Join-Path $linkRun.FullName 'diagnosis.md') -Raw
+    if(-not $linkDiagnosis.Contains('## 对归档文档的链接引用') -or -not $linkDiagnosis.Contains('current.md:7:')){throw 'Archive links are missing from the diagnosis.'}
+    Write-Host 'PASS: links into archive directories are reported without failing the gate'
     [void][IO.Directory]::CreateDirectory((Join-Path $external 'bad'))
     [IO.File]::WriteAllText((Join-Path $external 'bad/typo.md'),"# Typo`n`nThisss izzz spelinggg.`n",[Text.UTF8Encoding]::new($false))
-    $exitCode=Invoke-DocsAudit -Gate G1 -Path (Join-Path $external 'bad') -ReportDirectory $output
-    $run=Get-ChildItem (Join-Path $root "$output/G1") -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $exitCode=Invoke-DocsAudit -Gate LocalGate -Path (Join-Path $external 'bad') -ReportDirectory $output
+    $run=Get-ChildItem (Join-Path $root "$output/LocalGate") -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     $summary=Get-Content (Join-Path $run.FullName 'summary.json') -Raw | ConvertFrom-Json
     if($exitCode -ne 1 -or ($summary.Results | Where-Object Tool -eq 'cspell').Status -ne 'FAIL'){throw "External spelling error was not detected: $exitCode"}
     Write-Host 'PASS: external Git scope is actually checked'
@@ -126,7 +145,7 @@ try {
     [IO.File]::WriteAllText($guardSource,"# Test`n`n- item`n      text`n        ![[a.png]]`n- item`n")
     [IO.File]::WriteAllText((Join-Path $guardScope 'stable.md'),$doc)
     $guardHash=(Get-FileHash -LiteralPath $guardSource).Hash
-    foreach($gate in @('G1','G2','G3')){
+    foreach($gate in @('LocalGate','RemoteGate')){
         $exitCode=Invoke-DocsAudit -Gate $gate -Path $guardScope -ReportDirectory $output
         $guardRun=Get-ChildItem (Join-Path $root "$output/$gate") -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
         $guardSummary=Get-Content (Join-Path $guardRun.FullName 'summary.json') -Raw | ConvertFrom-Json
@@ -138,7 +157,7 @@ try {
         if(-not $guardDiagnosis.Contains('## 格式不稳定文件清单（y 与 z 不同）') -or -not $guardDiagnosis.Contains('UNSTABLE_FORMAT')){throw 'Missing isolated unstable-file list.'}
         & (Join-Path $guardRun.FullName 'Open-Comparison.ps1') -CheckOnly
     }
-    Write-Host 'PASS: G1/G2/G3 isolate unstable files and preserve y/z evidence'
+    Write-Host 'PASS: LocalGate/RemoteGate isolate unstable files and preserve y/z evidence'
     [IO.File]::WriteAllText($guardEditorConfig,"root = true`n`n[*]`nmax_line_length = 81`n")
     $configurationRejected=$false
     try { & (Join-Path $guardRun.FullName 'Open-Comparison.ps1') -CheckOnly } catch {$configurationRejected=$_.Exception.Message -match '配置或插件已变化'}

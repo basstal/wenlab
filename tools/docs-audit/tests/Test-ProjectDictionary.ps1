@@ -16,7 +16,7 @@ $extraDictionary = Join-Path $project 'config/words.txt'
 
 function Invoke-Case {
     param([string]$Name, [int]$ExpectedExit, [bool]$ExpectWarning, [string]$Dictionary)
-    $code = Invoke-DocsAudit -Gate G1 -Path (Join-Path $project 'docs') -ReportDirectory (Join-Path $output $Name) -Dictionary $Dictionary
+    $code = Invoke-DocsAudit -Gate LocalGate -Path (Join-Path $project 'docs') -ReportDirectory (Join-Path $output $Name) -Dictionary $Dictionary
     $summaryFile = Get-ChildItem -LiteralPath (Join-Path $output $Name) -Filter summary.json -Recurse | Select-Object -First 1
     $summary = Get-Content -LiteralPath $summaryFile.FullName -Raw | ConvertFrom-Json
     $diagnosis = Get-Content -LiteralPath (Join-Path $summaryFile.DirectoryName 'diagnosis.md') -Raw
@@ -43,7 +43,7 @@ try {
 
     $none = Invoke-Case -Name 'none' -ExpectedExit 1 -ExpectWarning $true
     $cspell = $none.Summary.Results | Where-Object Tool -eq 'cspell'
-    if ($cspell.Status -ne 'FAIL' -or @($none.Summary.Results).Count -ne 4) { throw 'Missing project dictionary must warn and continue with every G1 check.' }
+    if ($cspell.Status -ne 'FAIL' -or @($none.Summary.Results).Count -ne 6) { throw 'Missing project dictionary must warn and continue with every LocalGate check.' }
     Write-Host 'PASS: missing project dictionary warns and the audit continues'
 
     [IO.File]::WriteAllText($extraDictionary, "Zyxwvutq`nQwvbnmlk`n", $utf8)
@@ -70,7 +70,7 @@ try {
     if (-not (@($missing.Summary.Results | Where-Object Tool -eq 'orchestrator').Message -match 'Dictionary not found')) { throw 'Missing -Dictionary did not fail closed.' }
     Write-Host 'PASS: missing -Dictionary file returns ERROR'
 
-    $self = Invoke-DocsAudit -Gate G1 -Path (Join-Path $root 'tools/docs-audit/tests/fixtures') -ReportDirectory (Join-Path $output 'self')
+    $self = Invoke-DocsAudit -Gate LocalGate -Path (Join-Path $root 'tools/docs-audit/tests/fixtures') -ReportDirectory (Join-Path $output 'self')
     $selfSummary = Get-ChildItem -LiteralPath (Join-Path $output 'self') -Filter summary.json -Recurse | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json
     if ($self -ne 0 -or @($selfSummary.Warnings).Count -or -not $selfSummary.Dictionary.ProjectIsBase) { throw 'Auditing wenlab itself must use .wenlab/dictionary.txt as both fallback and project dictionary without a warning.' }
     Write-Host 'PASS: wenlab self-audit uses .wenlab/dictionary.txt once and does not warn'

@@ -11,13 +11,13 @@ description: >-
 
 对目录、单个 Markdown 文件或 Git 项目做文档质量审计，分为三层：
 
-| 层次     | 解决的问题                                           | 手段                        |
-| -------- | ---------------------------------------------------- | --------------------------- |
-| 格式质量 | Markdown 结构、中文排版、拼写、术语与链接是否合规    | wenlab Gate 脚本（默认 G2） |
-| 内容质量 | 事实是否准确，信息是否完整，是否存在过期表述         | Agent 语义审校              |
-| 编辑质量 | 文章是否连贯、简洁、自然，能否满足特定读者的阅读需求 | 以目标读者视角通读全文复审  |
+| 层次     | 解决的问题                                           | 手段                               |
+| -------- | ---------------------------------------------------- | ---------------------------------- |
+| 格式质量 | Markdown 结构、中文排版、拼写、术语与链接是否合规    | wenlab Gate 脚本（默认 LocalGate） |
+| 内容质量 | 事实是否准确，信息是否完整，是否存在过期表述         | Agent 语义审校                     |
+| 编辑质量 | 文章是否连贯、简洁、自然，能否满足特定读者的阅读需求 | 以目标读者视角通读全文复审         |
 
-wenlab 仓库位于 `D:\Documents\GitRepositories\wenlab`，下文用 `<wenlab>` 表示。
+wenlab 仓库位于 <https://gitlab.home.arpa/basstal/wenlab>，下文用 `<wenlab>` 表示。
 
 ## 1. 确定审计模式
 
@@ -40,7 +40,7 @@ pwsh -NoProfile -File "<本 skill 目录>/scripts/Get-AuditContext.ps1" -Path "<
 输出 JSON 的关键字段：
 
 - `ProjectRoot`：Git 仓库根目录；不在 Git 中时为范围目录本身。
-- `FileListRule`：`git`（范围正好是仓库根目录，按 `.gitignore` 规则收集）、`recursive`（递归收集，跳过 `.git` 和 `node_modules`）或 `file`；两种目录规则都排除 `<wenlab>/.tmp/docs-audit/` 下的报告。规则与 Gate 一致。
+- `FileListRule`：`git`（范围正好是仓库根目录，按 `.gitignore` 规则收集）、`recursive`（递归收集，跳过 `.git` 和 `node_modules`）或 `file`；两种目录规则都跳过范围内名为 archive 的目录（不区分大小写），并排除 `<wenlab>/.tmp/docs-audit/` 下的报告。规则与 Gate 一致。
 - `ProjectType`：`engineering` 或 `general`，依据是项目根目录及下两级是否有工程标志文件（如 `package.json`、`*.sln`、`*.csproj`、`go.mod`、`Cargo.toml`、`pyproject.toml`、Unity 的 `ProjectVersion.txt`），见 `ProjectEvidence`。
 - `Specifications`：本次语义审校适用的规范文件；`QualityLayers`：质量分层与文章类型审阅重点。
 - `MarkdownFiles`：本次审计的文档清单，相对于 `ProjectRoot`。
@@ -49,18 +49,19 @@ pwsh -NoProfile -File "<本 skill 目录>/scripts/Get-AuditContext.ps1" -Path "<
 
 ## 3. 格式质量
 
-运行 G2，并指定唯一的报告目录，以便无论通过与否都能定位报告：
+运行本地格式质量阀门 LocalGate，并指定唯一的报告目录，以便无论通过与否都能定位报告：
 
 ```powershell
 $report = "<wenlab>/.tmp/docs-audit/skill/$(Get-Date -Format yyyyMMddTHHmmss)"
-pwsh -NoProfile -File "<wenlab>/tools/docs-audit/G2.ps1" -Path "<审计范围的绝对路径>" -ReportDirectory $report
+pwsh -NoProfile -File "<wenlab>/tools/docs-audit/LocalGate.ps1" -Path "<审计范围的绝对路径>" -ReportDirectory $report
 $diagnosis = Get-ChildItem -LiteralPath $report -Filter diagnosis.md -Recurse | Select-Object -First 1
 $diagnosis.FullName
 ```
 
-- 用户要求快速检查时可改用 G1；要求检查外部网址时改用 G3，G3 会访问网络。
+- 用户要求检查外部网址时改用远程格式质量阀门 `RemoteGate.ps1`，它会访问网络。
 - 退出码 0 为通过，1 为文档质量问题，2 为缺工具、版本不符或配置故障。退出码为 2 且提示缺工具时，报告工具名、所需版本和错误信息后停止格式审计，不安装、不换来源。
-- 汇报 `diagnosis.md` 的绝对路径、各检查的 PASS/FAIL 状态和退出码。只审计格式质量时，到此结束。
+- 汇报 `diagnosis.md` 的绝对路径、各检查的 PASS/FAIL 状态和退出码。
+- `diagnosis.md` 有“对归档文档的链接引用”一节时，逐条汇报其中的文件、行列和链接目标；这一节不影响退出码，也不需要判断引用是否合理。只审计格式质量时，到此结束。
 - 项目词典放在 `<项目根目录>/.wenlab/dictionary.txt`，规则覆盖放在 `<项目根目录>/.wenlab/docs-audit.json`，详见 `<wenlab>/docs/Markdown 审计入口.md`。
 
 ## 4. 内容质量与编辑质量
@@ -74,6 +75,8 @@ $diagnosis.FullName
 审校前完整阅读选定的规范，以规范原文为准，不凭记忆概括。
 
 ### 4.2 逐篇审校
+
+范围内名为 archive 的目录（不区分大小写，如 `Archive`、`ARCHIVE`；不含 `archives` 等其他名称）存放归档文档，不纳入内容质量与编辑质量审校，跨文档比较也不计入这些文档；`MarkdownFiles` 已按此排除。用户直接把 archive 目录或其中的文件指定为审计范围时，照常审校。
 
 对 `MarkdownFiles` 中的每一篇，完整阅读全文后检查：
 

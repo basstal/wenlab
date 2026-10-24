@@ -2,6 +2,7 @@ Authenticode
 AutoCorrect
 autocorrectignore
 autocorrectrc
+basstal
 bcpkg
 ChatGPT
 CheatSheetSeries
@@ -9,12 +10,14 @@ Codex
 CSpell
 Docusaurus
 frontmatter
+ignorecase
 kubelet
 lychee
 markdownlint
 MDX
 MkDocs
 Nexus
+nonword
 Obsidian
 OWASP
 PowerShell

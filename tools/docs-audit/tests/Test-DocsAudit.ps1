@@ -5,7 +5,8 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../DocsAudit.psm1') -Force
 $module = Get-Module DocsAudit
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-$expectedFiles = @(Get-ChildItem -LiteralPath (Join-Path $root 'docs') -Recurse -File -Force | Where-Object { $_.Extension -in @('.md','.markdown') }).Count
+# Archive directories (any case) inside the scope are not audited.
+$expectedFiles = @(Get-ChildItem -LiteralPath (Join-Path $root 'docs') -Recurse -File -Force | Where-Object { $_.Extension -in @('.md','.markdown') -and 'archive' -notin @([IO.Path]::GetRelativePath((Join-Path $root 'docs'), $_.DirectoryName).Split([char[]]@('\','/'))) }).Count
 if (-not $expectedFiles) { throw 'Tests require Markdown documents in docs.' }
 & $module {
     $script:CheckCalls=@()
@@ -84,22 +85,21 @@ if (-not $expectedFiles) { throw 'Tests require Markdown documents in docs.' }
 }
 
 $cases = @(
-    @{ Mode='pass'; Gate='G1'; Code=0; Status='PASS'; Count=4 },
-    @{ Mode='pass'; Gate='G2'; Code=0; Status='PASS'; Count=6 },
-    @{ Mode='pass'; Gate='G3'; Code=0; Status='PASS'; Count=7 },
-    @{ Mode='quality'; Gate='G1'; Code=1; Status='FAIL'; Count=4 },
-    @{ Mode='runtime'; Gate='G1'; Code=2; Status='ERROR'; Count=4 },
-    @{ Mode='timeout'; Gate='G1'; Code=2; Status='ERROR'; Count=4 },
-    @{ Mode='precedence'; Gate='G1'; Code=2; Status='ERROR'; Count=4 },
-    @{ Mode='missing'; Gate='G2'; Code=2; Status='ERROR'; Count=6 },
-    @{ Mode='review403'; Gate='G3'; Code=1; Status='REVIEW'; Count=7 },
-    @{ Mode='review429'; Gate='G3'; Code=1; Status='REVIEW'; Count=7 },
-    @{ Mode='reviewTimeout'; Gate='G3'; Code=1; Status='REVIEW'; Count=7 },
-    @{ Mode='broken404'; Gate='G3'; Code=1; Status='FAIL'; Count=7 },
-    @{ Mode='localBroken'; Gate='G2'; Code=1; Status='FAIL'; Count=6 },
-    @{ Mode='badJson'; Gate='G2'; Code=2; Status='ERROR'; Count=6 },
-    @{ Mode='valeFileError'; Gate='G2'; Code=2; Status='ERROR'; Count=6 },
-    @{ Mode='valeAlerts'; Gate='G2'; Code=1; Status='FAIL'; Count=6 }
+    @{ Mode='pass'; Gate='LocalGate'; Code=0; Status='PASS'; Count=6 },
+    @{ Mode='pass'; Gate='RemoteGate'; Code=0; Status='PASS'; Count=7 },
+    @{ Mode='quality'; Gate='LocalGate'; Code=1; Status='FAIL'; Count=6 },
+    @{ Mode='runtime'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
+    @{ Mode='timeout'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
+    @{ Mode='precedence'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
+    @{ Mode='missing'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
+    @{ Mode='review403'; Gate='RemoteGate'; Code=1; Status='REVIEW'; Count=7 },
+    @{ Mode='review429'; Gate='RemoteGate'; Code=1; Status='REVIEW'; Count=7 },
+    @{ Mode='reviewTimeout'; Gate='RemoteGate'; Code=1; Status='REVIEW'; Count=7 },
+    @{ Mode='broken404'; Gate='RemoteGate'; Code=1; Status='FAIL'; Count=7 },
+    @{ Mode='localBroken'; Gate='LocalGate'; Code=1; Status='FAIL'; Count=6 },
+    @{ Mode='badJson'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
+    @{ Mode='valeFileError'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
+    @{ Mode='valeAlerts'; Gate='LocalGate'; Code=1; Status='FAIL'; Count=6 }
 )
 foreach ($case in $cases) {
     & $module { param($mode) $script:Scenario = $mode; $script:CheckCalls=@() } $case.Mode
@@ -158,7 +158,7 @@ foreach ($case in $cases) {
 foreach($mode in @('pass','runtime','timeout','missing','launchError')) {
     & $module {param($mode) $script:Scenario=$mode} $mode
     $destination=".tmp/docs-audit/tests/profile-$mode"
-    $code=Invoke-DocsAudit -Gate G2 -Path docs -ReportDirectory $destination -Profiler
+    $code=Invoke-DocsAudit -Gate LocalGate -Path docs -ReportDirectory $destination -Profiler
     $reportFile=Get-ChildItem (Join-Path $root $destination) -Filter summary.json -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     $profileReport=Get-Content $reportFile.FullName -Raw | ConvertFrom-Json
     if(-not $profileReport.Profile.Enabled -or $profileReport.Profile.DurationMs -le 0 -or -not $profileReport.Profile.Calls.Count){throw 'Missing profiler timing data.'}
@@ -172,10 +172,10 @@ foreach($mode in @('pass','runtime','timeout','missing','launchError')) {
     if(-not $diagnosis.Contains('其他编排耗时')){throw 'Timing report does not reconcile tool checks, preview generation, and total duration.'}
     if($code -ne $(if($mode -eq 'pass'){0}else{2})){throw 'Profiler changed Gate exit status.'}
 }
-$code=Invoke-DocsAudit -Gate G1 -Path docs -ReportDirectory .tmp/docs-audit/tests/profile-reset
+$code=Invoke-DocsAudit -Gate LocalGate -Path docs -ReportDirectory .tmp/docs-audit/tests/profile-reset
 $resetReport=Get-ChildItem (Join-Path $root '.tmp/docs-audit/tests/profile-reset') -Filter summary.json -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json
 if($resetReport.PSObject.Properties['Profile']){throw 'Profiler state leaked into a later non-profiled run.'}
 # Selection must fail closed for an empty scope.
-$code = Invoke-DocsAudit -Gate G1 -Path 'docs/does-not-exist' -ReportDirectory .tmp/docs-audit/tests/empty
+$code = Invoke-DocsAudit -Gate LocalGate -Path 'docs/does-not-exist' -ReportDirectory .tmp/docs-audit/tests/empty
 if ($code -ne 2) { throw 'Empty scope did not return ERROR.' }
 Write-Host "All $($cases.Count + 1) contract scenarios passed. CLI responses were simulated; this is not real six-tool acceptance."

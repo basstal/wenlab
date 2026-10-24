@@ -19,7 +19,8 @@ $top = & git -C $scopeDirectory rev-parse --show-toplevel 2>$null
 $inGit = ($LASTEXITCODE -eq 0) -and [bool]$top
 $root = if ($inGit) { [IO.Path]::GetFullPath(($top | Select-Object -First 1).Trim()) } else { $scopeDirectory }
 $isRepositoryRoot = $inGit -and -not $isFile -and ($scope.TrimEnd('\', '/') -eq $root.TrimEnd('\', '/'))
-$skipped = @('.git', 'node_modules')
+# Directories named archive (any case) below the scope hold archived documents and are not audited.
+$skipped = @('.git', 'node_modules', 'archive')
 # Gate never audits its own report output; the skill writes reports below this directory.
 $reportRoot = [IO.Path]::GetFullPath((Join-Path $WenlabRoot '.tmp/docs-audit')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
 function Test-Report([string]$FullName) { return $FullName.StartsWith($reportRoot, [StringComparison]::OrdinalIgnoreCase) }
@@ -35,7 +36,7 @@ if ($isFile) {
 } elseif ($isRepositoryRoot) {
     $rule = 'git'
     $listed = & git -C $root -c core.quotepath=false ls-files --cached --others --exclude-standard
-    $files = @($listed | Where-Object { $_ -match '\.(md|markdown)$' } | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $root $_)) } | Where-Object { -not (Test-Report $_) })
+    $files = @($listed | Where-Object { $_ -match '\.(md|markdown)$' -and 'archive' -notin @($_.Split('/') | Select-Object -SkipLast 1) } | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $root $_)) } | Where-Object { -not (Test-Report $_) })
 } else {
     $rule = 'recursive'
     $found = Get-ChildItem -LiteralPath $scope -Recurse -File -Force -Include *.md, *.markdown -ErrorAction SilentlyContinue

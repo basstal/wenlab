@@ -218,8 +218,9 @@ function Read-ProjectAuditConfig {
 function Get-AuditMarkdownFiles {
     param([string]$Scope,[string]$DocRoot,[string]$ReportRoot)
     # Every Markdown file under the scope is audited, Git-ignored ones included; only Git metadata,
-    # installed dependencies and the report output are skipped. Linked directories are not followed.
-    $skippedNames = @('.git','node_modules')
+    # installed dependencies, archive directories (any case) and the report output are skipped.
+    # Linked directories are not followed. -in compares case-insensitively.
+    $skippedNames = @('.git','node_modules','archive')
     $reportBase = $ReportRoot.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
     $candidates = [Collections.Generic.List[string]]::new()
     if (Test-Path -LiteralPath $Scope -PathType Leaf) { $candidates.Add($Scope) }
@@ -245,9 +246,48 @@ function Get-AuditMarkdownFiles {
     return @($found | Sort-Object -Unique)
 }
 
+function Get-AuditArchiveLinks {
+    param([string[]]$Files,[string]$DocRoot)
+    # Reports links from current documents into directories named archive (any case). Inline links,
+    # images and reference definitions count; fenced code and inline code do not. "/" targets resolve
+    # against the project root, as lychee does. Report only: the gate status is not affected.
+    $pattern = '(?:!?\[[^\]]*\]\(\s*|^\s{0,3}\[[^\]]+\]:\s*)(?<target><[^>]*>|[^\s)]+)'
+    $found = [Collections.Generic.List[object]]::new()
+    foreach ($file in $Files) {
+        if ('archive' -in @($file.Split('/') | Select-Object -SkipLast 1)) { continue }
+        $full = Join-Path $DocRoot $file
+        $lines = [IO.File]::ReadAllLines($full)
+        $fence = $null
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            $marker = [regex]::Match($lines[$i], '^\s{0,3}(`{3,}|~{3,})')
+            if ($marker.Success) {
+                $char = $marker.Groups[1].Value[0]
+                if (-not $fence) { $fence = $char } elseif ($char -eq $fence) { $fence = $null }
+                continue
+            }
+            if ($fence) { continue }
+            $masked = [regex]::Replace($lines[$i], '(`+).*?\1', { param($m) ' ' * $m.Length })
+            foreach ($match in [regex]::Matches($masked, $pattern)) {
+                $group = $match.Groups['target']
+                $target = $group.Value.Trim('<','>')
+                $path = $target.Split('#')[0].Split('?')[0]
+                if (-not $path -or $path.StartsWith('//') -or $path -match '^[A-Za-z][A-Za-z0-9+.-]*:') { continue }
+                $path = [Uri]::UnescapeDataString($path)
+                $base = if ($path.StartsWith('/')) { $DocRoot } else { Split-Path $full }
+                try { $resolved = [IO.Path]::GetFullPath((Join-Path $base $path.TrimStart('/'))) } catch { continue }
+                $segments = [IO.Path]::GetRelativePath($DocRoot, $resolved).Split([char[]]@('\','/'))
+                if ('archive' -in $segments) {
+                    $found.Add([ordered]@{ File = $file; Line = $i + 1; Column = $group.Index + 1; Target = $target })
+                }
+            }
+        }
+    }
+    return $found.ToArray()
+}
+
 function Invoke-DocsAudit {
     [CmdletBinding()]
-    param([ValidateSet('G1','G2','G3')][string]$Gate, [string]$Path = 'docs', [string]$ReportDirectory = '.tmp/docs-audit', [int]$TimeoutSeconds = 180, [switch]$Profiler, [string]$Dictionary)
+    param([ValidateSet('LocalGate','RemoteGate')][string]$Gate, [string]$Path = 'docs', [string]$ReportDirectory = '.tmp/docs-audit', [int]$TimeoutSeconds = 180, [switch]$Profiler, [string]$Dictionary)
     $script:ProfileCalls=$null
     $dictionaryInfo = [ordered]@{ Base = [IO.Path]::GetFullPath((Join-Path $script:Root '.wenlab/dictionary.txt')); Project = $null; ProjectFound = $false; ProjectIsBase = $false; Extra = $null }
     $scanMode = $null
@@ -257,6 +297,7 @@ function Invoke-DocsAudit {
     $auditTimer=[Diagnostics.Stopwatch]::StartNew()
     $results = [Collections.Generic.List[object]]::new()
     $files = @()
+    $archiveLinks = @()
     $docRoot = $null
     $reportRoot = if ([IO.Path]::IsPathRooted($ReportDirectory)) { [IO.Path]::GetFullPath($ReportDirectory) } else { [IO.Path]::GetFullPath((Join-Path $script:Root $ReportDirectory)) }
     $run = Join-Path $reportRoot "$Gate/$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))-$([guid]::NewGuid().ToString('N').Substring(0,8))"
@@ -297,7 +338,7 @@ function Invoke-DocsAudit {
             if ($scan.ExitCode -ne 0 -or $scan.TimedOut) { throw "Git scan failed: $($scan.Stderr)" }
             $reportBase = $reportRoot.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
             $files = @($scan.Stdout.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries) | Where-Object {
-                [IO.Path]::GetExtension($_) -in @('.md','.markdown') -and -not [IO.Path]::GetFullPath((Join-Path $docRoot $_)).StartsWith($reportBase,[StringComparison]::OrdinalIgnoreCase)
+                [IO.Path]::GetExtension($_) -in @('.md','.markdown') -and 'archive' -notin @($_.Split('/') | Select-Object -SkipLast 1) -and -not [IO.Path]::GetFullPath((Join-Path $docRoot $_)).StartsWith($reportBase,[StringComparison]::OrdinalIgnoreCase)
             } | Sort-Object -Unique)
         } else {
             $scanTimer = [Diagnostics.Stopwatch]::StartNew()
@@ -309,11 +350,11 @@ function Invoke-DocsAudit {
         foreach ($file in $files) { if (-not (Test-Path -LiteralPath (Join-Path $docRoot $file) -PathType Leaf)) { throw "Missing input file: $file" } }
         $before = @{}
         foreach ($file in $files) { $before[$file] = (Get-FileHash -LiteralPath (Join-Path $docRoot $file) -Algorithm SHA256).Hash }
+        $archiveLinks = @(Get-AuditArchiveLinks -Files $files -DocRoot $docRoot)
         $inputList=Join-Path $run 'input-files.txt'
         [IO.File]::WriteAllLines($inputList,[string[]]@($files | ForEach-Object {Join-Path $docRoot $_}),[Text.UTF8Encoding]::new($false))
-        $checks = @('autocorrect','rumdl','cspell','prettier')
-        if ($Gate -ne 'G1') { $checks += @('vale','lychee-local') }
-        if ($Gate -eq 'G3') { $checks += 'lychee-online' }
+        $checks = @('autocorrect','rumdl','cspell','prettier','vale','lychee-local')
+        if ($Gate -eq 'RemoteGate') { $checks += 'lychee-online' }
         foreach ($check in $checks) {
             $checkTimer=[Diagnostics.Stopwatch]::StartNew()
             $result = [ordered]@{ Tool = $check; Status = 'ERROR'; Version = $null; ExitCodes = @(); Batches = @(); Message = ''; Findings = @(); Log = "$check.log" }
@@ -467,11 +508,11 @@ function Invoke-DocsAudit {
     $statuses = @($results | ForEach-Object { $_.Status })
     $exitCode = if ('ERROR' -in $statuses) { 2 } elseif ('FAIL' -in $statuses -or 'REVIEW' -in $statuses) { 1 } else { 0 }
     $summary = [ordered]@{
-        Gate = $Gate; Status = $(if ($exitCode -eq 2) {'ERROR'} elseif ('FAIL' -in $statuses) {'FAIL'} elseif ('REVIEW' -in $statuses) {'REVIEW'} else {'PASS'})
+        Gate = $Gate; GateName = $(if ($Gate -eq 'RemoteGate') {'远程格式质量阀门'} else {'本地格式质量阀门'}); Status = $(if ($exitCode -eq 2) {'ERROR'} elseif ('FAIL' -in $statuses) {'FAIL'} elseif ('REVIEW' -in $statuses) {'REVIEW'} else {'PASS'})
         ExitCode = $exitCode; TimestampUtc = [DateTime]::UtcNow.ToString('o'); Root = $docRoot
-        Scope = $Path; ScanMode = $scanMode; Files = $files; Results = $results.ToArray(); Dictionary = $dictionaryInfo; ProjectConfig = $projectConfig; Warnings = $warnings.ToArray()
+        Scope = $Path; ScanMode = $scanMode; Files = $files; Results = $results.ToArray(); Dictionary = $dictionaryInfo; ProjectConfig = $projectConfig; Warnings = $warnings.ToArray(); ArchiveLinks = $archiveLinks
         Invocation = @{ TimeoutSeconds=$TimeoutSeconds; Profiler=[bool]$Profiler; Dictionary=$Dictionary }
-        NotVerified = @('中文错别字与语病','跨文档语义一致性与重复','Obsidian/MDX 等扩展语法') + $(if ($Gate -ne 'G3') { @('外部 URL 可达性') } else { @() })
+        NotVerified = @('中文错别字与语病','跨文档语义一致性与重复','Obsidian/MDX 等扩展语法') + $(if ($Gate -ne 'RemoteGate') { @('外部 URL 可达性') } else { @() })
     }
     try {
         [void][IO.Directory]::CreateDirectory($run)
@@ -509,6 +550,10 @@ function Invoke-DocsAudit {
         Write-AuditDiagnosis -Summary $summary -Run $run
         Write-Host "$Gate $($summary.Status): $($files.Count) files"
         foreach ($warning in $summary.Warnings) { Write-Host "[WARN] $warning" }
+        if ($archiveLinks.Count) {
+            Write-Host "[INFO] $($archiveLinks.Count) 处链接指向 archive 目录下的归档文档（不影响结果），清单见 diagnosis.md 的「对归档文档的链接引用」一节。"
+            if ($exitCode -eq 0) { Write-Host ([IO.Path]::GetFullPath((Join-Path $run 'diagnosis.md'))) }
+        }
         if ($exitCode -ne 0) {
             Write-Host '诊断与修复建议：'
             Write-Host ([IO.Path]::GetFullPath((Join-Path $run 'diagnosis.md')))

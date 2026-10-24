@@ -1,8 +1,8 @@
 ---
 "读者": "运行 Markdown 审计 Gate 或维护审计脚本的文档作者、开发者与 Agent"
-"用途": "说明如何选择和运行 G1～G3、解读检查结果，并借助审阅包审阅格式修复"
+"用途": "说明如何选择和运行 LocalGate 与 RemoteGate、解读检查结果，并借助审阅包审阅格式修复"
 "内容核心范围":
-  - "Gate 分级与执行时机：G1～G3 的检查内容、只读约束和网络访问范围。"
+  - "Gate 分级与执行时机：LocalGate 与 RemoteGate 的检查内容、只读约束和网络访问范围。"
   - "检查范围：默认范围、-Path 的文件清单规则与项目根目录的确定。"
   - "项目级配置：.wenlab/ 下的项目词典与规则覆盖，以及 -Dictionary 附加词典。"
   - "运行参数与报告：-ReportDirectory、-TimeoutSeconds、-Profiler，报告目录结构与诊断报告各节。"
@@ -17,33 +17,31 @@
 
 # Markdown 审计入口
 
-G1、G2、G3 三个 Gate 入口只读地检查 Markdown 文档的排版、结构、拼写、格式、术语和链接。运行前需要 PowerShell 7.2 或更新版本，以及已安装的固定版本工具；安装方法见 [Nexus 依赖与安装说明](<Nexus 依赖与安装说明.md>)。
+本地格式质量阀门 LocalGate 与远程格式质量阀门 RemoteGate 两个 Gate 入口只读地检查 Markdown 文档的排版、结构、拼写、格式、术语和链接。运行前需要 PowerShell 7.2 或更新版本，以及已安装的固定版本工具；安装方法见 [Nexus 依赖与安装说明](<Nexus 依赖与安装说明.md>)。
 
 Gate 通过不代表中文语病、跨文档语义冲突与内容重复已经审校，也不代表验证了 Obsidian、MDX 等扩展语法。
 
 ## Gate 分级
 
-| 入口 | 执行时机        | 检查内容                                                       |
-| ---- | --------------- | -------------------------------------------------------------- |
-| G1   | 文档修改后      | AutoCorrect 2.16.3、rumdl 0.3.0、CSpell 10.3.6、Prettier 3.9.9 |
-| G2   | 提交、合并前    | G1 + Vale 3.24.0 + lychee 0.24.2 离线文件与锚点检查            |
-| G3   | 发布前、定期 CI | G2 + lychee 在线 HTTP/HTTPS 与锚点检查                         |
+| 入口                           | 执行时机                 | 检查内容                                                                                                           |
+| ------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| LocalGate（本地格式质量阀门）  | 文档修改后，提交、合并前 | AutoCorrect 2.16.3、rumdl 0.3.0、CSpell 10.3.6、Prettier 3.9.9、Vale 3.24.0，以及 lychee 0.24.2 离线文件与锚点检查 |
+| RemoteGate（远程格式质量阀门） | 发布前、定期 CI          | LocalGate 的全部检查 + lychee 在线 HTTP/HTTPS 与锚点检查                                                           |
 
 - 所有入口只读，不执行安装、自动修复、npx、Vale 包同步或外部规则下载。检查前后比较源文件 SHA256，出现变化时报告 ERROR。
-- G1、G2 不访问外部网址。G3 会访问文档引用的网址，相同 URL 在不同文件中可能重复请求。
+- LocalGate 不访问外部网址。RemoteGate 会访问文档引用的网址，相同 URL 在不同文件中可能重复请求。
 
 ## 运行
 
 ```powershell
-pwsh -NoProfile -File ./tools/docs-audit/G1.ps1
-pwsh -NoProfile -File ./tools/docs-audit/G2.ps1
-pwsh -NoProfile -File ./tools/docs-audit/G3.ps1
+pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1
+pwsh -NoProfile -File ./tools/docs-audit/RemoteGate.ps1
 # 指定检查范围和超时
-pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path "docs/Markdown 审计入口.md" -TimeoutSeconds 120
+pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path "docs/Markdown 审计入口.md" -TimeoutSeconds 120
 # 检查其他目录或仓库中的文档，需使用绝对路径
-pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path D:/Projects/other-repo
-# 记录各项检测及内部调用的耗时（G1、G3 同样支持）
-pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path docs -Profiler
+pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path AbsolutePathToProjectOrRepository
+# 记录各项检测及内部调用的耗时（RemoteGate 同样支持）
+pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path docs -Profiler
 ```
 
 可从任意工作目录调用脚本的绝对路径。文件名通过参数数组传递，支持中文和空格。
@@ -54,8 +52,10 @@ pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path docs -Profiler
 - `-Path` 可以是任意目录、子目录或单个 Markdown 文件，不要求位于 Git 工作区中。相对路径按本仓库根目录解析；本仓库以外的范围用绝对路径指定。
 - 文件清单按 `-Path` 选择规则，`diagnosis.md` 的“配置与警告”一节写明本次使用的规则：
   - `-Path` 正好是 Git 仓库根目录时，按 Git 规则收集已跟踪及未被 `.gitignore` 忽略的 Markdown。已删除但仍在 Git 索引中的文档返回 ERROR。
-  - 其他目录（如 Git 仓库下的 `docs`，或不在 Git 中的目录）递归收集其中所有 Markdown，包括被 `.gitignore` 忽略的文件；只跳过名为 `.git` 和 `node_modules` 的目录、当次报告输出目录，以及符号链接或目录联接指向的目录。
+  - 其他目录（如 Git 仓库下的 `docs`，或不在 Git 中的目录）递归收集其中所有 Markdown，包括被 `.gitignore` 忽略的文件；跳过名为 `.git` 和 `node_modules` 的目录、当次报告输出目录，以及符号链接或目录联接指向的目录。
   - `-Path` 是单个文件时只检查该文件。
+  - 两种目录规则都跳过范围内名为 archive 的目录（不区分大小写，如 `Archive`、`ARCHIVE`；`archives` 等其他名称照常检查），其中的文档视为归档内容，不做格式质量检查。`-Path` 直接指向 archive 目录或其中的文件时照常检查。
+  - 非归档文档中指向 archive 目录的链接会被列出，见“报告与审阅包”；归档文档之间的链接不列出。
 - 项目根目录：`-Path` 位于 Git 工作区中时取该工作区根目录，否则取 `-Path` 所在的目录本身。检查工具以项目根目录为工作目录运行，lychee 也以它为根目录解析以 `/` 开头的链接。
 - 不存在的路径和不含 Markdown 的范围返回 ERROR。
 - CSpell 通过 `--file-list`、lychee 通过 `--files-from` 读取本次 `input-files.txt`，清单为 UTF-8 无 BOM，每行一个绝对路径。Prettier 检查通过本地 `Check-Markdown.mjs` 读取 JSON 清单并调用已安装的 Prettier API。三者都只在命令行上传递清单路径，每种工具一次调用处理整份清单，也不自行扩大审计范围。
@@ -66,7 +66,6 @@ pwsh -NoProfile -File ./tools/docs-audit/G2.ps1 -Path docs -Profiler
 - CSpell 词典按三层叠加：wenlab 词典 [.wenlab/dictionary.txt](../.wenlab/dictionary.txt) 始终加载，作为兜底；审计 wenlab 自身时，它同时就是项目词典，只加载一次；被审计项目的 `.wenlab/dictionary.txt` 默认加载，不存在时在终端、`summary.json` 和 `diagnosis.md` 中给出警告，检查照常进行，警告不影响退出码；`-Dictionary` 再附加一个词典文件，不替换前两层，相对路径按项目根目录解析，文件不存在时返回 ERROR。
 - 被审计项目可用 `.wenlab/docs-audit.json` 按项目调整规则；文件不存在时使用默认规则，不发警告。格式为 JSON，只接受以下两项：
   - `rumdl.disable`：在 wenlab 的 rumdl 配置之上额外关闭的规则，如 `["MD025", "MD036"]`，通过 `--extend-disable` 传入。
-  - `lychee.exclude`：不检查的链接，每项是一个正则表达式，匹配 lychee 解析后的完整地址（本地文件为 `file:///` 开头的百分号编码路径），通过 `--exclude` 传入。
   - 文件不是合法 JSON、出现其他字段、规则名不是 `MD` 加三位数字，或正则无法解析时，返回 ERROR。
 
 ### 运行参数
@@ -107,11 +106,13 @@ Vale 逐篇检查，单篇文档出现执行故障（如 frontmatter 的 YAML �
 
 `diagnosis.md` 中的“定位与修复建议”按实际执行的每项检查分别列出结果。AutoCorrect 提供文件、行列及原文和建议片段；CSpell 提供未知词及行列；rumdl、Vale 提供规则诊断，Vale 另列执行失败文件；Prettier 列出格式问题文件；lychee 列出来源、目标链接、状态及修复或人工复核建议。通过项明确标注通过，执行失败或无可解析定位时保留日志入口，不将其当作通过。
 
+“对归档文档的链接引用”一节列出本次文档中指向 archive 目录（不区分大小写）的链接，给出文件、行列和链接目标，同时写入 `summary.json` 的 `ArchiveLinks`。识别范围是内联链接、图片和引用式链接定义，代码块与行内代码中的链接不计；以 `/` 开头的目标按项目根目录解析，网址和同页锚点不计。这一节只供核对，不影响检查结果和退出码；没有这类链接时不生成。
+
 “打开 GUI 全量规则比对”之前的“配置与警告”一节集中列出：全部警告、项目根目录与 `.wenlab/` 位置、文件清单规则、实际使用的各层词典、项目审计配置中的覆盖项、Prettier 的 EditorConfig 与配置指纹，以及各工具基础配置所在目录。没有生成审阅包时，该节位于“重新运行”之前。
 
 `summary.json` 中的 `ExitCodes` 按调用记录，`Batches` 保存各次调用对应的文件、退出码及超时信息；批次退出码不能当作每个文件的结果。Prettier 的逐文件 PASS、FAIL、ERROR 及耗时见 `prettier-check.json`，错误文件不会阻断同次进程中其他文件的检查。具体问题文件也保留在工具日志和诊断报告中。
 
-全部 PASS 时，终端只显示各项检查结果和汇总。存在 FAIL、REVIEW 或 ERROR 时，汇总后打印“诊断与修复建议”及 `diagnosis.md` 的完整路径；审阅包可用时，再打印“打开 GUI 全量规则比对”及完整的启动命令。终端不打印报告目录，也不会自动打开 GUI。
+全部 PASS 时，终端只显示各项检查结果和汇总；如有指向归档文档的链接，另外打印其数量及 `diagnosis.md` 的完整路径。存在 FAIL、REVIEW 或 ERROR 时，汇总后打印“诊断与修复建议”及 `diagnosis.md` 的完整路径；审阅包可用时，再打印“打开 GUI 全量规则比对”及完整的启动命令。终端不打印报告目录，也不会自动打开 GUI。
 
 启用 `-Profiler` 后，终端额外输出耗时统计。`diagnosis.md` 汇总各工具与内部调用的耗时，`summary.json` 和额外生成的 `profile.json` 保存汇总及逐次调用明细，包括文件、耗时、退出码、超时和异常。统计使用墙钟时间，工具总耗时包含版本探测、逐文件检查与编排开销；审阅包生成耗时包含预览调用，不能重复相加。总耗时截至审阅包生成完毕，不包含最终报告序列化和落盘。Prettier 的检查与预览各有两层计时，彼此重叠，不能相加：`check` 为整个检查进程耗时，`check-api` 为其内部逐文件 API 与读文件耗时；`preview-batch` 为整个预览进程耗时，`preview` 为其内部逐文件 API 与读写耗时。报告末尾的重跑命令保留 `-Profiler`、非默认超时参数和 `-Dictionary`。
 
@@ -134,7 +135,7 @@ Prettier 检查 API 遵循固定配置、本地插件、忽略规则及 `.editor
    # 进入终端显示的当次报告目录后执行：
    pwsh -NoProfile -File ./Open-Comparison.ps1
    # 也可从仓库根目录显式指定某次报告：
-   pwsh -NoProfile -File ./tools/docs-audit/Open-Comparison.ps1 -RunDirectory .tmp/docs-audit/G3/<运行目录>
+   pwsh -NoProfile -File ./tools/docs-audit/Open-Comparison.ps1 -RunDirectory .tmp/docs-audit/RemoteGate/<运行目录>
    ```
 
 3. 审阅差异，把确认的修改应用到原文。
@@ -159,12 +160,18 @@ Prettier 检查 API 遵循固定配置、本地插件、忽略规则及 `.editor
 
 - AutoCorrect：关闭代码块处理与内置拼写检查，使用 JSON 收集逐项诊断。2.16.3 的 JSON 模式即使发现问题也可能返回 0，因此 Gate 按诊断判定严格检查结果；日志与 `ExitCodes` 仍保留原生工具的实际退出码。
 - rumdl：使用 check 而非 fmt/fix，显式禁用代码块外部工具和磁盘缓存，并将配置警告视为执行错误。显式启用标题、围栏语言、引用、图片、表格和 GitHub 风格片段等结构规则，不启用长行与内联 HTML 限制。
+  - 不启用检查相对链接目标的 MD057；本地文件链接与锚点是否存在由 lychee 离线检查。
 - Prettier：
   - 保留段落软换行；不格式化代码块内容，与 AutoCorrect、rumdl 跳过代码块的做法一致，文档中故意写的反例不会被改写。
   - 保留文件原有的 CRLF 或 LF 换行符（`endOfLine` 为 `auto`）。同一文件混用两种换行符时，Prettier 会按第一行统一并判为格式问题，这一行为无法通过配置关闭。
   - Prettier 本身固定用 `_` 输出斜体，没有对应配置项；项目通过本地插件 [prettier-plugin-asterisk-emphasis.mjs](../tools/docs-audit/prettier-plugin-asterisk-emphasis.mjs) 改为输出 `*`，与 rumdl MD049 的要求一致。斜体的首尾紧挨着另一个斜体或粗体时，插件保留 `_`，以免标记合并成 `**` 而改变含义；这种嵌套写法会被 rumdl 报出，应改写为不嵌套的形式。
 - CSpell：同时使用随包词典、wenlab 词典、项目词典和 `-Dictionary` 附加的词典（见“运行”）。wenlab 词典只收录审计工具相关的专有名词；某个项目特有的专业词应写进该项目的 `.wenlab/dictionary.txt`。两类词典都只逐项收录经判断的专有名词，不批量接受未知词。
-- Vale：对 `.md` 和 `.markdown` 文件使用 `.wenlab/styles/Wenlab/` 的术语规则，既检查英文品牌名，也检查明确的中文术语，不依赖在线规则包。
+- Vale：对 `.md` 和 `.markdown` 文件使用 `.wenlab/styles/Wenlab/` 的两份规则，不依赖在线规则包，只报告问题，不改写原文。
+  - `Terms.yml` 检查五个英文品牌名的错误写法：`Github`、`NodeJS`、`Powershell`、`Typescript`、`Javascript`，分别应写为 GitHub、Node.js、PowerShell、TypeScript、JavaScript。中文用词是否恰当取决于语境，如“登陆”“帐户”，不做无条件替换，留给语义审校。
+  - `AbsolutePaths.yml` 在原始 Markdown 中查找绝对路径写法：Windows 盘符路径、file URI、UNC 共享路径、Unix 绝对路径与以 `/` 开头的根相对链接。扫描范围包括 frontmatter、正文、链接目标、图片地址、引用式链接定义、行内代码、代码块和表格，紧邻中文标点或全角空格的路径同样识别；诊断给出文件、行列和匹配到的完整路径。不报告 HTTP(S) 等网址、同页锚点、相对路径、斜线分数、协议相对 URL 和 HTML 结束标签。
+  - 以 `/` 开头、只有一段且不带扩展名的写法视为命令开关，不报告，包括后接冒号参数的开关；带扩展名或含多段的写法仍报告。因此只有一段的根相对链接和 Unix 路径也不由 Vale 报告；其中的链接目标不存在时，由 lychee 报告。
+  - 路径规则的其他已知边界：尖括号包裹、不带协议的根相对写法不由 Vale 识别，CommonMark 也不把它解析为链接，lychee 同样不检查；不识别以 `~` 或环境变量开头的路径与百分号编码的 URI，不解析、规范化路径，也不检查文件是否存在。目标不存在的根相对链接会同时收到 Vale 和 lychee 的诊断，两者分别保留。
+  - 必需的系统路径或教学反例，用控制注释 `<!-- vale Wenlab.AbsolutePaths = NO -->` 与 `<!-- vale Wenlab.AbsolutePaths = YES -->` 包住，范围尽量小：可以在同一行内只包住该路径，也可以包住整个代码块，注释须写在代码块之外。恢复注释之后的内容照常检查；写在行内代码中的控制注释只是文本，不会生效。
 
 ## 测试
 

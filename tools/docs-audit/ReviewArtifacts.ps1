@@ -62,7 +62,7 @@ function Add-AuditConfigurationSection {
         $Lines.Add("- 项目级配置目录：``$([IO.Path]::Combine($Summary.Root,'.wenlab'))``")
     }
     if($Summary.Contains('ScanMode') -and $Summary.ScanMode){
-        $Lines.Add($(if($Summary.ScanMode -eq 'git'){'- 文件清单：范围是 Git 仓库根目录，按 Git 规则收集已跟踪及未被忽略的 Markdown。'}else{'- 文件清单：递归收集范围内的所有 Markdown（包括被 Git 忽略的文件），跳过 `.git`、`node_modules` 和报告输出目录。'}))
+        $Lines.Add($(if($Summary.ScanMode -eq 'git'){'- 文件清单：范围是 Git 仓库根目录，按 Git 规则收集已跟踪及未被忽略的 Markdown，跳过名为 archive 的目录（不区分大小写）。'}else{'- 文件清单：递归收集范围内的所有 Markdown（包括被 Git 忽略的文件），跳过 `.git`、`node_modules`、名为 archive 的目录（不区分大小写）和报告输出目录。'}))
     }
     if($Summary.Contains('Dictionary') -and $Summary.Dictionary -and $Summary.Dictionary.Contains('Base')){
         $Lines.Add('- CSpell 词典：')
@@ -91,7 +91,8 @@ function Add-AuditConfigurationSection {
 function Write-AuditDiagnosis {
     param($Summary,[string]$Run)
     $lines=[Collections.Generic.List[string]]::new()
-    $lines.Add("# $($Summary.Gate) Markdown 诊断与修复建议")
+    $gateTitle=if($Summary.Contains('GateName') -and $Summary.GateName){"$($Summary.GateName)（$($Summary.Gate)）"}else{"$($Summary.Gate) "}
+    $lines.Add("# ${gateTitle}Markdown 诊断与修复建议")
     $lines.Add('')
     $lines.Add("检查时间（UTC）：$($Summary.TimestampUtc)。范围：``$($Summary.Scope)``，共 $($Summary.Files.Count) 篇。结果：**$($Summary.Status)**，退出码 $($Summary.ExitCode)。")
     $lines.Add('')
@@ -193,6 +194,11 @@ function Write-AuditDiagnosis {
     }
     if(-not $Summary.Contains('Review') -or $Summary.Review.Status -ne 'READY') {
         $lines.Add('');$lines.Add('预览未生成，请先解决依赖或预览生成故障，再执行 Gate。')
+    }
+    if($Summary.Contains('ArchiveLinks') -and @($Summary.ArchiveLinks).Count){
+        $lines.Add('');$lines.Add('## 对归档文档的链接引用');$lines.Add('')
+        $lines.Add('以下链接指向名为 archive 的目录（不区分大小写）下的归档文档。仅供核对，不影响检查结果。');$lines.Add('')
+        foreach($link in $Summary.ArchiveLinks){$lines.Add("- $(ConvertTo-AuditCodeSpan "$($link.File):$($link.Line):$($link.Column)") → $(ConvertTo-AuditCodeSpan $link.Target)")}
     }
     Add-AuditConfigurationSection -Summary $Summary -Lines $lines
     if($Summary.Contains('Review') -and $Summary.Review.Status -eq 'READY') {

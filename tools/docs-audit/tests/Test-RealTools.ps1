@@ -24,16 +24,95 @@ function Invoke-Real {
     return $result
 }
 
-# A real PASS through all seven G3 checks establishes the positive path.
-$pass = Invoke-DocsAudit -Gate G3 -Path tools/docs-audit/tests/fixtures -ReportDirectory .tmp/docs-audit/real-tests/pass
-if ($pass -ne 0) { throw 'Real G3 positive fixture did not pass.' }
+# A real PASS through all seven RemoteGate checks establishes the positive path.
+$pass = Invoke-DocsAudit -Gate RemoteGate -Path tools/docs-audit/tests/fixtures -ReportDirectory .tmp/docs-audit/real-tests/pass
+if ($pass -ne 0) { throw 'Real RemoteGate positive fixture did not pass.' }
 
 $badTerms = Join-Path $work 'terms.md'
-Set-Content -LiteralPath $badTerms -Value "# Terms`n`nGithub NodeJS Powershell Typescript Javascript 帐户 登陆。`n" -NoNewline -Encoding utf8
+Set-Content -LiteralPath $badTerms -Value "# Terms`n`nGithub NodeJS Powershell Typescript Javascript`n" -NoNewline -Encoding utf8
 $vale = Invoke-Real vale @('--config',(Join-Path $config '.vale.ini'),'--output=JSON','--',$badTerms) 1
 $alerts = $vale.Stdout | ConvertFrom-Json -AsHashtable
-if (@($alerts.Values | ForEach-Object { $_ }).Count -ne 7) { throw 'Vale did not detect all seven English/Chinese term errors.' }
-Write-Host 'PASS: real Vale bilingual terminology rules'
+$termAlerts = @($alerts.Values | ForEach-Object { $_ } | Where-Object { $_.Check -eq 'Wenlab.Terms' })
+if ($termAlerts.Count -ne 5) { throw "Vale did not report each of the five brand misspellings: $($termAlerts.Count)." }
+# Context-dependent Chinese words are left to semantic review; correct brands and commands pass.
+$goodTerms = Join-Path $work 'terms-ok.md'
+Set-Content -LiteralPath $goodTerms -Value "# Terms`n`n台风登陆，登陆作战。产品字段名为「帐户」。GitHub、Node.js、PowerShell、TypeScript 和 JavaScript 写法正确，``powershell.exe`` 是命令。`n" -NoNewline -Encoding utf8
+[void](Invoke-Real vale @('--config',(Join-Path $config '.vale.ini'),'--output=JSON','--',$goodTerms) 0)
+Write-Host 'PASS: real Vale keeps the five brand rules and no longer flags context-dependent Chinese words'
+
+# Vale finds absolute path forms in frontmatter, prose, links, images, code and code blocks.
+$pathDoc = Join-Path $work 'paths.md'
+$pathText = @'
+---
+source: C:\front\matter.md
+---
+
+# Paths
+
+正文 C:\Users\name\a.md 结束。
+正斜线 D:/Projects/x 结束。
+[链接](C:/docs/a.md)
+![图](D:\img\a.png)
+[ref]: C:\ref\a.md
+行内 `C:\Windows\System32` 代码。
+文件 file:///C:/a.md 结束。
+共享 \\server\share\a.md 结束。
+Unix /etc/example.conf 结束。
+[根相对](/docs/guide.md)
+中文（C:\cn\a）、“D:\cn\b”、：/etc/cn、　C:\fw\a。
+
+```text
+C:\block\a.md
+```
+
+网址 https://example.com/a/b，[锚点](#paths)，相对 guide.md 与 ../assets/a.png，比例 1/2，and/or，//cdn.example/x，<b>粗</b>。
+开关 运行 `tool /help`、/setup，/p:Configuration=Release 与 /quiet。
+带扩展名 /index.html 与多段 /v2/api 仍报。
+
+<!-- vale Wenlab.AbsolutePaths = NO -->
+例外 C:\excepted\a.md 结束。
+<!-- vale Wenlab.AbsolutePaths = YES -->
+例外之后 C:\after\a.md 结束。
+同行 <!-- vale Wenlab.AbsolutePaths = NO -->`D:\skip\a`<!-- vale Wenlab.AbsolutePaths = YES --> 之后 C:\same\line.md 结束。
+
+| 路径 | 说明 |
+| --- | --- |
+| C:\cell\x.md | /etc/y |
+'@
+[IO.File]::WriteAllText($pathDoc, $pathText.Replace("`r`n", "`n") + "`n")
+$pathVale = Invoke-Real vale @('--config',(Join-Path $config '.vale.ini'),'--output=JSON','--',$pathDoc) 1
+$pathAlerts = @(($pathVale.Stdout | ConvertFrom-Json -AsHashtable).Values | ForEach-Object { $_ } | Where-Object { $_.Check -eq 'Wenlab.AbsolutePaths' })
+$pathLines = $pathText.Replace("`r`n", "`n").Split("`n")
+$expectedLines = @(for ($i = 0; $i -lt $pathLines.Count; $i++) { if ($pathLines[$i] -match '[A-Za-z]:[\\/]|file://|\\\\server|/etc|/docs|/index\.html' -and $pathLines[$i] -notmatch '^(例外|网址|开关) ') { $i + 1 } })
+$actualLines = @($pathAlerts | ForEach-Object { [int]$_.Line } | Sort-Object -Unique)
+if (Compare-Object $expectedLines $actualLines) { throw "Absolute path alerts on unexpected lines: expected $($expectedLines -join ','), got $($actualLines -join ',')." }
+$cjkLine = [array]::IndexOf($pathLines, ($pathLines | Where-Object { $_ -like '中文（*' })) + 1
+if (@($pathAlerts | Where-Object { $_.Line -eq $cjkLine }).Count -ne 4) { throw 'Paths next to Chinese punctuation or a full-width space were not all reported.' }
+$extLine = [array]::IndexOf($pathLines, ($pathLines | Where-Object { $_ -like '带扩展名 *' })) + 1
+if ((@($pathAlerts | Where-Object { $_.Line -eq $extLine } | ForEach-Object Match) -join ',') -ne '/index.html,/v2/api') { throw 'A slash path with an extension or several segments must still be reported.' }
+$sameLine = @($pathAlerts | Where-Object { $_.Line -eq $pathLines.Count - 4 } | ForEach-Object Match)
+$cellLine = @($pathAlerts | Where-Object { $_.Line -eq $pathLines.Count } | ForEach-Object Match)
+if (($sameLine -join ',') -ne 'C:\same\line.md' -or ($cellLine -join ',') -ne 'C:\cell\x.md,/etc/y') { throw "An inline exception or table cell boundary is wrong: $($sameLine -join ',') / $($cellLine -join ',')" }
+Write-Host 'PASS: real Vale reports absolute paths, skips URLs and relative paths, and honours a local exception'
+
+# MD057 is disabled: rumdl ignores link targets; missing local files are left to lychee and root-relative links to Vale.
+$linkRoot = Join-Path $work 'links'
+[void][IO.Directory]::CreateDirectory((Join-Path $linkRoot 'docs'))
+[void][IO.Directory]::CreateDirectory((Join-Path $linkRoot 'assets'))
+[IO.File]::WriteAllText((Join-Path $linkRoot 'docs/guide.md'), "# Guide`n")
+[IO.File]::WriteAllText((Join-Path $linkRoot 'assets/a.png'), 'png')
+$linkDoc = Join-Path $linkRoot 'docs/links.md'
+[IO.File]::WriteAllText($linkDoc, "# Links`n`n- [ok](guide.md)`n- ![img](../assets/a.png)`n- [missing](missing.md)`n- [case](Guide.md)`n- [root](/docs/guide.md)`n- [web](https://example.com/a)`n- [anchor](#links)`n")
+$linkCheck = Invoke-Real rumdl @('check','--config',(Join-Path $config 'rumdl.toml'),'--no-code-block-tools','--no-cache','--deny-config-warnings','--fail-on','any','--output-format','json','--',$linkDoc) 0
+if (@($linkCheck.Stdout | ConvertFrom-Json | Where-Object rule -eq 'MD057').Count) { throw 'MD057 must stay disabled.' }
+$rootOnly = Join-Path $work 'root-link'
+[void][IO.Directory]::CreateDirectory($rootOnly)
+[IO.File]::WriteAllText((Join-Path $rootOnly 'root.md'), "# Root`n`nSee [guide](/docs/guide.md).`n")
+$rootExit = Invoke-DocsAudit -Gate LocalGate -Path $rootOnly -ReportDirectory (Join-Path $work 'root-link-local')
+$rootReport = Get-ChildItem -LiteralPath (Join-Path $work 'root-link-local') -Filter diagnosis.md -Recurse | Select-Object -First 1
+$rootDiagnosis = Get-Content -LiteralPath $rootReport.FullName -Raw
+if ($rootExit -ne 1 -or -not $rootDiagnosis.Contains('Wenlab.AbsolutePaths') -or $rootDiagnosis.Contains('MD057')) { throw 'A root-relative link must fail LocalGate through the Vale path rule, not MD057.' }
+Write-Host 'PASS: MD057 is disabled and root-relative links still fail LocalGate through Vale'
 
 # Vale must keep checking after a per-document runtime error and report both kinds of results.
 $valeCase = Join-Path $PSScriptRoot ".vale-case-$([guid]::NewGuid().ToString('N'))"
@@ -42,20 +121,22 @@ try {
     [IO.File]::WriteAllText((Join-Path $valeCase 'a-frontmatter.md'), "---`nkey: [unclosed`n---`n`n# Broken`n")
     [IO.File]::WriteAllText((Join-Path $valeCase 'b-terms.markdown'), "# Terms`n`nGithub`n")
     [IO.File]::WriteAllText((Join-Path $valeCase 'c-ok.md'), "# OK`n`nGitHub`n")
+    [IO.File]::WriteAllText((Join-Path $valeCase 'c-path.md'), "# Path`n`nSee C:\abs\a.md.`n")
     $valeRun = Join-Path $work 'vale-gate'
-    [void](Invoke-DocsAudit -Gate G2 -Path $valeCase -ReportDirectory $valeRun)
+    [void](Invoke-DocsAudit -Gate LocalGate -Path $valeCase -ReportDirectory $valeRun)
     $valeSummaryFile = Get-ChildItem -LiteralPath $valeRun -Filter summary.json -Recurse | Select-Object -First 1
     $valeResult = (Get-Content -LiteralPath $valeSummaryFile.FullName -Raw | ConvertFrom-Json).Results | Where-Object Tool -eq 'vale'
-    if ($valeResult.Status -ne 'ERROR' -or @($valeResult.ExitCodes).Count -ne 3) { throw "Vale did not check all three documents: $($valeResult | ConvertTo-Json -Depth 6)" }
+    if ($valeResult.Status -ne 'ERROR' -or @($valeResult.ExitCodes).Count -ne 4) { throw "Vale did not check all four documents: $($valeResult | ConvertTo-Json -Depth 6)" }
     if (@($valeResult.FileErrors).Count -ne 1 -or -not $valeResult.FileErrors[0].File.EndsWith('a-frontmatter.md')) { throw 'Vale frontmatter error was not attributed to its document.' }
     $termFindings = @($valeResult.Findings | Where-Object { $_.file.EndsWith('b-terms.markdown') })
     if ($termFindings.Count -ne 1 -or $termFindings[0].message -ne "请将 'Github' 写为 'GitHub'。") { throw "Vale .markdown finding missing or message reversed: $($valeResult.Findings | ConvertTo-Json -Depth 4)" }
     $valeDiagnosis = Get-Content -LiteralPath (Join-Path $valeSummaryFile.DirectoryName 'diagnosis.md') -Raw
-    if (-not $valeDiagnosis.Contains('a-frontmatter.md') -or -not $valeDiagnosis.Contains('b-terms.markdown:3:1')) { throw 'Vale results are missing from diagnosis.' }
+    if (-not $valeDiagnosis.Contains('a-frontmatter.md') -or -not $valeDiagnosis.Contains('b-terms.markdown:3:1') -or -not $valeDiagnosis.Contains('c-path.md:3:5')) { throw 'Vale results are missing from diagnosis.' }
+    if (@($valeResult.Findings | Where-Object { $_.file.EndsWith('c-path.md') -and $_.rule -eq 'Wenlab.AbsolutePaths' }).Count -ne 1) { throw 'Vale path finding after a broken document was not collected.' }
     $autoSource=Join-Path $valeCase 'd-autocorrect.md'
     [IO.File]::WriteAllText($autoSource,"# Test`n`n中文GitHub。`n")
     $autoRun=Join-Path $work 'autocorrect-only'
-    $autoExit=Invoke-DocsAudit -Gate G1 -Path $autoSource -ReportDirectory $autoRun
+    $autoExit=Invoke-DocsAudit -Gate LocalGate -Path $autoSource -ReportDirectory $autoRun
     $autoReport=Get-ChildItem $autoRun -Filter summary.json -Recurse | Select-Object -First 1
     $autoSummary=Get-Content $autoReport.FullName -Raw | ConvertFrom-Json
     $autoResult=$autoSummary.Results | Where-Object Tool -eq autocorrect
