@@ -23,14 +23,14 @@
 - Node.js 22.18.0 或更新版本，这是 CSpell 的要求，已写在 `package.json` 的 `engines` 中。
 - 以下六个 CLI，版本必须完全一致：
 
-| 工具        | 固定版本 | 获取方式                                                |
-| ----------- | -------- | ------------------------------------------------------- |
-| AutoCorrect | 2.16.3   | 使用已有的用户安装，本仓库未记录其来源                  |
-| rumdl       | 0.3.0    | 从 Nexus raw-hosted 下载，见“获取原生工具”              |
-| CSpell      | 10.3.6   | 从 Nexus npm-group 安装，由 `package-lock.json` 固定    |
-| Prettier    | 3.9.9    | 从 Nexus npm-group 安装，由 `package-lock.json` 固定    |
-| Vale        | 3.24.0   | 使用用户准备在用户 bin 目录中的安装，本仓库未记录其来源 |
-| lychee      | 0.24.2   | 使用用户准备在用户 bin 目录中的安装，本仓库未记录其来源 |
+| 工具        | 固定版本 | 获取方式                                             |
+| ----------- | -------- | ---------------------------------------------------- |
+| AutoCorrect | 2.16.3   | 使用用户 bin 目录中已有的安装，本仓库未记录其来源    |
+| rumdl       | 0.3.0    | 从 Nexus raw-hosted 下载，见“获取原生工具”           |
+| CSpell      | 10.3.6   | 从 Nexus npm-group 安装，由 `package-lock.json` 固定 |
+| Prettier    | 3.9.9    | 从 Nexus npm-group 安装，由 `package-lock.json` 固定 |
+| Vale        | 3.24.0   | 使用用户 bin 目录中已有的安装，本仓库未记录其来源    |
+| lychee      | 0.24.2   | 使用用户 bin 目录中已有的安装，本仓库未记录其来源    |
 
 原生工具优先从项目 `.tools/docs-audit/` 查找，然后查 PATH。两个 Gate 入口只核对版本，不在每次执行时校验二进制哈希。
 
@@ -57,7 +57,7 @@ npm ci --registry=https://nexus.home.arpa/repository/npm-group/ --ignore-scripts
 
 3. 检查 `package-lock.json`：全部 `resolved` 都位于 `https://nexus.home.arpa/repository/npm-group/` 下，全部条目都有 `integrity`，没有声明安装生命周期脚本的条目。
 4. 用上面的 `npm ci` 命令安装。
-5. 同步更新 `DocsAudit.psm1`、`ReviewArtifacts.ps1`、`tests/Test-RealTools.ps1` 和本文中的固定版本号。
+5. 同步更新 `DocsAudit.psm1`、`ReviewArtifacts.ps1`、`tests/Test-RealTools.ps1`、`tests/Test-DocsAudit.ps1` 和本文中的固定版本号。`tests/Test-DocsAudit.ps1` 中模拟的版本字符串必须与 `DocsAudit.psm1` 核对的版本一致。
 
 `package-lock.json` 随项目提交，是依赖坐标、版本、`resolved` 和 `integrity` 的唯一依据。
 

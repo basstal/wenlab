@@ -55,7 +55,7 @@ try {
         $diagnosis=Get-Content -LiteralPath (Join-Path $run.FullName 'diagnosis.md') -Raw
         $gateName=if($case.Gate -eq 'RemoteGate'){'远程格式质量阀门'}else{'本地格式质量阀门'}
         if(-not $diagnosis.StartsWith("# $gateName（$($case.Gate)）Markdown 诊断与修复建议")){throw "Diagnosis title must name the $($case.Gate) gate."}
-        foreach($toolName in $summary.Results.Tool){if($diagnosis -notmatch [regex]::Escape("### $toolName")){throw "Missing diagnosis section for $toolName."}}
+        foreach($toolName in $summary.Results.Tool){$section=if($toolName -eq 'filenames'){'文件名'}else{$toolName};if($diagnosis -notmatch [regex]::Escape("### $section")){throw "Missing diagnosis section for $toolName."}}
         if($diagnosis.Contains('## 修复预览与 GUI 对比') -or $diagnosis.Contains('| 文件 | 预览状态 | 内容变化 |')){throw 'Diagnosis repeats the GUI preview inventory.'}
         $launcherPath=[IO.Path]::GetFullPath((Join-Path $run.FullName 'Open-Comparison.ps1')).Replace("'", "''")
         $expectedCommand="pwsh -NoProfile -File '$launcherPath'"
@@ -116,6 +116,24 @@ try {
     $plainSummary=Get-Content (Join-Path $plainRun.FullName 'summary.json') -Raw | ConvertFrom-Json
     if($exitCode -ne 0 -or $plainSummary.Root.TrimEnd('\','/') -ne $plain.TrimEnd('\','/') -or @($plainSummary.Files).Count -ne 1){throw "A non-Git directory must be audited with itself as the project root: $exitCode"}
     Write-Host 'PASS: non-Git directory audited with itself as the project root'
+    $plainDiagnosis=Get-Content (Join-Path $plainRun.FullName 'diagnosis.md') -Raw
+    if(-not $plainDiagnosis.Contains('## 对归档文档的链接引用') -or -not $plainDiagnosis.Contains('本次文档中没有指向归档文档的链接。')){throw 'The archive link section must state explicitly that there are no such links.'}
+    Write-Host 'PASS: the archive link section is present and states that there are none'
+    # A relative -Path given on the command line resolves against the caller's working directory;
+    # without -Path the gate still audits this repository's docs.
+    $gateScript=Join-Path $root 'tools/docs-audit/LocalGate.ps1'
+    foreach($case in @(@{Name='cwd';Arguments=@('-Path','.')},@{Name='default';Arguments=@()})){
+        $caseOutput=Join-Path $root "$output/$($case.Name)"
+        Push-Location -LiteralPath $plain
+        try { & pwsh -NoProfile -File $gateScript @($case.Arguments) -ReportDirectory $caseOutput *> $null } finally { Pop-Location }
+        $caseRun=Get-ChildItem (Join-Path $caseOutput 'LocalGate') -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        $caseSummary=Get-Content (Join-Path $caseRun.FullName 'summary.json') -Raw | ConvertFrom-Json
+        $caseManifest=Get-Content (Join-Path $caseRun.FullName 'comparison.json') -Raw | ConvertFrom-Json
+        $expectedOriginal=if($case.Name -eq 'cwd'){$plain}else{Join-Path $root 'docs'}
+        $expectedRoot=if($case.Name -eq 'cwd'){$plain}else{$root}
+        if($caseSummary.Root.TrimEnd('\','/') -ne $expectedRoot.TrimEnd('\','/') -or $caseManifest.OriginalDirectory.TrimEnd('\','/') -ne $expectedOriginal.TrimEnd('\','/')){throw "Gate scope for '$($case.Name)' resolved to $($caseSummary.Root) / $($caseManifest.OriginalDirectory)."}
+    }
+    Write-Host 'PASS: relative -Path resolves against the working directory; the default scope stays on docs'
     # Links from current documents into archive directories are listed without changing the exit code; code is ignored.
     $links=Join-Path $plain 'links'
     foreach($name in @('archive/old.md','archive/with space.md','archives/kept.md')){[void][IO.Directory]::CreateDirectory((Split-Path (Join-Path $links $name)));[IO.File]::WriteAllText((Join-Path $links $name),"# Old`n",[Text.UTF8Encoding]::new($false))}

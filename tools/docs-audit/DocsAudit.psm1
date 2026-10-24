@@ -100,7 +100,7 @@ function Get-AuditExecutable {
     $local = Join-Path $script:Root ".tools/docs-audit/$Name.exe"
     if (Test-Path -LiteralPath $local -PathType Leaf) { return $local }
     $command = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $command) { throw "Missing executable: $Name. See docs/Nexus 依赖与安装说明.md; automatic installation is disabled." }
+    if (-not $command) { throw "Missing executable: $Name. See docs/Nexus-依赖与安装说明.md; automatic installation is disabled." }
     return $command.Source
 }
 
@@ -112,7 +112,7 @@ function Get-NpmAuditTool {
         throw 'Node.js >=22.18.0 is required.'
     }
     $folder = Join-Path $PSScriptRoot "node_modules/$Package"
-    if (-not (Test-Path -LiteralPath (Join-Path $folder 'package.json'))) { throw "Missing $Package@$Version. See docs/Nexus 依赖与安装说明.md; automatic installation is disabled." }
+    if (-not (Test-Path -LiteralPath (Join-Path $folder 'package.json'))) { throw "Missing $Package@$Version. See docs/Nexus-依赖与安装说明.md; automatic installation is disabled." }
     $metadata = Get-Content -LiteralPath (Join-Path $folder 'package.json') -Raw | ConvertFrom-Json
     if ($metadata.version -ne $Version) { throw "$Package requires $Version; found $($metadata.version)." }
     $bin = if ($metadata.bin -is [string]) { $metadata.bin } else { $metadata.bin.PSObject.Properties[$Package].Value }
@@ -187,14 +187,14 @@ function Invoke-ValeAudit {
 function Read-ProjectAuditConfig {
     param([string]$Path)
     # Optional per-project overrides; an unreadable or unexpected file fails closed.
-    $config = [ordered]@{ Path = $Path; Found = $false; RumdlDisable = @(); LycheeExclude = @() }
+    $config = [ordered]@{ Path = $Path; Found = $false; RumdlDisable = @(); LycheeExclude = @(); ValeDisable = @(); FileNames = $true }
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $config }
     $config.Found = $true
     try { $data = Get-Content -LiteralPath $Path -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable -ErrorAction Stop }
     catch { throw "Invalid project audit config ${Path}: not valid JSON." }
     if ($data -isnot [hashtable]) { throw "Invalid project audit config ${Path}: the top level must be an object." }
     foreach ($key in $data.Keys) {
-        if ($key -notin @('rumdl','lychee')) { throw "Invalid project audit config ${Path}: unsupported key '$key'." }
+        if ($key -notin @('rumdl','lychee','vale','fileNames')) { throw "Invalid project audit config ${Path}: unsupported key '$key'." }
         if ($data[$key] -isnot [hashtable]) { throw "Invalid project audit config ${Path}: '$key' must be an object." }
     }
     if ($data.ContainsKey('rumdl')) {
@@ -212,7 +212,41 @@ function Read-ProjectAuditConfig {
             $config.LycheeExclude += $pattern
         }
     }
+    if ($data.ContainsKey('vale')) {
+        foreach ($key in $data.vale.Keys) { if ($key -ne 'disable') { throw "Invalid project audit config ${Path}: unsupported key 'vale.$key'." } }
+        foreach ($rule in @($data.vale.disable)) {
+            if ($rule -isnot [string] -or $rule -cnotmatch '^Wenlab\.[A-Za-z]+$' -or -not (Test-Path -LiteralPath (Join-Path $script:ConfigRoot "styles/Wenlab/$($rule.Substring(7)).yml") -PathType Leaf)) {
+                throw "Invalid project audit config ${Path}: vale.disable entry '$rule' is not a Wenlab Vale rule such as Wenlab.Quotes."
+            }
+            $config.ValeDisable += $rule
+        }
+    }
+    if ($data.ContainsKey('fileNames')) {
+        foreach ($key in $data.fileNames.Keys) { if ($key -ne 'enabled') { throw "Invalid project audit config ${Path}: unsupported key 'fileNames.$key'." } }
+        if ($data.fileNames.ContainsKey('enabled')) {
+            if ($data.fileNames.enabled -isnot [bool]) { throw "Invalid project audit config ${Path}: fileNames.enabled must be true or false." }
+            $config.FileNames = $data.fileNames.enabled
+        }
+    }
     return $config
+}
+
+function Get-AuditFileNameProblems {
+    param([string]$Name)
+    # Letters of either case, digits, Chinese characters and hyphens; words are joined by hyphens.
+    $han = '\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}'
+    $stem = [IO.Path]::GetFileNameWithoutExtension($Name)
+    $extension = [IO.Path]::GetExtension($Name)
+    if ($stem -cmatch "^[A-Za-z0-9$han]+(?:-[A-Za-z0-9$han]+)*$" -and $extension -cmatch '^\.(?:md|markdown)$') { return @() }
+    $problems = @()
+    if ($Name -match '\s') { $problems += '含有空格，请改用连词线（-）' }
+    if ($stem -match '_') { $problems += '含有下划线，请改用连词线（-）' }
+    if ($stem -match '\.') { $problems += '文件名主体含有点（.），请改用连词线（-）' }
+    if ($stem -match "[^\x00-\x7F$han]") { $problems += '含有中文以外的非 ASCII 字符，如全角标点' }
+    if ($stem -match "[^A-Za-z0-9.\-_\s\x80-\uFFFF]") { $problems += '含有字母、数字、中文和连词线以外的符号' }
+    if ($extension -cnotmatch '^\.(?:md|markdown)$') { $problems += '扩展名应为小写的 .md 或 .markdown' }
+    if (-not $problems.Count) { $problems += '连词线不能出现在开头、结尾或连续出现' }
+    return $problems
 }
 
 function Get-AuditMarkdownFiles {
@@ -298,6 +332,7 @@ function Invoke-DocsAudit {
     $results = [Collections.Generic.List[object]]::new()
     $files = @()
     $archiveLinks = @()
+    $archiveScanned = $false
     $docRoot = $null
     $reportRoot = if ([IO.Path]::IsPathRooted($ReportDirectory)) { [IO.Path]::GetFullPath($ReportDirectory) } else { [IO.Path]::GetFullPath((Join-Path $script:Root $ReportDirectory)) }
     $run = Join-Path $reportRoot "$Gate/$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))-$([guid]::NewGuid().ToString('N').Substring(0,8))"
@@ -351,8 +386,22 @@ function Invoke-DocsAudit {
         $before = @{}
         foreach ($file in $files) { $before[$file] = (Get-FileHash -LiteralPath (Join-Path $docRoot $file) -Algorithm SHA256).Hash }
         $archiveLinks = @(Get-AuditArchiveLinks -Files $files -DocRoot $docRoot)
+        $archiveScanned = $true
         $inputList=Join-Path $run 'input-files.txt'
         [IO.File]::WriteAllLines($inputList,[string[]]@($files | ForEach-Object {Join-Path $docRoot $_}),[Text.UTF8Encoding]::new($false))
+        if ($projectConfig.FileNames) {
+            $nameTimer = [Diagnostics.Stopwatch]::StartNew()
+            $nameResult = [ordered]@{ Tool = 'filenames'; Status = 'PASS'; Version = '内置'; ExitCodes = @(); Batches = @(); Message = ''; Findings = @() }
+            foreach ($file in $files) {
+                $problems = @(Get-AuditFileNameProblems ([IO.Path]::GetFileName($file)))
+                if ($problems.Count) { $nameResult.Findings += @{ File = $file; Problems = $problems } }
+            }
+            if ($nameResult.Findings.Count) { $nameResult.Status = 'FAIL' }
+            $nameTimer.Stop()
+            if ($Profiler) { $nameResult.DurationMs = $nameTimer.Elapsed.TotalMilliseconds }
+            $results.Add($nameResult)
+            Write-Host "[$($nameResult.Status)] filenames"
+        }
         $checks = @('autocorrect','rumdl','cspell','prettier','vale','lychee-local')
         if ($Gate -eq 'RemoteGate') { $checks += 'lychee-online' }
         foreach ($check in $checks) {
@@ -396,6 +445,15 @@ function Invoke-DocsAudit {
                     'vale' {
                         $exe = Get-AuditExecutable vale
                         $config = Join-Path $script:ConfigRoot '.vale.ini'
+                        if ($projectConfig.ValeDisable.Count) {
+                            # Run-specific copy: absolute StylesPath, and rule switches appended to the last
+                            # section of .vale.ini, which is the Markdown glob.
+                            $baseText = Get-Content -LiteralPath $config -Raw -Encoding utf8
+                            $runText = [regex]::Replace($baseText, '(?m)^StylesPath\s*=\s*(.+?)\s*$', { param($m) 'StylesPath = ' + [IO.Path]::GetFullPath((Join-Path $script:ConfigRoot $m.Groups[1].Value)).Replace('\','/') })
+                            $runText = $runText.TrimEnd() + "`n" + (($projectConfig.ValeDisable | ForEach-Object { "$_ = NO" }) -join "`n") + "`n"
+                            $config = Join-Path $run 'vale.ini'
+                            [IO.File]::WriteAllText($config, $runText, [Text.UTF8Encoding]::new($false))
+                        }
                         $arguments = @('--config',$config,'--output=JSON')
                     }
                     default {
@@ -510,7 +568,7 @@ function Invoke-DocsAudit {
     $summary = [ordered]@{
         Gate = $Gate; GateName = $(if ($Gate -eq 'RemoteGate') {'远程格式质量阀门'} else {'本地格式质量阀门'}); Status = $(if ($exitCode -eq 2) {'ERROR'} elseif ('FAIL' -in $statuses) {'FAIL'} elseif ('REVIEW' -in $statuses) {'REVIEW'} else {'PASS'})
         ExitCode = $exitCode; TimestampUtc = [DateTime]::UtcNow.ToString('o'); Root = $docRoot
-        Scope = $Path; ScanMode = $scanMode; Files = $files; Results = $results.ToArray(); Dictionary = $dictionaryInfo; ProjectConfig = $projectConfig; Warnings = $warnings.ToArray(); ArchiveLinks = $archiveLinks
+        Scope = $Path; ScanMode = $scanMode; Files = $files; Results = $results.ToArray(); Dictionary = $dictionaryInfo; ProjectConfig = $projectConfig; Warnings = $warnings.ToArray(); ArchiveLinks = $archiveLinks; ArchiveLinksScanned = $archiveScanned
         Invocation = @{ TimeoutSeconds=$TimeoutSeconds; Profiler=[bool]$Profiler; Dictionary=$Dictionary }
         NotVerified = @('中文错别字与语病','跨文档语义一致性与重复','Obsidian/MDX 等扩展语法') + $(if ($Gate -ne 'RemoteGate') { @('外部 URL 可达性') } else { @() })
     }

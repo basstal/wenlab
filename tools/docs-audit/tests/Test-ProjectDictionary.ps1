@@ -43,7 +43,8 @@ try {
 
     $none = Invoke-Case -Name 'none' -ExpectedExit 1 -ExpectWarning $true
     $cspell = $none.Summary.Results | Where-Object Tool -eq 'cspell'
-    if ($cspell.Status -ne 'FAIL' -or @($none.Summary.Results).Count -ne 6) { throw 'Missing project dictionary must warn and continue with every LocalGate check.' }
+    # Six tool checks plus the default file name check.
+    if ($cspell.Status -ne 'FAIL' -or @($none.Summary.Results).Count -ne 7) { throw 'Missing project dictionary must warn and continue with every LocalGate check.' }
     Write-Host 'PASS: missing project dictionary warns and the audit continues'
 
     [IO.File]::WriteAllText($extraDictionary, "Zyxwvutq`nQwvbnmlk`n", $utf8)

@@ -69,6 +69,7 @@ if ($engineering) { $applied += Join-Path $specs '当前状态文档写作规范
     ProjectEvidence  = $evidence
     Specifications   = $applied
     QualityLayers    = Join-Path $specs 'agent写作备忘.md'
+    SemanticChecklist = Join-Path $specs '中文技术写作语义审校清单.md'
     MarkdownCount    = $files.Count
     MarkdownFiles    = @($files | Sort-Object -Unique | ForEach-Object { [IO.Path]::GetRelativePath($root, $_).Replace('\', '/') })
 } | ConvertTo-Json -Depth 4

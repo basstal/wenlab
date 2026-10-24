@@ -80,6 +80,9 @@ function Add-AuditConfigurationSection {
                 $Lines.Add('  - lychee 排除的链接（正则）：')
                 foreach($pattern in $Summary.ProjectConfig.LycheeExclude){$Lines.Add("    - ``$pattern``")}
             } else { $Lines.Add('  - lychee 排除的链接：无') }
+            $valeDisabled=if($Summary.ProjectConfig.Contains('ValeDisable') -and $Summary.ProjectConfig.ValeDisable.Count){($Summary.ProjectConfig.ValeDisable -join '、')}else{'无'}
+            $Lines.Add("  - Vale 关闭的规则：$valeDisabled")
+            $Lines.Add("  - 文件名检查：$(if($Summary.ProjectConfig.Contains('FileNames') -and $Summary.ProjectConfig.FileNames){'已启用'}else{'未启用'})")
         } else { $Lines.Add("- 项目审计配置：未提供（``$($Summary.ProjectConfig.Path)`` 不存在），使用默认规则。") }
     }
     if($Summary.Contains('Review') -and $Summary.Review.Contains('UnstableFiles')){
@@ -136,7 +139,7 @@ function Write-AuditDiagnosis {
         $lines.Add('');$lines.Add('完整逐次调用耗时、文件、退出码和异常见 [profile.json](profile.json)，汇总同时保存于 [summary.json](summary.json)。')
     }
     $lines.Add('');$lines.Add('## 定位与修复建议');$lines.Add('')
-    $names=@{autocorrect='AutoCorrect';rumdl='rumdl';cspell='CSpell';prettier='Prettier';vale='Vale';'lychee-local'='lychee-local';'lychee-online'='lychee-online'}
+    $names=@{filenames='文件名';autocorrect='AutoCorrect';rumdl='rumdl';cspell='CSpell';prettier='Prettier';vale='Vale';'lychee-local'='lychee-local';'lychee-online'='lychee-online'}
     foreach($result in $Summary.Results){
         $name=if($names.ContainsKey($result.Tool)){$names[$result.Tool]}else{$result.Tool}
         $lines.Add('');$lines.Add("### $name");$lines.Add('')
@@ -149,6 +152,11 @@ function Write-AuditDiagnosis {
         if($result.Status -eq 'PASS' -and -not $findings.Count){$lines.Add('通过，未发现问题。');continue}
         $hasDetails=$false
         switch($result.Tool){
+            'filenames' {
+                if($findings.Count){$lines.Add('文件名只能使用字母、数字、中文和连词线，单词之间用连词线分隔，不含空格、点和下划线。重命名后同步更新指向它的链接。');$lines.Add('')}
+                foreach($finding in $findings){$lines.Add("- $(ConvertTo-AuditCodeSpan $finding.File)：$(@($finding.Problems) -join '；')")}
+                $hasDetails=$findings.Count -gt 0
+            }
             'autocorrect' {
                 if($findings.Count){$lines.Add('核对以下混排空格或标点建议；确认符合原文含义后应用，再重跑 Gate。Prettier 预览不包含这些修改。');$lines.Add('')}
                 foreach($finding in $findings){
@@ -195,10 +203,15 @@ function Write-AuditDiagnosis {
     if(-not $Summary.Contains('Review') -or $Summary.Review.Status -ne 'READY') {
         $lines.Add('');$lines.Add('预览未生成，请先解决依赖或预览生成故障，再执行 Gate。')
     }
-    if($Summary.Contains('ArchiveLinks') -and @($Summary.ArchiveLinks).Count){
+    $archiveListed=$Summary.Contains('ArchiveLinks') -and @($Summary.ArchiveLinks).Count
+    # "None" is only stated when the scan actually ran; an audit that failed earlier omits the section.
+    $archiveScanned=$Summary.Contains('ArchiveLinksScanned') -and $Summary.ArchiveLinksScanned
+    if($archiveListed -or $archiveScanned){
         $lines.Add('');$lines.Add('## 对归档文档的链接引用');$lines.Add('')
-        $lines.Add('以下链接指向名为 archive 的目录（不区分大小写）下的归档文档。仅供核对，不影响检查结果。');$lines.Add('')
-        foreach($link in $Summary.ArchiveLinks){$lines.Add("- $(ConvertTo-AuditCodeSpan "$($link.File):$($link.Line):$($link.Column)") → $(ConvertTo-AuditCodeSpan $link.Target)")}
+        if($archiveListed){
+            $lines.Add('以下链接指向名为 archive 的目录（不区分大小写）下的归档文档。仅供核对，不影响检查结果。');$lines.Add('')
+            foreach($link in $Summary.ArchiveLinks){$lines.Add("- $(ConvertTo-AuditCodeSpan "$($link.File):$($link.Line):$($link.Column)") → $(ConvertTo-AuditCodeSpan $link.Target)")}
+        }else{$lines.Add('本次文档中没有指向归档文档的链接。')}
     }
     Add-AuditConfigurationSection -Summary $Summary -Lines $lines
     if($Summary.Contains('Review') -and $Summary.Review.Status -eq 'READY') {

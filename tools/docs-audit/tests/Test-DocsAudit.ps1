@@ -84,22 +84,23 @@ if (-not $expectedFiles) { throw 'Tests require Markdown documents in docs.' }
     }
 }
 
+# Count includes the file name check, which runs by default.
 $cases = @(
-    @{ Mode='pass'; Gate='LocalGate'; Code=0; Status='PASS'; Count=6 },
-    @{ Mode='pass'; Gate='RemoteGate'; Code=0; Status='PASS'; Count=7 },
-    @{ Mode='quality'; Gate='LocalGate'; Code=1; Status='FAIL'; Count=6 },
-    @{ Mode='runtime'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
-    @{ Mode='timeout'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
-    @{ Mode='precedence'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
-    @{ Mode='missing'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
-    @{ Mode='review403'; Gate='RemoteGate'; Code=1; Status='REVIEW'; Count=7 },
-    @{ Mode='review429'; Gate='RemoteGate'; Code=1; Status='REVIEW'; Count=7 },
-    @{ Mode='reviewTimeout'; Gate='RemoteGate'; Code=1; Status='REVIEW'; Count=7 },
-    @{ Mode='broken404'; Gate='RemoteGate'; Code=1; Status='FAIL'; Count=7 },
-    @{ Mode='localBroken'; Gate='LocalGate'; Code=1; Status='FAIL'; Count=6 },
-    @{ Mode='badJson'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
-    @{ Mode='valeFileError'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=6 },
-    @{ Mode='valeAlerts'; Gate='LocalGate'; Code=1; Status='FAIL'; Count=6 }
+    @{ Mode='pass'; Gate='LocalGate'; Code=0; Status='PASS'; Count=7 },
+    @{ Mode='pass'; Gate='RemoteGate'; Code=0; Status='PASS'; Count=8 },
+    @{ Mode='quality'; Gate='LocalGate'; Code=1; Status='FAIL'; Count=7 },
+    @{ Mode='runtime'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=7 },
+    @{ Mode='timeout'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=7 },
+    @{ Mode='precedence'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=7 },
+    @{ Mode='missing'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=7 },
+    @{ Mode='review403'; Gate='RemoteGate'; Code=1; Status='REVIEW'; Count=8 },
+    @{ Mode='review429'; Gate='RemoteGate'; Code=1; Status='REVIEW'; Count=8 },
+    @{ Mode='reviewTimeout'; Gate='RemoteGate'; Code=1; Status='REVIEW'; Count=8 },
+    @{ Mode='broken404'; Gate='RemoteGate'; Code=1; Status='FAIL'; Count=8 },
+    @{ Mode='localBroken'; Gate='LocalGate'; Code=1; Status='FAIL'; Count=7 },
+    @{ Mode='badJson'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=7 },
+    @{ Mode='valeFileError'; Gate='LocalGate'; Code=2; Status='ERROR'; Count=7 },
+    @{ Mode='valeAlerts'; Gate='LocalGate'; Code=1; Status='FAIL'; Count=7 }
 )
 foreach ($case in $cases) {
     & $module { param($mode) $script:Scenario = $mode; $script:CheckCalls=@() } $case.Mode

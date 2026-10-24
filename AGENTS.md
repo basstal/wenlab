@@ -8,9 +8,10 @@
   - [`docs/通用写作规范.md`](docs/通用写作规范.md) — 修改或审阅任何文档前先读
   - [`docs/当前状态文档写作规范.md`](docs/当前状态文档写作规范.md) — 文档描述当前有效的事实、方案或约束时另外遵循
   - [`docs/agent写作备忘.md`](docs/agent写作备忘.md) — 按文章类型确定审阅重点
-  - [`docs/AGENTS.md 编写规范.md`](<docs/AGENTS.md 编写规范.md>) — 修改本文件的依据
-  - [`docs/Markdown 审计入口.md`](<docs/Markdown 审计入口.md>) — Gate 的参数、检查内容、退出码与报告结构
-  - [`docs/Nexus 依赖与安装说明.md`](<docs/Nexus 依赖与安装说明.md>) — 工具固定版本、Nexus 来源与安装步骤
+  - [`docs/AGENTS-md-编写规范.md`](docs/AGENTS-md-编写规范.md) — 修改本文件的依据
+  - [`docs/中文技术写作语义审校清单.md`](docs/中文技术写作语义审校清单.md) — Gate 无法机械检查、需在语义审校中逐条核对的写作规则
+  - [`docs/Markdown-审计入口.md`](docs/Markdown-审计入口.md) — Gate 的参数、检查内容、退出码与报告结构
+  - [`docs/Nexus-依赖与安装说明.md`](docs/Nexus-依赖与安装说明.md) — 工具固定版本、Nexus 来源与安装步骤
 - `.wenlab/` — 各检查工具与审阅包的基础配置，审计任何项目时都从这里读取；同时也是 wenlab 仓库自身的项目级审计配置。其他项目的配置放在各自根目录的 `.wenlab/` 下
   - `.wenlab/dictionary.txt` — CSpell 词典，审计任何项目时都作为兜底词典加载
 - `.agents/skills/` — Agent Skills；以目录联接注册到 Cursor（`~/.cursor/skills/`）、Codex（`~/.codex/skills/`）和 <https://gitlab.home.arpa/basstal/codexdesktop-custom> 的全局 skills，修改此处即全局生效
@@ -47,7 +48,7 @@ pwsh -NoProfile -File ./tools/docs-audit/tests/Test-RealTools.ps1
 pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ReviewArtifacts.ps1
 # wenlab 兜底词典、项目词典缺失警告、-Dictionary 附加与缺失报错
 pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectDictionary.ps1
-# 项目级 .wenlab/docs-audit.json 的规则覆盖、链接排除与无效配置报错
+# 项目级 .wenlab/docs-audit.json 的规则覆盖、链接排除、文件名检查与无效配置报错
 pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectConfig.ps1
 ```
 
@@ -58,7 +59,7 @@ pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectConfig.ps1
 ## 规则
 
 - 需要修改文档 frontmatter 中的“读者”“用途”“内容核心范围”“不涉及的范围”时，先只改 frontmatter 并说明变更，经用户确认后再修改正文；现有背景不足以确定这四项时，先询问用户，不凭空补写。
-- Gate 返回退出码 2 并提示缺工具或版本不符时，报告工具名、所需版本和错误信息后停止；不要从 Nexus 以外的来源安装，也不要修改固定版本号来绕过（版本号写在 `package.json`、`DocsAudit.psm1`、`ReviewArtifacts.ps1` 和 `tests/Test-RealTools.ps1` 中）。安装步骤见 [`docs/Nexus 依赖与安装说明.md`](<docs/Nexus 依赖与安装说明.md>)。
+- Gate 返回退出码 2 并提示缺工具或版本不符时，报告工具名、所需版本和错误信息后停止；不要从 Nexus 以外的来源安装，也不要修改固定版本号来绕过。
 - 一次性脚本与临时文件输出到 `.tmp/` 下，不要写到 `tools/docs-audit/` 或其他目录。
 
 ## 修改范围

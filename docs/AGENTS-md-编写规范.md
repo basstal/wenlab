@@ -45,9 +45,7 @@ AGENTS.md 是放在仓库中、供编码 Agent 在执行任务前读取的说明
 
 判断一个路径是否应该写进地图，可以问：Agent 第一次接触项目、不知道这个路径时，会不会明显增加完成任务的搜索成本，或者容易改错地方？如果不会，就不写进地图。
 
-### 佐证：Next.js
-
-Next.js 的根 AGENTS.md 开头先列出 `packages/`、`turbopack/`、`crates/`、`test/`、`examples/`、`docs/`、`scripts/` 等顶层目录，并进一步说明：
+Next.js 的做法可作佐证。它的根 AGENTS.md 开头先列出 `packages/`、`turbopack/`、`crates/`、`test/`、`examples/`、`docs/`、`scripts/` 等顶层目录，并进一步说明：
 
 - `packages/next/src/` 是核心源码；
 - Dev Server、Production Server 和 Build 分别从哪个文件进入；
@@ -80,13 +78,10 @@ Next.js 的根 AGENTS.md 开头先列出 `packages/`、`turbopack/`、`crates/`�
 <准备提交时运行>
 ```
 
-### 佐证：Kubernetes
+这种做法可以从两个项目得到佐证：
 
-Kubernetes 直接给出 `make test WHAT=./pkg/kubelet`、`make test-integration WHAT=./test/integration/scheduler`、`make verify` 和 `make update` 等带参数的命令，Agent 可以直接执行。
-
-### 佐证：Next.js
-
-Next.js 按开发模式与生产模式、Turbopack 与 webpack 区分测试命令，如 `pnpm test-dev-turbo`、`pnpm test-dev-webpack`、`pnpm test-start-turbo`、`pnpm test-start-webpack` 和 `pnpm test-unit`，并说明不同修改范围应使用的 build 命令。
+- Kubernetes 直接给出 `make test WHAT=./pkg/kubelet`、`make test-integration WHAT=./test/integration/scheduler`、`make verify` 和 `make update` 等带参数的命令，Agent 可以直接执行；
+- Next.js 按开发模式与生产模式、Turbopack 与 webpack 区分测试命令，如 `pnpm test-dev-turbo`、`pnpm test-dev-webpack`、`pnpm test-start-turbo`、`pnpm test-start-webpack` 和 `pnpm test-unit`，并说明不同修改范围应使用的 build 命令。
 
 ## 3. 规则写成可判定的禁止行为与替代方案
 
@@ -106,13 +101,10 @@ Run `dotnet test Tests/Game.Tests.csproj` after modifying gameplay logic.
 Do not add a NuGet package if the same capability already exists under `Shared/`.
 ```
 
-### 佐证：Kubernetes
+这种写法可以从两个项目得到佐证：
 
-Kubernetes 规定不得手工修改 `zz_generated.*` 和 `generated.pb.go` 等生成文件，应运行 `make update` 重新生成；不应直接执行 `go mod tidy`，应使用项目提供的依赖更新脚本。
-
-### 佐证：Rust
-
-Rust 规定统一使用 `./x` 作为工具入口，不直接调用 Cargo；格式化同样使用 `./x fmt`，而不是直接执行底层工具。
+- Kubernetes 规定不得手工修改 `zz_generated.*` 和 `generated.pb.go` 等生成文件，应运行 `make update` 重新生成；不应直接执行 `go mod tidy`，应使用项目提供的依赖更新脚本；
+- Rust 规定统一使用 `./x` 作为工具入口，不直接调用 Cargo；格式化同样使用 `./x fmt`，而不是直接执行底层工具。
 
 ## 4. Bug 修复要写明验证闭环
 
@@ -133,9 +125,7 @@ For bug fixes:
 6. Run relevant regression tests.
 ```
 
-### 佐证：Rust
-
-Rust 的 AGENTS.md 要求修 Bug 前先找到或新增能够失败的测试，实际运行并观察它失败，之后才允许修改实现；修改后重新运行同一个测试，确认它通过。
+Rust 的做法可作佐证。它的 AGENTS.md 要求修 Bug 前先找到或新增能够失败的测试，实际运行并观察它失败，之后才允许修改实现；修改后重新运行同一个测试，确认它通过。
 
 ## 5. 详细架构文档不重复写进 AGENTS.md，只建立导航
 
@@ -152,13 +142,10 @@ AGENTS.md 适合充当把 Agent 引向专门文档的路由（Router），而不
 - Asset pipeline → `docs/asset-pipeline.md`
 ```
 
-### 佐证：VS Code
+这种做法可以从两个项目得到佐证：
 
-VS Code 是这种做法最极端的例子。它的根 AGENTS.md 只有几行，说明自身是面向编码 Agent 的指引，并把项目介绍、架构、编码规范和验证步骤等详细内容指向 Copilot Instructions。
-
-### 佐证：Rust
-
-Rust 按主题把读者引向不同文档：标准库对应 std-dev-guide，编译器对应 rustc-dev-guide，构建与运行、测试、编译器架构和贡献流程也各有对应文档。
+- VS Code 的做法最为极端。它的根 AGENTS.md 只有几行，说明自身是面向编码 Agent 的指引，并把项目介绍、架构、编码规范和验证步骤等详细内容指向 Copilot Instructions；
+- Rust 按主题把读者引向不同文档：标准库对应 std-dev-guide，编译器对应 rustc-dev-guide，构建与运行、测试、编译器架构和贡献流程也各有对应文档。
 
 ## 6. 高频规则留在 AGENTS.md，低频复杂流程放进 Skill 或文档
 
@@ -179,9 +166,7 @@ Skill 和文档放低频、复杂、按需读取的流程。
 - Networking migration → `docs/networking-migration.md`
 ```
 
-### 佐证：Next.js
-
-Next.js 的根 AGENTS.md 规定：有条件触发或步骤较深的工作流使用 Skills，基础的迭代、构建与测试策略留在 AGENTS.md。它据此把 PR 分诊、创建 PR、发布测试、feature flag、运行时调试、React 同步和 backport 等流程拆进 `.agents/skills/`。
+Next.js 的做法可作佐证。它的根 AGENTS.md 规定：有条件触发或步骤较深的工作流使用 Skills，基础的迭代、构建与测试策略留在 AGENTS.md。它据此把 PR 分诊、创建 PR、发布测试、feature flag、运行时调试、React 同步和 backport 等流程拆进 `.agents/skills/`。
 
 ## 7. 安全规则必须具体
 
@@ -198,9 +183,7 @@ Next.js 的根 AGENTS.md 规定：有条件触发或步骤较深的工作流使�
 - Redact credentials from shared logs.
 ```
 
-### 佐证：Next.js
-
-Next.js 规定：
+Next.js 的做法可作佐证。它规定：
 
 - 环境变量默认按敏感信息处理；
 - 不得在聊天、commit、日志中打印 token、API key 或 cookie；
@@ -223,9 +206,7 @@ Next.js 规定：
 - Do not introduce a dependency when an existing project facility is sufficient.
 ```
 
-### 佐证：Kubernetes
-
-Kubernetes 要求修改保持聚焦、便于评审，并同时补充对应的测试。
+Kubernetes 的做法可作佐证。它要求修改保持聚焦、便于评审，并同时补充对应的测试。
 
 ## 9. 按内容归属决定写在哪里
 

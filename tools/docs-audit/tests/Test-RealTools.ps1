@@ -156,6 +156,202 @@ $diagnostics = @($rumdl.Stdout | ConvertFrom-Json)
 if ('MD001' -notin $diagnostics.rule -or 'MD040' -notin $diagnostics.rule) { throw 'rumdl did not detect heading skip and missing code language.' }
 Write-Host 'PASS: real rumdl heading and code language rules'
 
+$headingPunctuation = Join-Path $work 'heading-punctuation.md'
+Set-Content -LiteralPath $headingPunctuation -Value "# 标题`n`n## 句号。`n`n正文。`n`n## 逗号，`n`n正文。`n`n## 顿号、`n`n正文。`n`n## 分号；`n`n正文。`n`n## 冒号：`n`n正文。`n`n## 叹号！`n`n正文。`n`n## 问号？`n`n正文。`n" -NoNewline -Encoding utf8
+$rumdl = Invoke-Real rumdl @('check','--config',(Join-Path $config 'rumdl.toml'),'--no-code-block-tools','--no-cache','--deny-config-warnings','--output-format','json','--',$headingPunctuation) 1
+$lines = @($rumdl.Stdout | ConvertFrom-Json | Where-Object rule -eq 'MD026' | ForEach-Object line)
+if (($lines -join ',') -ne '3,7,11,15,19') { throw "MD026 must flag CJK trailing punctuation except exclamation and question marks: $($lines -join ',')" }
+Write-Host 'PASS: real rumdl MD026 flags CJK trailing punctuation in headings and allows ！ and ？'
+
+function Get-ValeHits {
+    param([string]$Document, [int]$ExpectedExit)
+    $result = Invoke-Real vale @('--config',(Join-Path $config '.vale.ini'),'--output=JSON','--',$Document) $ExpectedExit
+    if (-not $result.Stdout.Trim()) { return @() }
+    return @(($result.Stdout | ConvertFrom-Json -AsHashtable).Values | ForEach-Object { $_ } | ForEach-Object { "$($_.Line):$($_.Check)" } | Sort-Object -Unique)
+}
+$utf8 = [Text.UTF8Encoding]::new($false)
+
+# Punctuation and number rules: one violation per line, checked by line and rule name.
+$punctuationDoc = Join-Path $work 'punctuation-bad.md'
+[IO.File]::WriteAllText($punctuationDoc, @'
+# 标点
+
+客户服务的核心是"友好"。
+
+鲍勃说：“我要说“不行”。”
+
+请确认所有连接(电缆)均安装牢固。
+
+5 分钟过去了...
+
+我们准备了香蕉、苹果、梨。。。
+
+话还没说完…
+
+我们准备了香蕉、苹果……等水果。
+
+真是太好了！！
+
+直觉--尽管它不可靠--告诉我。
+
+直觉—尽管它不可靠—告诉我。
+
+时间是 2009 年-2011 年。
+
+如图 1—1 所示。
+
+增长范围是 67～89%。
+
+一部容量为 16GB 的手机。
+
+实收资本为 1258000 元。
+
+性能降低了 2 倍。
+
+请参照第 1.3 节（见第 26 页。）
+
+这是一个没有句号的中文段落
+
+本产品适用于从由一台服务器进行动作控制的单一节点结构到由多台服务器进行动作控制的并行处理程序结构等多种体系结构。
+
+我们在这个项目里逐步完善了全部文档的结构内容，我们在这个项目里逐步完善了全部文档的结构内容，我们在这个项目里逐步完善了全部文档的结构内容，我们在这个项目里逐步完善了全部文档的结构内容，我们在这个项目里逐步完善了全部文档的结构内容。
+
+今天天气很好，我们去公园，看到很多人，大家都很开心，玩到很晚，才回家。
+
+价格是一千元人民币。
+'@.Replace("`r`n","`n"), $utf8)
+$expected = @('3:Wenlab.Quotes','5:Wenlab.NestedQuotes','7:Wenlab.Parentheses','9:Wenlab.Ellipsis','11:Wenlab.Ellipsis','13:Wenlab.Ellipsis','15:Wenlab.EllipsisEtc','17:Wenlab.Exclamation','19:Wenlab.Dash','21:Wenlab.Dash','23:Wenlab.RangeConnector','25:Wenlab.FigureNumber','27:Wenlab.RangeUnits','29:Wenlab.UnitSpacing','31:Wenlab.ThousandsSeparator','33:Wenlab.ReductionMultiple','35:Wenlab.PeriodInParentheses','37:Wenlab.ParagraphPeriod','39:Wenlab.LongSentence','41:Wenlab.LongSentence','43:Wenlab.CommaSplice','45:Wenlab.Currency') | Sort-Object
+$hits = Get-ValeHits $punctuationDoc 1
+if (($hits -join ',') -ne ($expected -join ',')) { throw "Vale punctuation rules mismatch.`nExpected: $($expected -join ',')`nActual:   $($hits -join ',')" }
+$dashMessages = @((Invoke-Real vale @('--config',(Join-Path $config '.vale.ini'),'--output=JSON','--',$punctuationDoc) 1).Stdout | ConvertFrom-Json -AsHashtable | ForEach-Object { $_.Values } | ForEach-Object { $_ } | Where-Object { $_.Check -eq 'Wenlab.Dash' } | ForEach-Object Message)
+if (-not $dashMessages.Count -or @($dashMessages | Where-Object { $_ -notmatch '复合词' }).Count) { throw 'Dash messages must also point compound words to the hyphen.' }
+Write-Host 'PASS: real Vale punctuation, number and sentence rules report each violation'
+
+# Compound words keep the hyphen without spaces, matching the Dash advice. The control line proves the file was checked.
+# AutoCorrect skips Git-ignored paths and panics outside its working directory, so it runs in its own temp directory.
+$autoDir = Join-Path ([IO.Path]::GetTempPath()) "wenlab-autocorrect-$([guid]::NewGuid().ToString('N'))"
+[void][IO.Directory]::CreateDirectory($autoDir)
+try {
+    [IO.File]::WriteAllText((Join-Path $autoDir 'compound.md'), "# 复合词`n`n氧化-还原反应。`n`n启动Windows系统。`n", $utf8)
+    $compound = & $module { param($file,$cfg,$dir) Invoke-AuditProcess (Get-AuditExecutable autocorrect) @('--lint','--format','json','--config',$cfg,'--',$file) 30 $dir } (Join-Path $autoDir 'compound.md') (Join-Path $config '.autocorrectrc') $autoDir
+    $lines = @(($compound.Stdout | ConvertFrom-Json).messages | ForEach-Object { $_.lines } | ForEach-Object l)
+    if (($lines -join ',') -ne '5') { throw "AutoCorrect must accept 氧化-还原 and still report the control line: $($compound.Stdout)" }
+} finally { Remove-Item -LiteralPath $autoDir -Recurse -Force }
+Write-Host 'PASS: real AutoCorrect keeps compound-word hyphens without spaces'
+
+# Correct forms must pass. Vale checks frontmatter values as text, but not the YAML quoting syntax;
+# inline code and code blocks are skipped.
+$punctuationOk = Join-Path $work 'punctuation-ok.md'
+[IO.File]::WriteAllText($punctuationOk, @'
+---
+"读者": "测试（用）"
+"用途": "frontmatter 的值不要求以句号结尾"
+---
+
+# 正确写法
+
+客户服务的核心是“友好”和“专业”。
+
+鲍勃说：“我要说‘不行’。”
+
+请确认所有连接（电缆）均安装牢固。
+
+5 分钟过去了……
+
+我们准备了香蕉、苹果、梨等水果。
+
+真是太好了！
+
+直觉——尽管它不可靠——告诉我。
+
+时间是 2009 年～2011 年，温度是 -20 °C～-10 °C。
+
+增长范围是 67%～89%，时长 3 天～5 天。
+
+一部容量为 16 GB 的手机，时长 1 h。
+
+实收资本为 1,258,000 元，日期 2026-10-24。如图 1-1 所示，x86-64 架构使用 UTF-8 编码，版本 4.3.4.24657。
+
+性能降低了 20%，降低到原来的一半。
+
+请参照第 1.3 节（见第 26 页）。这是一个句子。（这是完整的注释。）
+
+范围是 3 至 5 章，售价 1,000 元。一元复始，万象更新。二元运算的结果。伙伴各投入数十亿美元，另有 100 亿元。
+
+我们准备了材料，检查了环境，运行了测试，整理了结果，最后提交。
+
+测试长度测试长度测试长度测试长度测试长度测试长度测试长度测试长度测试长度测试长度。
+
+句末是行内代码的段落参见 `vale.ini`
+
+- 列表项可以不写句号
+- 第二个列表项
+
+The English sentence is fine... Loading...
+
+代码中的写法不检查：`"中文" (中文) 1258000 16GB 2009 年-2011 年`。
+
+```text
+"中文" (中文) 1258000 16GB 2009 年-2011 年 真好！！
+```
+'@.Replace("`r`n","`n"), $utf8)
+$hits = Get-ValeHits $punctuationOk 0
+if ($hits.Count) { throw "Vale reported correct forms: $($hits -join ',')" }
+Write-Host 'PASS: real Vale accepts correct forms, YAML quoting and code'
+
+# Heading structure moved from rumdl MD024 to Vale scripts.
+$headingDoc = Join-Path $work 'headings.md'
+[IO.File]::WriteAllText($headingDoc, @'
+---
+"标题": "## 概述"
+---
+
+# 文档
+
+## 概述
+
+### 概述
+
+正文。
+
+### 用法
+
+正文。
+
+## 示例
+
+### 用法
+
+正文。
+
+### 用法
+
+正文。
+
+## 附录
+
+### 附录内容
+
+#### 更深
+
+正文。
+
+## 示例
+
+正文。
+
+```markdown
+## 概述
+
+### 概述
+```
+'@.Replace("`r`n","`n") + "`n", $utf8)
+$expected = @('9:Wenlab.HeadingDuplicates','23:Wenlab.HeadingDuplicates','29:Wenlab.LoneHeading','31:Wenlab.LoneHeading','31:Wenlab.HeadingDepth','35:Wenlab.HeadingDuplicates') | Sort-Object
+$hits = Get-ValeHits $headingDoc 1
+if (($hits -join ',') -ne ($expected -join ',')) { throw "Vale heading rules mismatch.`nExpected: $($expected -join ',')`nActual:   $($hits -join ',')" }
+$rumdl = Invoke-Real rumdl @('check','--config',(Join-Path $config 'rumdl.toml'),'--no-code-block-tools','--no-cache','--deny-config-warnings','--output-format','json','--',$headingDoc) 0
+Write-Host 'PASS: real Vale heading scripts replace MD024 and add parent, lone and depth checks'
+
 $badSpell = Join-Path $work 'spelling.md'
 Set-Content -LiteralPath $badSpell -Value "# Test`n`nThisss izzz spelinggg.`n" -NoNewline -Encoding utf8
 [void](Invoke-Real cspell @('lint','--config',(Join-Path $config 'cspell.json'),'--no-progress','--no-summary','--',$badSpell) 1)

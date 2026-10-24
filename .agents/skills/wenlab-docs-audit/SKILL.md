@@ -42,7 +42,9 @@ pwsh -NoProfile -File "<本 skill 目录>/scripts/Get-AuditContext.ps1" -Path "<
 - `ProjectRoot`：Git 仓库根目录；不在 Git 中时为范围目录本身。
 - `FileListRule`：`git`（范围正好是仓库根目录，按 `.gitignore` 规则收集）、`recursive`（递归收集，跳过 `.git` 和 `node_modules`）或 `file`；两种目录规则都跳过范围内名为 archive 的目录（不区分大小写），并排除 `<wenlab>/.tmp/docs-audit/` 下的报告。规则与 Gate 一致。
 - `ProjectType`：`engineering` 或 `general`，依据是项目根目录及下两级是否有工程标志文件（如 `package.json`、`*.sln`、`*.csproj`、`go.mod`、`Cargo.toml`、`pyproject.toml`、Unity 的 `ProjectVersion.txt`），见 `ProjectEvidence`。
-- `Specifications`：本次语义审校适用的规范文件；`QualityLayers`：质量分层与文章类型审阅重点。
+- `Specifications`：本次语义审校适用的规范文件。
+- `QualityLayers`：质量分层与文章类型审阅重点。
+- `SemanticChecklist`：中文技术写作语义审校清单，列出 Gate 无法机械检查、需逐条核对的句子、用词与标点规则。
 - `MarkdownFiles`：本次审计的文档清单，相对于 `ProjectRoot`。
 
 用户明确说明项目类型时，以用户说明为准，并在汇报中注明。
@@ -61,8 +63,8 @@ $diagnosis.FullName
 - 用户要求检查外部网址时改用远程格式质量阀门 `RemoteGate.ps1`，它会访问网络。
 - 退出码 0 为通过，1 为文档质量问题，2 为缺工具、版本不符或配置故障。退出码为 2 且提示缺工具时，报告工具名、所需版本和错误信息后停止格式审计，不安装、不换来源。
 - 汇报 `diagnosis.md` 的绝对路径、各检查的 PASS/FAIL 状态和退出码。
-- `diagnosis.md` 有“对归档文档的链接引用”一节时，逐条汇报其中的文件、行列和链接目标；这一节不影响退出码，也不需要判断引用是否合理。只审计格式质量时，到此结束。
-- 项目词典放在 `<项目根目录>/.wenlab/dictionary.txt`，规则覆盖放在 `<项目根目录>/.wenlab/docs-audit.json`，详见 `<wenlab>/docs/Markdown 审计入口.md`。
+- 汇报 `diagnosis.md` 的“对归档文档的链接引用”一节：列出链接时，逐条汇报其中的文件、行列和链接目标；写明没有这类链接时，汇报没有指向归档文档的链接；没有这一节时，说明检查在扫描链接前已中止。这一节不影响退出码，也不需要判断引用是否合理。只审计格式质量时，到此结束。
+- 项目词典放在 `<项目根目录>/.wenlab/dictionary.txt`，规则覆盖放在 `<项目根目录>/.wenlab/docs-audit.json`，详见 `<wenlab>/docs/Markdown-审计入口.md`。
 
 ## 4. 内容质量与编辑质量
 
@@ -71,6 +73,7 @@ $diagnosis.FullName
 - `ProjectType` 为 `general`（不是工程项目）：使用 `<wenlab>/docs/通用写作规范.md`。
 - `ProjectType` 为 `engineering`（工程项目）：使用 `<wenlab>/docs/当前状态文档写作规范.md`，它以通用写作规范为基准，两份都要读。
 - 两种情况都读 `<wenlab>/docs/agent写作备忘.md`，按文章类型确定审阅重点。
+- 审阅编程、计算机、游戏技术等中文技术类文档时，另对照 `SemanticChecklist`（`<wenlab>/docs/中文技术写作语义审校清单.md`）逐条核对编辑质量。
 
 审校前完整阅读选定的规范，以规范原文为准，不凭记忆概括。
 
