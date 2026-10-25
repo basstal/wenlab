@@ -16,7 +16,7 @@
 
 AGENTS.md 是放在仓库中、供编码 Agent 在执行任务前读取的说明文件。本文归纳 Next.js、Kubernetes、Rust、VS Code 等大型开源项目的做法，给出 AGENTS.md 应该写什么、怎样写才能让 Agent 直接执行，以及哪些内容应放到别处。
 
-各节的“推荐”示例是示意写法，目录和命令需替换为自己项目的实际内容。“佐证”是对上述项目 AGENTS.md 做法的归纳转述，不是原文引用；这些文件会随项目更新，引用前应以对应仓库的当前版本为准。
+各节的“推荐”示例是示意写法，目录和命令需替换为自己项目的实际内容。“佐证”是对上述项目 AGENTS.md 做法的归纳转述，不是原文引用；这些文件会随项目更新，引用前应以对应仓库的当前版本为准，具体入口见文末[资料来源](#资料来源)。
 
 ## 1. 根 AGENTS.md 首先承担仓库导航职责
 
@@ -223,3 +223,18 @@ Kubernetes 的做法可作佐证。它要求修改保持聚焦、便于评审，
 - Rust 把架构、测试、构建和贡献流程等分别引向专门文档；
 - Next.js 将复杂的低频工作流拆到 `.agents/skills/`；
 - Next.js 还用很短的局部 AGENTS.md 表达某个子树独有的约束。
+
+## 资料来源
+
+以下链接是本文归纳第三方项目做法时使用的公开 GitHub 入口，核对日期为 2026-10-25。各文件会继续更新，引用具体规则前应重新打开对应链接核对：
+
+- Next.js
+  - [根 AGENTS.md](https://github.com/vercel/next.js/blob/canary/AGENTS.md)
+  - [packages/next/AGENTS.md](https://github.com/vercel/next.js/blob/canary/packages/next/AGENTS.md)
+- Kubernetes
+  - [AGENTS.md](https://github.com/kubernetes/kubernetes/blob/master/AGENTS.md)
+- Rust
+  - [AGENTS.md](https://github.com/rust-lang/rust/blob/master/AGENTS.md)
+- VS Code
+  - [AGENTS.md](https://github.com/microsoft/vscode/blob/main/AGENTS.md)
+  - [Copilot Instructions](https://github.com/microsoft/vscode/blob/main/.github/copilot-instructions.md)

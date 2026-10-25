@@ -11,13 +11,11 @@ description: >-
 
 对目录、单个 Markdown 文件或 Git 项目做文档质量审计，分为三层：
 
-| 层次     | 解决的问题                                           | 手段                               |
-| -------- | ---------------------------------------------------- | ---------------------------------- |
-| 格式质量 | Markdown 结构、中文排版、拼写、术语与链接是否合规    | wenlab Gate 脚本（默认 LocalGate） |
-| 内容质量 | 事实是否准确，信息是否完整，是否存在过期表述         | Agent 语义审校                     |
-| 编辑质量 | 文章是否连贯、简洁、自然，能否满足特定读者的阅读需求 | 以目标读者视角通读全文复审         |
-
-wenlab 仓库位于 <https://gitlab.home.arpa/basstal/wenlab>，下文用 `<wenlab>` 表示。
+| 层次     | 解决的问题                                           | 手段                                  |
+| -------- | ---------------------------------------------------- | ------------------------------------- |
+| 格式质量 | Markdown 结构、中文排版、拼写、术语与链接是否合规    | wenlab Node.js Gate（默认 LocalGate） |
+| 内容质量 | 事实是否准确，信息是否完整，是否存在过期表述         | Agent 语义审校                        |
+| 编辑质量 | 文章是否连贯、简洁、自然，能否满足特定读者的阅读需求 | 以目标读者视角通读全文复审            |
 
 ## 1. 确定审计模式
 
@@ -31,20 +29,21 @@ wenlab 仓库位于 <https://gitlab.home.arpa/basstal/wenlab>，下文用 `<wenl
 
 ## 2. 获取审计上下文
 
-先运行只读的上下文脚本，得到项目根目录、文件清单、项目类型和适用规范：
+先运行只读的上下文脚本，得到项目根目录、文件清单、项目类型和适用规范。下文的 `<wenlab>` 是包含本 Skill 的 wenlab 仓库绝对路径：
 
-```powershell
-pwsh -NoProfile -File "<本 skill 目录>/scripts/Get-AuditContext.ps1" -Path "<审计范围的绝对路径>"
+```text
+node "<本 skill 目录>/scripts/Get-AuditContext.mjs" -Path "<审计范围的绝对路径>"
 ```
 
 输出 JSON 的关键字段：
 
 - `ProjectRoot`：Git 仓库根目录；不在 Git 中时为范围目录本身。
-- `FileListRule`：`git`（范围正好是仓库根目录，按 `.gitignore` 规则收集）、`recursive`（递归收集，跳过 `.git` 和 `node_modules`）或 `file`；两种目录规则都跳过范围内名为 archive 的目录（不区分大小写），并排除 `<wenlab>/.tmp/docs-audit/` 下的报告。规则与 Gate 一致。
+- `FileListRule`：`git`（范围正好是仓库根目录，按 `.gitignore` 规则收集）、`recursive`（递归收集，跳过 `.git` 和 `node_modules`）或 `file`；两种目录规则都跳过 `.wenlab/docs-audit.json` 中 `exclude` 匹配的目录或文件，以及 `<wenlab>/.tmp/docs-audit/` 下的报告。规则与 Gate 一致。
 - `ProjectType`：`engineering` 或 `general`，依据是项目根目录及下两级是否有工程标志文件（如 `package.json`、`*.sln`、`*.csproj`、`go.mod`、`Cargo.toml`、`pyproject.toml`、Unity 的 `ProjectVersion.txt`），见 `ProjectEvidence`。
 - `Specifications`：本次语义审校适用的规范文件。
 - `QualityLayers`：质量分层与文章类型审阅重点。
 - `SemanticChecklist`：中文技术写作语义审校清单，列出 Gate 无法机械检查、需逐条核对的句子、用词与标点规则。
+- `ExcludePatterns`：项目级 `exclude` 规则列表。
 - `MarkdownFiles`：本次审计的文档清单，相对于 `ProjectRoot`。
 
 用户明确说明项目类型时，以用户说明为准，并在汇报中注明。
@@ -53,18 +52,18 @@ pwsh -NoProfile -File "<本 skill 目录>/scripts/Get-AuditContext.ps1" -Path "<
 
 运行本地格式质量阀门 LocalGate，并指定唯一的报告目录，以便无论通过与否都能定位报告：
 
-```powershell
-$report = "<wenlab>/.tmp/docs-audit/skill/$(Get-Date -Format yyyyMMddTHHmmss)"
-pwsh -NoProfile -File "<wenlab>/tools/docs-audit/LocalGate.ps1" -Path "<审计范围的绝对路径>" -ReportDirectory $report
-$diagnosis = Get-ChildItem -LiteralPath $report -Filter diagnosis.md -Recurse | Select-Object -First 1
-$diagnosis.FullName
+```text
+node "<本 skill 目录>/scripts/Get-AuditContext.mjs" -Path "<审计范围的绝对路径>"
+node "<wenlab>/tools/docs-audit/LocalGate.mjs" -Path "<审计范围的绝对路径>" -ReportDirectory "<wenlab>/.tmp/docs-audit/skill/<yyyyMMddTHHmmss>"
 ```
 
-- 用户要求检查外部网址时改用远程格式质量阀门 `RemoteGate.ps1`，它会访问网络。
+第二条命令的报告目录使用当前时间生成唯一值；在该目录下递归定位 `diagnosis.md`，并汇报其绝对路径。
+
+- 用户要求检查外部网址时改用远程格式质量阀门 `RemoteGate.mjs`，它会访问网络。
 - 退出码 0 为通过，1 为文档质量问题，2 为缺工具、版本不符或配置故障。退出码为 2 且提示缺工具时，报告工具名、所需版本和错误信息后停止格式审计，不安装、不换来源。
 - 汇报 `diagnosis.md` 的绝对路径、各检查的 PASS/FAIL 状态和退出码。
 - 汇报 `diagnosis.md` 的“对归档文档的链接引用”一节：列出链接时，逐条汇报其中的文件、行列和链接目标；写明没有这类链接时，汇报没有指向归档文档的链接；没有这一节时，说明检查在扫描链接前已中止。这一节不影响退出码，也不需要判断引用是否合理。只审计格式质量时，到此结束。
-- 项目词典放在 `<项目根目录>/.wenlab/dictionary.txt`，规则覆盖放在 `<项目根目录>/.wenlab/docs-audit.json`，详见 `<wenlab>/docs/Markdown-审计入口.md`。
+- 项目词典放在 `<项目根目录>/.wenlab/dictionary.txt`，规则覆盖与排除列表放在 `<项目根目录>/.wenlab/docs-audit.json`，详见 `<wenlab>/docs/Markdown-审计入口.md`。
 
 ## 4. 内容质量与编辑质量
 
@@ -79,7 +78,7 @@ $diagnosis.FullName
 
 ### 4.2 逐篇审校
 
-范围内名为 archive 的目录（不区分大小写，如 `Archive`、`ARCHIVE`；不含 `archives` 等其他名称）存放归档文档，不纳入内容质量与编辑质量审校，跨文档比较也不计入这些文档；`MarkdownFiles` 已按此排除。用户直接把 archive 目录或其中的文件指定为审计范围时，照常审校。
+项目 `exclude` 命中的目录或文件不纳入内容质量与编辑质量审校，跨文档比较也不计入这些文档；`MarkdownFiles` 已按此排除。未在配置中排除时，其中的文档照常审校。用户直接把被排除的目录或其中的文件指定为审计范围时，也照常审校。
 
 对 `MarkdownFiles` 中的每一篇，完整阅读全文后检查：
 

@@ -17,8 +17,8 @@
 
 # Markdown 审计入口
 
-本地格式质量阀门 LocalGate 与远程格式质量阀门 RemoteGate 两个 Gate 入口只读地检查 Markdown 文档的排版、结构、拼写、格式、术语和链接。运行前需要 PowerShell 7.2 或更新版本，以及已安装的固定版本工具；安装方法见 [Nexus 依赖与安装说明](Nexus-依赖与安装说明.md)。
-
+本地格式质量阀门 LocalGate 与远程格式质量阀门 RemoteGate 两个 Node.js Gate 入口只读地检查 Markdown 文档的排版、结构、拼写、格式、术语和链接。运行前需要 Node.js 22.18.0 或更新版本、Git，以及已安装的固定版本工具。
+依赖安装与检测见[依赖安装说明](依赖安装说明.md)。
 Gate 通过不代表中文语病、跨文档语义冲突与内容重复已经审校，也不代表验证了 Obsidian、MDX 等扩展语法。
 
 ## Gate 分级
@@ -33,15 +33,15 @@ Gate 通过不代表中文语病、跨文档语义冲突与内容重复已经审
 
 ## 运行
 
-```powershell
-pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1
-pwsh -NoProfile -File ./tools/docs-audit/RemoteGate.ps1
+```text
+node ./tools/docs-audit/LocalGate.mjs
+node ./tools/docs-audit/RemoteGate.mjs
 # 指定检查范围和超时
-pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path docs/Markdown-审计入口.md -TimeoutSeconds 120
+node ./tools/docs-audit/LocalGate.mjs -Path docs/Markdown-审计入口.md -TimeoutSeconds 120
 # 检查其他目录或仓库中的文档：进入该目录后用相对路径，或直接给出绝对路径
-pwsh -NoProfile -File PathToWenlab/tools/docs-audit/LocalGate.ps1 -Path .
+node PathToWenlab/tools/docs-audit/LocalGate.mjs -Path .
 # 记录各项检测及内部调用的耗时（RemoteGate 同样支持）
-pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path docs -Profiler
+node ./tools/docs-audit/LocalGate.mjs -Path docs -Profiler
 ```
 
 可从任意工作目录调用脚本的绝对路径。文件名通过参数数组传递，支持中文和空格。
@@ -51,10 +51,10 @@ pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path docs -Profiler
 - 默认范围是本仓库 `docs` 目录下递归找到的所有 `.md`、`.markdown` 文件。
 - `-Path` 可以是任意目录、子目录或单个 Markdown 文件，不要求位于 Git 工作区中。相对路径按调用时的当前工作目录解析，如在项目目录中执行时用 `-Path .`；也可以给出绝对路径。不指定 `-Path` 时，无论从哪个目录调用，都检查本仓库的 `docs`。
 - 文件清单按 `-Path` 选择规则，`diagnosis.md` 的“配置与警告”一节写明本次使用的规则：
-  - `-Path` 正好是 Git 仓库根目录时，按 Git 规则收集已跟踪及未被 `.gitignore` 忽略的 Markdown。已删除但仍在 Git 索引中的文档返回 ERROR。
-  - 其他目录（如 Git 仓库下的 `docs`，或不在 Git 中的目录）递归收集其中所有 Markdown，包括被 `.gitignore` 忽略的文件；跳过名为 `.git` 和 `node_modules` 的目录、当次报告输出目录，以及符号链接或目录联接指向的目录。
+  - `-Path` 正好是 Git 仓库根目录时，按 Git 规则收集已跟踪及未被 `.gitignore` 忽略的 Markdown，再应用项目排除规则。已删除但仍在 Git 索引中的文档返回 ERROR。
+  - 其他目录（如 Git 仓库下的 `docs`，或不在 Git 中的目录）递归收集其中所有 Markdown，包括被 `.gitignore` 忽略的文件；跳过名为 `.git` 和 `node_modules` 的目录、项目排除规则匹配项、当次报告输出目录，以及符号链接或目录联接指向的目录。
   - `-Path` 是单个文件时只检查该文件。
-  - 两种目录规则都跳过范围内名为 archive 的目录（不区分大小写，如 `Archive`、`ARCHIVE`；`archives` 等其他名称照常检查），其中的文档视为归档内容，不做格式质量检查。`-Path` 直接指向 archive 目录或其中的文件时照常检查。
+  - 两种目录规则都应用 `.wenlab/docs-audit.json` 的 `exclude` 列表；没有配置排除项时，不额外跳过任何项目路径。`-Path` 直接指向被排除的目录或其中的文件时，该显式范围不被同一条规则拦截；其下其他排除规则仍生效。
   - 非归档文档中指向 archive 目录的链接会被列出，见“报告与审阅包”；归档文档之间的链接不列出。
 - 项目根目录：`-Path` 位于 Git 工作区中时取该工作区根目录，否则取 `-Path` 所在的目录本身。检查工具以项目根目录为工作目录运行，lychee 也以它为根目录解析以 `/` 开头的链接。
 - 不存在的路径和不含 Markdown 的范围返回 ERROR。
@@ -62,15 +62,28 @@ pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path docs -Profiler
 
 ### 项目级配置
 
-- 项目级配置统一放在项目根目录下的 `.wenlab/` 目录：`dictionary.txt` 为项目词典，`docs-audit.json` 为规则覆盖；其他位置的同名文件不会被读取。wenlab 仓库自身同样遵守这一规则。
+- 项目级配置统一放在项目根目录下的 `.wenlab/` 目录：`dictionary.txt` 为项目词典，`docs-audit.json` 为规则覆盖与排除列表；其他位置的同名文件不会被读取。wenlab 仓库自身同样遵守这一规则。
 - CSpell 词典按三层叠加：wenlab 词典 [.wenlab/dictionary.txt](../.wenlab/dictionary.txt) 始终加载，作为兜底；审计 wenlab 自身时，它同时就是项目词典，只加载一次；被审计项目的 `.wenlab/dictionary.txt` 默认加载，不存在时在终端、`summary.json` 和 `diagnosis.md` 中给出警告，检查照常进行，警告不影响退出码；`-Dictionary` 再附加一个词典文件，不替换前两层，相对路径按项目根目录解析，文件不存在时返回 ERROR。
-- 被审计项目可用 `.wenlab/docs-audit.json` 按项目调整规则；文件不存在时使用默认规则，不发警告。格式为 JSON，只接受以下四项：
+- 被审计项目可用 `.wenlab/docs-audit.json` 按项目调整规则；文件不存在时使用默认规则，不发警告。格式为 JSON，只接受以下五项：
+  - `exclude`：相对项目根目录的目录名、文件路径或通配符数组。不含 `/` 的条目匹配任意路径段；含 `/` 的条目匹配完整相对路径或目录子树；匹配不区分大小写，`*` 不跨目录，`**` 可跨目录。
   - `rumdl.disable`：在 wenlab 的 rumdl 配置之上额外关闭的规则，如 `["MD025", "MD036"]`，通过 `--extend-disable` 传入。
   - `lychee.exclude`：用正则表达式数组排除不检查的链接，同时用于本地和在线检查。
   - `vale.disable`：关闭 wenlab 的 Vale 规则，如 `["Wenlab.ThousandsSeparator", "Wenlab.LoneHeading"]`。Gate 为当次运行生成一份关闭这些规则的 Vale 配置，保存在报告目录的 `vale.ini` 中。
   - `fileNames.enabled`：设为 `false` 时关闭文件名检查，默认启用，见“文件名检查”。
 
-文件不是合法 JSON、出现其他字段、rumdl 规则名不是 `MD` 加三位数字、Vale 规则名不是 `.wenlab/styles/Wenlab/` 中已有的规则、排除项不是非空字符串、正则无法解析，或 `fileNames.enabled` 不是布尔值时，返回 ERROR。
+文件不是合法 JSON、出现其他字段、`exclude` 不是数组或含绝对路径、父目录跳转及无效条目、rumdl 规则名不是 `MD` 加三位数字、Vale 规则名不是 `.wenlab/styles/Wenlab/` 中已有的规则、链接排除项不是非空字符串、正则无法解析，或 `fileNames.enabled` 不是布尔值时，返回 ERROR。
+
+排除列表示例：
+
+```json
+{
+  "exclude": [
+    "drafts-*",
+    "**/*.tmp.md",
+    "docs/generated/**"
+  ]
+}
+```
 
 ### 文件名检查
 
@@ -83,8 +96,8 @@ pwsh -NoProfile -File ./tools/docs-audit/LocalGate.ps1 -Path docs -Profiler
 
 ### 运行参数
 
-- `-ReportDirectory` 指定报告输出目录，相对路径按本仓库根目录解析，也支持绝对路径；不指定时写入本仓库的 `.tmp/docs-audit/`。报告不会写入被检查的仓库，指定的输出目录也不会作为源文档再次扫描。
-- `-TimeoutSeconds` 默认 180 秒。逐文件调用使用此超时；清单检查及预览进程的超时为此值乘以该批文件数。检查进程的总超时不超过 PowerShell 进程等待接口支持的范围。批处理不能单独中断某个文件，超时会将整批判为执行故障。
+- `-ReportDirectory` 指定报告输出目录，相对路径按 wenlab 仓库根目录解析，也支持绝对路径；不指定时写入 wenlab 仓库的 `.tmp/docs-audit/`。报告目录会从源文档扫描中排除；若显式指向被检查仓库内部，报告仍会写在该位置，但不会作为输入文档。
+- `-TimeoutSeconds` 默认 180 秒。逐文件调用使用此超时；清单检查及预览进程的超时为此值乘以该批文件数。检查进程的总超时受 Node.js 定时器上限约束。批处理不能单独中断某个文件，超时会将整批判为执行故障。
 - `-Profiler` 启用可选的耗时统计。终端显示各工具总耗时，以及项目根目录定位与文件扫描、版本探测、逐文件或批量检测与预览调用的次数、合计、平均和最大耗时。失败、超时及启动异常也计时，不改变 Gate 的判定规则；默认关闭。
 - `-Dictionary` 附加一个项目词典，见“项目级配置”。
 
@@ -115,7 +128,7 @@ Vale 逐篇检查，单篇文档出现执行故障（如 frontmatter 的 YAML �
 | `diagnosis.md`        | 本次诊断：各项检查的问题定位与修复建议、配置与警告、重跑命令 |
 | `repair-preview/`     | 按本次目录结构保存的 Prettier 格式修复副本，原文不改写       |
 | `comparison.json`     | 原始目录、当次预览、文件哈希和独立的比较会话名               |
-| `Open-Comparison.ps1` | 直接打开本次 Beyond Compare GUI 规则比对的脚本               |
+| `Open-Comparison.mjs` | 直接打开本次 Beyond Compare GUI 规则比对的脚本               |
 
 `diagnosis.md` 中的“定位与修复建议”按实际执行的每项检查分别列出结果。文件名检查列出不合规的文件及原因；AutoCorrect 提供文件、行列及原文和建议片段；CSpell 提供未知词及行列；rumdl、Vale 提供规则诊断，Vale 另列执行失败文件；Prettier 列出格式问题文件；lychee 列出来源、目标链接、状态及修复或人工复核建议。通过项明确标注通过，执行失败或无可解析定位时保留日志入口，不将其当作通过。
 
@@ -125,7 +138,7 @@ Vale 逐篇检查，单篇文档出现执行故障（如 frontmatter 的 YAML �
 
 `summary.json` 中的 `ExitCodes` 按调用记录，`Batches` 保存各次调用对应的文件、退出码及超时信息；批次退出码不能当作每个文件的结果。Prettier 的逐文件 PASS、FAIL、ERROR 及耗时见 `prettier-check.json`，错误文件不会阻断同次进程中其他文件的检查。具体问题文件也保留在工具日志和诊断报告中。
 
-全部 PASS 时，终端只显示各项检查结果和汇总；如有指向归档文档的链接，另外打印其数量及 `diagnosis.md` 的完整路径。存在 FAIL、REVIEW 或 ERROR 时，汇总后打印“诊断与修复建议”及 `diagnosis.md` 的完整路径；审阅包可用时，再打印“打开 GUI 全量规则比对”及完整的启动命令。终端不打印报告目录，也不会自动打开 GUI。
+全部 PASS 且未启用 `-Profiler`、没有警告时，终端只显示各项检查结果和汇总；如有指向归档文档的链接，另外打印其数量及 `diagnosis.md` 的完整路径。启用 `-Profiler` 时还会打印耗时统计，存在警告时打印警告。存在 FAIL、REVIEW 或 ERROR 时，汇总后打印“诊断与修复建议”及 `diagnosis.md` 的完整路径；审阅包可用时，再打印“打开 GUI 全量规则比对”及完整的启动命令。终端不打印报告目录，也不会自动打开 GUI。
 
 启用 `-Profiler` 后，终端额外输出耗时统计。`diagnosis.md` 汇总各工具与内部调用的耗时，`summary.json` 和额外生成的 `profile.json` 保存汇总及逐次调用明细，包括文件、耗时、退出码、超时和异常。统计使用墙钟时间，工具总耗时包含版本探测、逐文件检查与编排开销；审阅包生成耗时包含预览调用，不能重复相加。总耗时截至审阅包生成完毕，不包含最终报告序列化和落盘。Prettier 的检查与预览各有两层计时，彼此重叠，不能相加：`check` 为整个检查进程耗时，`check-api` 为其内部逐文件 API 与读文件耗时；`preview-batch` 为整个预览进程耗时，`preview` 为其内部逐文件 API 与读写耗时。报告末尾的重跑命令保留 `-Profiler`、非默认超时参数和 `-Dictionary`。
 
@@ -144,11 +157,11 @@ Prettier 检查 API 遵循固定配置、本地插件、忽略规则及 `.editor
 1. 运行 Gate。存在问题时，终端会打印 `diagnosis.md` 路径和 GUI 启动命令。
 2. 打开 Beyond Compare，比对原文与 `repair-preview/`：
 
-   ```powershell
+   ```text
    # 进入终端显示的当次报告目录后执行：
-   pwsh -NoProfile -File ./Open-Comparison.ps1
+   node ./Open-Comparison.mjs
    # 也可从仓库根目录显式指定某次报告：
-   pwsh -NoProfile -File ./tools/docs-audit/Open-Comparison.ps1 -RunDirectory .tmp/docs-audit/RemoteGate/<运行目录>
+   node ./tools/docs-audit/Open-Comparison.mjs -RunDirectory .tmp/docs-audit/RemoteGate/<运行目录>
    ```
 
 3. 审阅差异，把确认的修改应用到原文。
@@ -159,15 +172,15 @@ Prettier 检查 API 遵循固定配置、本地插件、忽略规则及 `.editor
 ### Beyond Compare 比对
 
 - 程序位置保存在 [beyond-compare.json](../.wenlab/beyond-compare.json)，可用启动脚本的 `-BeyondComparePath` 参数或 `BEYOND_COMPARE_EXE` 环境变量覆盖。
-- 启动脚本在当次报告目录生成只含专用目录会话的 `.bcpkg` 设置包，自动导入后打开 GUI，无需手工创建会话。会话只包含 `*.md` 文件，使用“仅比较文件”视图隐藏不含 `*.md` 的文件夹，启用规则内容比较、关闭快速相同跳过、加载时展开全部子目录。
+- 启动脚本在当次报告目录生成只含专用目录会话的 `.bcpkg` 设置包，自动导入后打开 GUI，无需手工创建会话。目录范围会话包含 `*.md` 文件，使用“仅比较文件”视图隐藏不含 `*.md` 的文件夹，启用规则内容比较、关闭快速相同跳过、加载时展开全部子目录。
 - 每次运行使用独立会话，避免串用其他目录的配置；不修改全局默认规则，不输出 Beyond Compare 日志或 HTML。
 - 启动前核对源文件、预览以及已记录的配置和插件 SHA256。内容已修改时拒绝打开旧预览，需重新运行 Gate。存在被隔离的预览时，启动脚本会提示先查看报告清单。
-- 目录比对的会话过滤器为 `*.md`，单文件范围的过滤器为该文件名。`.markdown` 文件仍会审计并生成预览，但不出现在比对窗口中。未进入本次文件清单的 Markdown（被跳过的目录，或在仓库根目录范围下被 Git 忽略的文件）可能在 GUI 中显示为单边项目，实际审计覆盖范围以 `comparison.json` 为准。
+- 目录比对的会话过滤器为 `*.md`，因此目录范围中的 `.markdown` 文件仍会审计并生成预览，但不出现在比对窗口中。单文件范围使用该文件的完整名称作为过滤器，所以直接审计 `.markdown` 文件时它会出现在窗口中。未进入本次文件清单的 Markdown（被排除或跳过的目录，或在仓库根目录范围下被 Git 忽略的文件）可能在 GUI 中显示为单边项目，实际审计覆盖范围以 `comparison.json` 为准。
 - 会话格式已在 Beyond Compare 4.3.4 验证，其他主版本需要另行验证。
 
 ## 工具查找与配置
 
-原生工具优先从 `.tools/docs-audit/<工具名>.exe` 查找，然后查 PATH；npm CLI 直接调用项目 `node_modules` 中固定版本的入口。Gate 在运行每个工具前核对其版本，版本不符时返回 ERROR。
+原生工具优先从 `tools/docs-audit/bin/<工具名>.exe` 查找，然后查 PATH；npm CLI 直接调用项目 `node_modules` 中固定版本的入口。Gate 在运行每个工具前核对其版本，版本不符时返回 ERROR。
 
 各检查工具的基础配置都放在 wenlab 仓库的 `.wenlab/` 目录：`.autocorrectrc`、`rumdl.toml`、`cspell.json`、`dictionary.txt`、`.prettierrc.json`、`.prettierignore`、`.vale.ini` 与 `styles/Wenlab/`、`lychee.toml`，以及审阅包使用的 Beyond Compare 程序位置 `beyond-compare.json`。审计脚本、Prettier 斜体插件和 npm 依赖清单不是配置，仍在 `tools/docs-audit/`。
 
@@ -258,7 +271,7 @@ Vale 检查中文标点与数值写法、句子长度与段末标点、标题结
 
 - 扫描范围包括 frontmatter、正文、链接目标、图片地址、引用式链接定义、行内代码、代码块和表格，紧邻中文标点或全角空格的路径同样识别；诊断给出文件、行列和匹配到的完整路径。不报告 HTTP 或 HTTPS 等网址、同页锚点、相对路径、斜线分数、协议相对 URL 和 HTML 结束标签。
 - 以 `/` 开头、只有一段且不带扩展名的写法视为命令开关，不报告，包括后接冒号参数的开关；带扩展名或含多段的写法仍报告。因此只有一段的根相对链接和 Unix 路径也不由 Vale 报告；其中的链接目标不存在时，由 lychee 报告。
-- 其他已知边界：尖括号包裹、不带协议的根相对写法不由 Vale 识别，CommonMark 也不把它解析为链接，lychee 同样不检查；不识别以 `~` 或环境变量开头的路径与百分号编码的 URI，不解析、规范化路径，也不检查文件是否存在。目标不存在的根相对链接会同时收到 Vale 和 lychee 的诊断，两者分别保留。
+- 其他已知边界：尖括号包裹、不带协议的根相对写法不由 Vale 识别，CommonMark 也不把它解析为链接，lychee 同样不检查；不识别以 `~` 或环境变量开头的路径与百分号编码的 URI，不解析、规范化路径，也不检查文件是否存在。含多段路径或带扩展名的根相对链接目标不存在时，会同时收到 Vale 和 lychee 的诊断，两者分别保留。
 - 必需的系统路径或教学反例，用控制注释 `<!-- vale Wenlab.AbsolutePaths = NO -->` 与 `<!-- vale Wenlab.AbsolutePaths = YES -->` 包住，范围尽量小：可以在同一行内只包住该路径，也可以包住整个代码块，注释须写在代码块之外。恢复注释之后的内容照常检查；写在行内代码中的控制注释只是文本，不会生效。
 
 ### lychee
@@ -272,15 +285,15 @@ lychee 检查链接，配置为 `lychee.toml`。
 
 ## 测试
 
-```powershell
+```text
 # 模拟 CLI 响应，覆盖编排与故障聚合。
-pwsh -NoProfile -File ./tools/docs-audit/tests/Test-DocsAudit.ps1
+node ./tools/docs-audit/tests/Test-DocsAudit.mjs
 # 使用已安装的六个真实工具与本机回环 HTTP 服务，不安装任何依赖。
-pwsh -NoProfile -File ./tools/docs-audit/tests/Test-RealTools.ps1
+node ./tools/docs-audit/tests/Test-RealTools.mjs
 # 验证任意目录/单文件审阅包、重复运行及过期预览拒绝。
-pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ReviewArtifacts.ps1
+node ./tools/docs-audit/tests/Test-ReviewArtifacts.mjs
 # 验证 wenlab 兜底词典、项目词典缺失时的警告、-Dictionary 附加及缺失时报错。
-pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectDictionary.ps1
-# 验证项目级 .wenlab/docs-audit.json 的规则覆盖、链接排除、文件名检查及无效配置报错。
-pwsh -NoProfile -File ./tools/docs-audit/tests/Test-ProjectConfig.ps1
+node ./tools/docs-audit/tests/Test-ProjectDictionary.mjs
+# 验证项目级 .wenlab/docs-audit.json 的规则覆盖、目录和文件排除、文件名检查及无效配置报错。
+node ./tools/docs-audit/tests/Test-ProjectConfig.mjs
 ```
