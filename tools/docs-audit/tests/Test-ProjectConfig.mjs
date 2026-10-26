@@ -191,6 +191,36 @@ try {
   );
   console.log("PASS: audit context applies the same exclusions as the Gate");
 
+  const linkedSkill = path.join(output, "linked-skill");
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  await fs.symlink(
+    path.join(repoRoot, ".agents", "skills", "wenlab-docs-audit"),
+    linkedSkill,
+    linkType,
+  );
+  try {
+    const linkedScript = path.join(linkedSkill, "scripts", "Get-AuditContext.mjs");
+    const linkedContext = await run(process.execPath, [linkedScript, "-Path", exclusionRoot]);
+    assertEqual(linkedContext.code, 0, `Linked audit context failed: ${linkedContext.stderr}`);
+    assert(linkedContext.stdout.trim(), "Linked audit context must output JSON instead of silently succeeding.");
+    assertEqual(
+      JSON.stringify(JSON.parse(linkedContext.stdout)),
+      JSON.stringify(contextJson),
+      "Linked and direct audit context results must match",
+    );
+
+    const linkedHelp = await run(process.execPath, [linkedScript, "--help"]);
+    assertEqual(linkedHelp.code, 0, `Linked help failed: ${linkedHelp.stderr}`);
+    assert(linkedHelp.stdout.includes("Usage:"), "Linked help must print usage.");
+
+    const linkedMissing = await run(process.execPath, [linkedScript, "-Path", path.join(output, "missing")]);
+    assertEqual(linkedMissing.code, 2, "Linked CLI must report a missing scope as an error");
+    assert(linkedMissing.stderr.includes("Path not found:"), "Linked CLI must explain the missing scope.");
+  } finally {
+    await fs.unlink(linkedSkill);
+  }
+  console.log(`PASS: audit context CLI works through a directory ${linkType === "junction" ? "junction" : "symlink"}`);
+
   const archiveLinkRoot = path.join(project, "docs", "archive-links");
   await writeFile(
     path.join(archiveLinkRoot, "current.md"),

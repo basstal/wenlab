@@ -1,5 +1,5 @@
 Third-party materials and dependencies
-Reviewed: 2026-10-25
+Reviewed: 2026-10-26
 
 Scope
 -----
@@ -42,13 +42,42 @@ distribution. Any future bundled distribution must include the applicable
 upstream license texts, notices and attribution for the materials it ships;
 this summary does not replace those texts.
 
-Writing guidance source
------------------------
+Writing guidance sources
+------------------------
 docs/中文技术写作语义审校清单.md draws on ruanyf's document-style-guide.
 Author: 阮一峰 (ruanyf) and contributors.
 The upstream README declares the material public domain.
 Source and license statement:
 https://github.com/ruanyf/document-style-guide/blob/master/README.md
+
+The "来自 Humanizer-zh 的空话与模板化表达" section of
+docs/中文技术写作语义审校清单.md adapts rules and examples from
+op7418/Humanizer-zh, authored by 歸藏 and licensed under MIT.
+Source: https://github.com/op7418/Humanizer-zh/blob/main/SKILL.md
+License: https://github.com/op7418/Humanizer-zh/blob/main/LICENSE
+The upstream copyright and license notice is retained below for that material.
+
+MIT License
+
+Copyright (c) 2026 歸藏
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 Runtime and optional software
 -----------------------------

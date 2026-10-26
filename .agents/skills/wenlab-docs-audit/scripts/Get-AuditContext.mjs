@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discoverAuditScope } from "../../../../tools/docs-audit/DocsAudit.mjs";
@@ -81,7 +82,8 @@ async function main() {
   return 0;
 }
 
-if (fileURLToPath(import.meta.url) === path.resolve(process.argv[1] ?? "")) {
+const entryPath = process.argv[1] ? await realpath(process.argv[1]).catch(() => null) : null;
+if (entryPath && entryPath === await realpath(fileURLToPath(import.meta.url))) {
   try {
     process.exitCode = await main();
   } catch (failure) {
