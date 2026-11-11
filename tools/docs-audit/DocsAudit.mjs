@@ -276,19 +276,18 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
 export function getAuditFileNameProblems(fileName) {
   const extension = path.extname(fileName);
   const stem = path.basename(fileName, extension);
-  const allowed = "A-Za-z0-9\\u3400-\\u4DBF\\u4E00-\\u9FFF";
+  const allowed = "A-Za-z0-9_\\u3400-\\u4DBF\\u4E00-\\u9FFF";
   if (new RegExp(`^[${allowed}]+(?:-[${allowed}]+)*$`, "u").test(stem) && /^\.(?:md|markdown)$/.test(extension)) {
     return [];
   }
   const problems = [];
   if (/\s/.test(fileName)) problems.push("含有空格，请改用连词线（-）");
-  if (stem.includes("_")) problems.push("含有下划线，请改用连词线（-）");
   if (stem.includes(".")) problems.push("文件名主体含有点（.），请改用连词线（-）");
   if (/[^\x00-\x7F\u3400-\u4DBF\u4E00-\u9FFF]/u.test(stem)) {
     problems.push("含有中文以外的非 ASCII 字符，如全角标点");
   }
   if (/[^A-Za-z0-9.\-_\s\u3400-\u4DBF\u4E00-\u9FFF]/u.test(stem)) {
-    problems.push("含有字母、数字、中文和连词线以外的符号");
+    problems.push("含有字母、数字、中文、连词线和下划线以外的符号");
   }
   if (!/^\.(?:md|markdown)$/.test(extension)) {
     problems.push("扩展名应为小写的 .md 或 .markdown");

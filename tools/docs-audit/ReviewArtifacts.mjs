@@ -269,7 +269,7 @@ async function addFindingSections(summary, run, lines) {
     if (result.Tool === "filenames") {
       if (findings.length) {
         lines.push(
-          "文件名只能使用字母、数字、中文和连词线，单词之间用连词线分隔，不含空格、点和下划线。重命名后同步更新指向它的链接。",
+          "文件名主体只能使用字母、数字、中文、连词线和下划线，不含空格和点。连词线不能出现在开头、结尾或连续出现。重命名后同步更新指向它的链接。",
           "",
         );
       }

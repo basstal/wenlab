@@ -11,7 +11,7 @@
   - [`docs/AGENTS-md-编写规范.md`](docs/AGENTS-md-编写规范.md) — 修改本文件的依据
   - [`docs/中文技术写作语义审校清单.md`](docs/中文技术写作语义审校清单.md) — Gate 无法机械检查、需在语义审校中逐条核对的写作规则
   - [`docs/Markdown-审计入口.md`](docs/Markdown-审计入口.md) — Gate 的参数、检查内容、退出码与报告结构
-  - [`docs/依赖安装说明.md`](docs/依赖安装说明.md) — 安装 npm 依赖、核对本机预置工具的版本
+  - [`docs/面向公网的依赖安装说明.md`](docs/面向公网的依赖安装说明.md) — 安装 npm 依赖、核对本机预置工具的版本
   - `docs/archive/` — 已归档的历史文档，不代表当前规范，由 `.wenlab/docs-audit.json` 排除在 Gate 之外
 - `.wenlab/` — 各检查工具与审阅包的基础配置，审阅任何项目时都从这里读取；同时也是 wenlab 仓库自身的项目级审计配置。其他项目的配置放在各自根目录的 `.wenlab/` 下
   - `.wenlab/dictionary.txt` — CSpell 词典，审阅任何项目时都作为兜底词典加载

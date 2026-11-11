@@ -18,7 +18,7 @@
 # Markdown 审计入口
 
 LocalGate（本地格式质量阀门）与 RemoteGate（远程格式质量阀门）是两个 Node.js Gate 入口，只读地检查 Markdown 文档的文件名、排版、结构、拼写、格式、术语和链接。运行前需要 Node.js 22.18.0 或更新版本、Git，以及已安装的固定版本工具。
-依赖安装与检测见[依赖安装说明](依赖安装说明.md)。
+依赖安装与检测见[面向公网的依赖安装说明](面向公网的依赖安装说明.md)。
 Gate 通过不代表中文语病、跨文档语义冲突与内容重复已经审校，也不代表验证了 Obsidian、MDX 等扩展语法。
 
 ## Gate 分级
@@ -106,8 +106,8 @@ node ./tools/docs-audit/LocalGate.mjs -Path docs -Profiler
 
 文件名检查默认启用，被审计项目可在 `.wenlab/docs-audit.json` 中设置 `"fileNames": { "enabled": false }` 关闭。Gate 在其他检查之前逐个检查文件清单中的文件名，结果作为 `filenames` 一项列入报告，不调用外部工具：
 
-- 文件名只能由英文字母（大小写均可）、数字、中文和连词线组成，多个单词之间用连词线分隔，如 `advanced-usage.md`、`Markdown-审计入口.md`、`AGENTS-md-编写规范.md`。
-- 不含空格、点和下划线，不含中文以外的非 ASCII 字符（如全角标点），也不含其他 ASCII 符号；连词线不出现在开头、结尾或连续出现。文件名主体中的点应替换为连词线。
+- 文件名主体只能由英文字母（大小写均可）、数字、中文、连词线和下划线组成，如 `advanced-usage.md`、`Markdown-审计入口.md`、`AGENT_RULES.md`。下划线可出现在开头、结尾或连续出现。
+- 不含空格和点，不含中文以外的非 ASCII 字符（如全角标点），也不含其他 ASCII 符号；连词线不出现在开头、结尾或连续出现。文件名主体中的点应替换为连词线。
 - 扩展名为小写的 `.md` 或 `.markdown`。
 - 只检查文件名，不检查所在目录的名称。
 

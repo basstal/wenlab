@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { invokeDocsAudit } from "../DocsAudit.mjs";
+import { getAuditFileNameProblems, invokeDocsAudit } from "../DocsAudit.mjs";
 import {
   assert,
   assertEqual,
@@ -32,6 +32,14 @@ function getStatus(summary, tool) {
 }
 
 try {
+  for (const name of ["AGENT_RULES.md", "User_Guide.md", "中文_说明.markdown", "_draft_.md", "a__b-c.md"]) {
+    assertEqual(getAuditFileNameProblems(name).length, 0, `Underscores should be allowed: ${name}`);
+  }
+  for (const name of ["a_.b.md", "a_ b.md", "a_&b.md", "-a_b.md", "a_b-.md", "a_--b.md", "a_b.MD"]) {
+    assert(getAuditFileNameProblems(name).length > 0, `Other file name restrictions must still apply: ${name}`);
+  }
+  console.log("PASS: underscores are allowed while other file name restrictions remain enforced");
+
   await fs.mkdir(path.join(project, "docs"), { recursive: true });
   await fs.mkdir(path.join(project, ".wenlab"), { recursive: true });
   await initGit(project);
@@ -96,13 +104,12 @@ try {
   console.log("PASS: .wenlab/docs-audit.json applies rumdl, lychee and Vale overrides");
 
   const badNames = [
-    "docs/User_Guide.md",
     "docs/中文 名.md",
     "docs/说明（草稿）.md",
     "docs/a&b.md",
     "docs/AGENTS.md-编写规范.md",
   ];
-  const goodNames = ["docs/CHANGELOG.md", "docs/中文-Guide.md", "docs/AGENTS-md-编写规范.md"];
+  const goodNames = ["docs/CHANGELOG.md", "docs/中文-Guide.md", "docs/AGENTS-md-编写规范.md", "docs/User_Guide.md", "docs/AGENT_RULES.md"];
   for (const name of [...badNames, ...goodNames]) {
     await writeFile(path.join(project, name), "# Notes\n\nNone.\n");
   }
