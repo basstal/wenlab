@@ -92,6 +92,69 @@ try {
   assertEqual(goodTermsResult.exitCode, 0, "Vale should accept correct brands and contextual Chinese");
   console.log("PASS: real Vale applies brand rules without over-correcting Chinese words");
 
+  // Numbers inside link addresses are identifiers, not quantities: the
+  // ThousandsSeparator rule must never report or reformat them, so a format
+  // pass cannot turn DOI digits like 037401 into 037,401.
+  const thousandsDocument = path.join(project, "thousands-separator.md");
+  await writeFile(
+    thousandsDocument,
+    [
+      "# 数值与链接",
+      "",
+      "正文数量 1234567 应加千分位。",
+      "",
+      "<https://doi.org/10.1161/CIRCULATIONAHA.118.037401> 链接内数字不加千分位。",
+      "",
+      "<https://doi.org/10.1056/NEJMoa2,105,675> 是链接内被误加千分位的写法，也不报告。",
+      "",
+      "PMID 30882235，端口 65535。",
+      "",
+    ].join("\n"),
+  );
+  const thousandsResult = await invoke(
+    vale,
+    ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", thousandsDocument],
+    project,
+  );
+  assertEqual(thousandsResult.exitCode, 1, "Vale should report plain-text integers over four digits");
+  const thousandsAlerts = flattenVale(JSON.parse(thousandsResult.stdout));
+  assertEqual(thousandsAlerts.length, 3, "Vale should report only the three plain-text integers");
+  assert(
+    thousandsAlerts.every((alert) => alert.Check === "Wenlab.ThousandsSeparator"),
+    "Vale findings must use Wenlab.ThousandsSeparator",
+  );
+  assertEqual(
+    JSON.stringify(thousandsAlerts.map((alert) => alert.Match).sort()),
+    JSON.stringify(["1234567", "30882235", "65535"]),
+    "Numbers inside link addresses must not be reported as thousands-separator candidates",
+  );
+  console.log("PASS: real Vale never reports numbers inside link addresses");
+
+  const linksOnlyDocument = path.join(project, "thousands-links-only.md");
+  await writeFile(
+    linksOnlyDocument,
+    [
+      "# 链接与已格式化数值",
+      "",
+      "正文总数为 2,345,678。",
+      "",
+      "<https://doi.org/10.1161/CIRCULATIONAHA.118.037401>",
+      "",
+      "<https://doi.org/10.1056/NEJMoa2,105,675>",
+      "",
+    ].join("\n"),
+  );
+  const linksOnlyResult = await invoke(
+    vale,
+    ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", linksOnlyDocument],
+    project,
+  );
+  assertEqual(
+    linksOnlyResult.exitCode,
+    0,
+    "Vale should pass when numbers only appear inside link addresses or are already formatted",
+  );
+  console.log("PASS: real Vale passes numbers inside link addresses");
   // AbsolutePaths was removed from format-quality checks; absolute path
   // usage is now reviewed in the semantic content/editorial pass, not by Vale.
   const pathDocument = path.join(project, "paths.md");
