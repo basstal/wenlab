@@ -32,10 +32,10 @@ function parse(argv) {
 }
 
 export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
-  const specificationsDirectory = path.join(wenlabRoot, "docs");
-  if (!(await pathExists(path.join(specificationsDirectory, "通用写作规范.md"), "file"))) {
+  const rulesDirectory = path.join(wenlabRoot, "docs", "rules");
+  if (!(await pathExists(path.join(rulesDirectory, "通用写作规范.md"), "file"))) {
     throw new Error(
-      `wenlab writing specifications not found under ${specificationsDirectory}; pass -WenlabRoot.`,
+      `wenlab writing specifications not found under ${rulesDirectory}; pass -WenlabRoot.`,
     );
   }
   const runtime = createRuntime();
@@ -55,11 +55,11 @@ export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
     InGit: discovered.inGit,
     FileListRule: isFile ? "file" : discovered.scanMode,
     ExcludePatterns: discovered.effectiveExcludes,
-    ArticleTypeGuide: path.join(specificationsDirectory, "agent写作备忘.md"),
+    ArticleTypeGuide: path.join(wenlabRoot, "docs", "文章类型路由.md"),
     Specifications: {
-      General: path.join(specificationsDirectory, "通用写作规范.md"),
-      CurrentState: path.join(specificationsDirectory, "当前状态文档写作规范.md"),
-      SemanticChecklist: path.join(specificationsDirectory, "中文技术写作语义审校清单.md"),
+      General: path.join(rulesDirectory, "通用写作规范.md"),
+      CurrentState: path.join(rulesDirectory, "当前状态文档写作规范.md"),
+      SemanticChecklist: path.join(rulesDirectory, "当前状态文档写作规范语义审校清单.md"),
     },
     MarkdownCount: discovered.files.length,
     MarkdownFiles: discovered.files,
