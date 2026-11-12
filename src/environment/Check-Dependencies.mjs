@@ -6,12 +6,12 @@ import {
   minimumNodeVersion,
   repoRoot,
   runProcessReal,
-} from "./AuditRuntime.mjs";
+} from "../core/AuditRuntime.mjs";
 
 const checks = [];
 const failures = [];
 const runtime = createRuntime();
-const localToolRoot = path.join(repoRoot, "tools", "docs-audit", "bin").toLowerCase();
+const localToolRoot = path.join(repoRoot, "bin").toLowerCase();
 
 function sourceLabel(command) {
   return path.resolve(command).toLowerCase().startsWith(localToolRoot) ? "本地 bin" : "PATH";
@@ -52,7 +52,7 @@ async function checkPathTool(name, commandName, expectedVersion) {
       name,
       false,
       failure instanceof Error ? failure.message : String(failure),
-      `在 tools/docs-audit/bin/ 或 PATH 中提供 ${commandName}`,
+      `在 bin/ 或 PATH 中提供 ${commandName}`,
     );
   }
 }
@@ -77,7 +77,7 @@ async function checkNpmTool(name, packageName, expectedVersion) {
       name,
       false,
       failure instanceof Error ? failure.message : String(failure),
-      "安装 tools/docs-audit/package.json 中声明的 npm 依赖",
+      "安装 package.json 中声明的 npm 依赖",
     );
   }
 }
@@ -99,7 +99,7 @@ try {
     "Git",
     false,
     failure instanceof Error ? failure.message : String(failure),
-    "在 tools/docs-audit/bin/ 或 PATH 中提供 Git",
+    "在 bin/ 或 PATH 中提供 Git",
   );
 }
 

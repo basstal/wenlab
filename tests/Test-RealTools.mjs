@@ -5,14 +5,14 @@ import {
   getCSpellFindings,
   getLinkFindings,
   invokeDocsAudit,
-} from "../DocsAudit.mjs";
+} from "../src/core/DocsAudit.mjs";
 import {
   createRuntime,
   defaultResolveExecutable,
   readJson,
   runProcessReal,
   writeJson,
-} from "../AuditRuntime.mjs";
+} from "../src/core/AuditRuntime.mjs";
 import {
   assert,
   assertEqual,
@@ -43,7 +43,7 @@ function flattenVale(report) {
 
 const dependencies = await run(
   process.execPath,
-  [path.join(repoRoot, "tools", "docs-audit", "Check-Dependencies.mjs")],
+  [path.join(repoRoot, "src", "environment", "Check-Dependencies.mjs")],
   { cwd: repoRoot },
 );
 assertEqual(dependencies.code, 0, `Dependency check failed: ${dependencies.stderr}`);
@@ -52,7 +52,7 @@ console.log("PASS: Node.js, Git, npm dependencies and native tools are available
 const fixtureReport = testReportPath("real-fixtures");
 const fixtureCode = await invokeDocsAudit({
   gate: "RemoteGate",
-  path: path.join(repoRoot, "tools", "docs-audit", "tests", "fixtures", "pass.md"),
+  path: path.join(repoRoot, "tests", "fixtures", "pass.md"),
   reportDirectory: fixtureReport,
 });
 assertEqual(fixtureCode, 0, "Real RemoteGate fixture pass failed");
@@ -465,7 +465,7 @@ try {
   });
   const checkResult = await invoke(
     process.execPath,
-    [path.join(repoRoot, "tools", "docs-audit", "Check-Markdown.mjs"), checkRequest],
+    [path.join(repoRoot, "src", "formatting", "Check-Markdown.mjs"), checkRequest],
     project,
   );
   assertEqual(checkResult.exitCode, 1, "Prettier API should fail on inconsistent formatting");

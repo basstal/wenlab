@@ -4,12 +4,12 @@ import {
   discoverAuditScope,
   getAuditFileBatches,
   invokeDocsAudit,
-} from "../DocsAudit.mjs";
+} from "../src/core/DocsAudit.mjs";
 import {
   createRuntime,
   defaultResolveExecutable,
   runProcessReal,
-} from "../AuditRuntime.mjs";
+} from "../src/core/AuditRuntime.mjs";
 import {
   assert,
   assertEqual,

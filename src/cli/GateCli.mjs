@@ -1,5 +1,5 @@
 import path from "node:path";
-import { invokeDocsAudit } from "./DocsAudit.mjs";
+import { invokeDocsAudit } from "../core/DocsAudit.mjs";
 import { gateDefinitions, parseCli } from "./Cli.mjs";
 
 const usage = (gate) =>

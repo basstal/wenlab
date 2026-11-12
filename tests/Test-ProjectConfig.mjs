@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getAuditFileNameProblems, invokeDocsAudit } from "../DocsAudit.mjs";
+import { getAuditFileNameProblems, invokeDocsAudit } from "../src/core/DocsAudit.mjs";
 import {
   assert,
   assertEqual,
@@ -67,7 +67,7 @@ try {
   console.log("PASS: archive is audited unless the project exclude list names it");
 
   const defaultContext = await run(process.execPath, [
-    path.join(repoRoot, ".agents", "skills", "wenlab-docs-audit", "scripts", "Get-AuditContext.mjs"),
+    path.join(repoRoot, "src", "context", "Get-AuditContext.mjs"),
     "-Path",
     path.join(project, "docs"),
   ]);
@@ -180,7 +180,7 @@ try {
   console.log("PASS: an explicitly selected archive directory is still audited");
 
   const context = await run(process.execPath, [
-    path.join(repoRoot, ".agents", "skills", "wenlab-docs-audit", "scripts", "Get-AuditContext.mjs"),
+    path.join(repoRoot, "src", "context", "Get-AuditContext.mjs"),
     "-Path",
     exclusionRoot,
   ]);
@@ -198,15 +198,15 @@ try {
   );
   console.log("PASS: audit context applies the same exclusions as the Gate");
 
-  const linkedSkill = path.join(output, "linked-skill");
+  const linkedSource = path.join(output, "linked-source");
   const linkType = process.platform === "win32" ? "junction" : "dir";
   await fs.symlink(
-    path.join(repoRoot, ".agents", "skills", "wenlab-docs-audit"),
-    linkedSkill,
+    path.join(repoRoot, "src"),
+    linkedSource,
     linkType,
   );
   try {
-    const linkedScript = path.join(linkedSkill, "scripts", "Get-AuditContext.mjs");
+    const linkedScript = path.join(linkedSource, "context", "Get-AuditContext.mjs");
     const linkedContext = await run(process.execPath, [linkedScript, "-Path", exclusionRoot]);
     assertEqual(linkedContext.code, 0, `Linked audit context failed: ${linkedContext.stderr}`);
     assert(linkedContext.stdout.trim(), "Linked audit context must output JSON instead of silently succeeding.");
@@ -224,7 +224,7 @@ try {
     assertEqual(linkedMissing.code, 2, "Linked CLI must report a missing scope as an error");
     assert(linkedMissing.stderr.includes("Path not found:"), "Linked CLI must explain the missing scope.");
   } finally {
-    await fs.unlink(linkedSkill);
+    await fs.unlink(linkedSource);
   }
   console.log(`PASS: audit context CLI works through a directory ${linkType === "junction" ? "junction" : "symlink"}`);
 

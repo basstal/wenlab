@@ -2,8 +2,8 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { discoverAuditScope } from "../../../../tools/docs-audit/DocsAudit.mjs";
-import { createRuntime, pathExists, repoRoot } from "../../../../tools/docs-audit/AuditRuntime.mjs";
+import { discoverAuditScope } from "../core/DocsAudit.mjs";
+import { createRuntime, pathExists, repoRoot } from "../core/AuditRuntime.mjs";
 
 function parse(argv) {
   const options = { Path: null, WenlabRoot: repoRoot, Help: false };

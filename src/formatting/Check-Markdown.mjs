@@ -2,7 +2,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import * as prettier from "./node_modules/prettier/index.mjs";
+import * as prettier from "../../node_modules/prettier/index.mjs";
 import { resolveAuditConfiguration } from "./PrettierConfiguration.mjs";
 
 try {

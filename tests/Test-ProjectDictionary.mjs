@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { invokeDocsAudit } from "../DocsAudit.mjs";
+import { invokeDocsAudit } from "../src/core/DocsAudit.mjs";
 import {
   assert,
   assertEqual,
@@ -127,7 +127,7 @@ try {
   const selfReport = path.join(output, "self");
   const selfCode = await invokeDocsAudit({
     gate: "LocalGate",
-    path: path.join(repoRoot, "tools", "docs-audit", "tests", "fixtures", "pass.md"),
+    path: path.join(repoRoot, "tests", "fixtures", "pass.md"),
     reportDirectory: selfReport,
   });
   const self = await latestSummary(path.join(selfReport, "LocalGate"));

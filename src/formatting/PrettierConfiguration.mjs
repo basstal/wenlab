@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import * as prettier from "./node_modules/prettier/index.mjs";
+import * as prettier from "../../node_modules/prettier/index.mjs";
 
 export const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const canonical = (value) => {

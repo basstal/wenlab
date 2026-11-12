@@ -5,8 +5,8 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
-export const packageRoot = path.dirname(fileURLToPath(import.meta.url));
-export const repoRoot = path.resolve(packageRoot, "..", "..");
+export const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+export const repoRoot = packageRoot;
 export const configRoot = path.join(repoRoot, ".wenlab");
 export const minimumNodeVersion = "22.18.0";
 
@@ -95,7 +95,7 @@ export async function resolvePathExecutable(name) {
 export async function defaultResolveExecutable(name) {
   const localNames = process.platform === "win32" ? [`${name}.exe`, name] : [name, `${name}.exe`];
   for (const localName of localNames) {
-    const local = path.join(repoRoot, "tools", "docs-audit", "bin", localName);
+    const local = path.join(repoRoot, "bin", localName);
     if (await pathExists(local, "file")) return local;
   }
   const resolved = await resolvePathExecutable(name);

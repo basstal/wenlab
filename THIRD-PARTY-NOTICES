@@ -17,9 +17,9 @@ notices must be retained when distributing their code or binaries.
 - rumdl 0.3.0: MIT
   https://github.com/rvben/rumdl/blob/v0.3.0/LICENSE
 - CSpell 10.3.6: MIT
-  See tools/docs-audit/node_modules/cspell/LICENSE after installation.
+  See node_modules/cspell/LICENSE after installation.
 - Prettier 3.9.9: MIT
-  See tools/docs-audit/node_modules/prettier/LICENSE after installation.
+  See node_modules/prettier/LICENSE after installation.
 - Vale 3.24.0: MIT
   https://github.com/vale-cli/vale/blob/v3.24.0/LICENSE
 - lychee 0.24.2: Apache-2.0 OR MIT
@@ -27,7 +27,7 @@ notices must be retained when distributing their code or binaries.
 
 Transitive npm dependencies
 --------------------------
-tools/docs-audit/package-lock.json records the exact versions and declared
+package-lock.json records the exact versions and declared
 licenses of 109 dependency entries at the review date: MIT (101), ISC (4),
 BSD-2-Clause (1), BSD-3-Clause (1), WTFPL (1), and CC BY-SA 4.0 (1).
 

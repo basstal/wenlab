@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { pathExists, readJson, sha256File, writeJson } from "./AuditRuntime.mjs";
-import { getAutoCorrectFindings, getCSpellFindings } from "./Findings.mjs";
+import { pathExists, readJson, sha256File, writeJson } from "../core/AuditRuntime.mjs";
+import { getAutoCorrectFindings, getCSpellFindings } from "../core/Findings.mjs";
 
 export function toAuditCodeSpan(text) {
   const value = String(text ?? "");
@@ -64,7 +64,7 @@ export async function createReviewArtifacts(summary, run, scope, timeoutSeconds,
   const formatted = await runtime.runProfiled({
     command: formatter.command,
     args: [
-      path.join(runtime.packageRoot, "Format-Previews.mjs"),
+      path.join(runtime.packageRoot, "src", "formatting", "Format-Previews.mjs"),
       requestPath,
     ],
     timeoutSeconds: batchTimeout,
@@ -138,7 +138,7 @@ export async function createReviewArtifacts(summary, run, scope, timeoutSeconds,
   };
   await writeJson(path.join(run, "comparison.json"), manifest);
   await fs.copyFile(
-    path.join(runtime.packageRoot, "Open-Comparison.mjs"),
+    path.join(runtime.packageRoot, "src", "review", "Open-Comparison.mjs"),
     path.join(run, "Open-Comparison.mjs"),
   );
   return {
@@ -478,7 +478,7 @@ export async function writeAuditDiagnosis(summary, run, runtime) {
     lines.push(`node ${quoteSingle(path.join(run, summary.Review.Launcher))}`);
     lines.push("```");
   }
-  const gatePath = path.join(runtime.packageRoot, `${summary.Gate}.mjs`);
+  const gatePath = path.join(runtime.packageRoot, "src", `${summary.Gate}.mjs`);
   const scopePath = path.isAbsolute(summary.Scope)
     ? path.resolve(summary.Scope)
     : path.resolve(runtime.root, summary.Scope);

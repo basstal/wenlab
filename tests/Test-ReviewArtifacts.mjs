@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { invokeDocsAudit } from "../DocsAudit.mjs";
+import { invokeDocsAudit } from "../src/core/DocsAudit.mjs";
 import {
   assert,
   assertEqual,
@@ -85,7 +85,7 @@ try {
   );
   assert(firstSummary.diagnosis.includes("node '"), "Rerun command should use Node.js");
   assert(
-    firstSummary.diagnosis.includes(path.join(repoRoot, "tools", "docs-audit", "LocalGate.mjs")),
+    firstSummary.diagnosis.includes(path.join(repoRoot, "src", "LocalGate.mjs")),
     "Rerun command should point to LocalGate.mjs.",
   );
   await checkSubmission(firstRun);
@@ -165,7 +165,7 @@ try {
   const relative = await run(
     process.execPath,
     [
-      path.join(repoRoot, "tools", "docs-audit", "LocalGate.mjs"),
+      path.join(repoRoot, "src", "LocalGate.mjs"),
       "-Path",
       ".",
       "-ReportDirectory",

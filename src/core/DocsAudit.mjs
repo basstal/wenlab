@@ -15,7 +15,7 @@ import {
   writeJson,
 } from "./AuditRuntime.mjs";
 import { getAutoCorrectFindings, getCSpellFindings } from "./Findings.mjs";
-import { createReviewArtifacts, writeAuditDiagnosis } from "./ReviewArtifacts.mjs";
+import { createReviewArtifacts, writeAuditDiagnosis } from "../review/ReviewArtifacts.mjs";
 
 export { getAutoCorrectFindings, getCSpellFindings };
 
@@ -908,7 +908,7 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
             IgnorePath: path.join(runtime.configRoot, ".prettierignore"),
             Files: files.map((file) => ({ File: file, Source: path.join(docRoot, file) })),
           });
-          prefix = [path.join(packageRoot, "Check-Markdown.mjs")];
+          prefix = [path.join(packageRoot, "src", "formatting", "Check-Markdown.mjs")];
           args = [requestPath];
         }
         result.Status = "PASS";
