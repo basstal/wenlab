@@ -1,7 +1,6 @@
 extends: existence
-message: "中文语句中使用了半角括号“%s”；请改用全角括号（），括号前后不加空格。"
+message: "半角括号两侧紧邻的字符都是汉字或全角字符（中文注释）时，请改用全角括号（），全角括号前后不加空格；公式、英文标识符等纯半角内容使用半角括号可保留。"
 level: error
 nonword: true
 tokens:
-  - '\p{Han}\s*[()]'
-  - '[()]\s*\p{Han}'
+  - '[\p{Han}\u3000-\u303F\uFF01-\uFF5E]\s*[()]\s*[\p{Han}\u3000-\u303F\uFF01-\uFF5E]'

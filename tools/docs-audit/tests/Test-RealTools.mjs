@@ -155,6 +155,70 @@ try {
     "Vale should pass when numbers only appear inside link addresses or are already formatted",
   );
   console.log("PASS: real Vale passes numbers inside link addresses");
+  // Half-width parentheses only need to become full-width when both of the
+  // immediately adjacent characters are Han or full-width (a Chinese
+  // annotation). Formulas, pure-English identifiers, LaTeX math delimiters
+  // (`\(...\)`), inline code and Markdown link destinations keep half-width.
+  const parenAnnotation = path.join(project, "parentheses-annotation.md");
+  await writeFile(
+    parenAnnotation,
+    "# 括号注释\n\n中文注释放回补(现状)才成立；纯数字阈值(93 只)也属于注释。句尾注释(见上)。\n",
+  );
+  const parenAnnotationAlerts = flattenVale(
+    JSON.parse(
+      (
+        await invoke(
+          vale,
+          ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", parenAnnotation],
+          project,
+        )
+      ).stdout,
+    ),
+  );
+  assertEqual(
+    parenAnnotationAlerts.length,
+    5,
+    "Vale should flag the five Chinese-annotation parentheses",
+  );
+  assert(
+    parenAnnotationAlerts.every((alert) => alert.Check === "Wenlab.Parentheses"),
+    "Vale annotation-parenthesis findings must use Wenlab.Parentheses",
+  );
+  assertEqual(
+    JSON.stringify(parenAnnotationAlerts.map((alert) => alert.Match).sort()),
+    JSON.stringify(["上)。", "只)也", "状)才", "补(现", "释(见"]),
+    "Vale must flag half-width parentheses in Chinese annotation context",
+  );
+
+  const parenFormula = path.join(project, "parentheses-formula.md");
+  await writeFile(
+    parenFormula,
+    [
+      "# 公式与英文内容",
+      "",
+      "恢复缓冲带：收盘站上 MA × (1 + b) 才回补；标识符 (MA) 与链接 [规范](docs/通用写作规范.md) 同样保留。",
+      "",
+      "每个事件日之前的开高低收统一乘以因子 \\(（前收盘 − 每份现金分红） ÷ 前收盘 ÷ 新旧份额比\\)，多个事件按时间累乘。",
+      "",
+    ].join("\n"),
+  );
+  const parenFormulaAlerts = flattenVale(
+    JSON.parse(
+      (
+        await invoke(
+          vale,
+          ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", parenFormula],
+          project,
+        )
+      ).stdout,
+    ),
+  );
+  assertEqual(
+    parenFormulaAlerts.length,
+    0,
+    "Vale must not flag formulas, English identifiers, LaTeX delimiters, or link destinations",
+  );
+  console.log("PASS: real Vale keeps formulas and English parentheses half-width");
   // AbsolutePaths was removed from format-quality checks; absolute path
   // usage is now reviewed in the semantic content/editorial pass, not by Vale.
   const pathDocument = path.join(project, "paths.md");
