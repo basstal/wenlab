@@ -46,7 +46,7 @@ node "<skill>/scripts/Get-AuditContext.mjs" -Path "<审计范围的绝对路径>
 - `FileListRule`：`git`（范围正好是仓库根目录，按 `.gitignore` 规则收集）、`recursive`（递归收集，跳过 `.git` 和 `node_modules`）或 `file`。两种目录规则都跳过 `.wenlab/docs-audit.json` 中 `exclude` 匹配的目录或文件，以及 `<wenlab>/.tmp/docs-audit/` 下的报告。
 - `ExcludePatterns`：项目级 `exclude` 规则列表。
 - `ArticleTypeGuide`：`<wenlab>/docs/文章类型路由.md`，其中的表格规定每种文章类型的审阅重点和适用规范。
-- `Specifications`：候选规范的路径，`General` 为通用写作规范，`CurrentState` 为当前状态文档写作规范，`SemanticChecklist` 为当前状态文档写作规范语义审校清单。具体选用哪几份由[按文章类型选择规范](#41-按文章类型选择规范)决定。
+- `Specifications`：候选规范的路径，`General` 为通用写作规范，`CurrentState` 为当前状态文档写作规范，`SemanticChecklist` 为当前状态文档语义审校清单。具体选用哪几份由[按文章类型选择规范](#41-按文章类型选择规范)决定。
 - `MarkdownFiles`：本次审计的文档清单，路径相对于 `ProjectRoot`。
 
 ## 3. 格式质量
@@ -91,7 +91,7 @@ node "<wenlab>/tools/docs-audit/LocalGate.mjs" -Path "<审计范围的绝对路�
   - 是否区分事实、推断、假设、建议和个人观点。
 - 编辑质量（用户只要求内容质量时跳过）：
   - 段落是否围绕单一主旨，承接与指代是否清楚，术语是否一致，有无空话套话和重复论证，结构是否便于目标读者查阅。
-  - 适用当前状态文档写作规范语义审校清单的文档，逐条核对清单中的规则。
+  - 适用当前状态文档语义审校清单的文档，逐条核对清单中的规则。
 - 跨文档：同一事实在不同文档中是否矛盾，疑似重复是否损害或有助于各文档的独立阅读。
 
 文档较多时可以分批审校，但必须覆盖清单中的全部文档；未审校的文档要在[文章类型与适用规范](#52-文章类型与适用规范)中列出，不得默认视为通过。
@@ -173,7 +173,7 @@ node "<wenlab>/tools/docs-audit/LocalGate.mjs" -Path "<审计范围的绝对路�
 
 | 文档 | 文章类型 | 适用规范 |
 | --- | --- | --- |
-| `docs/部署说明.md`、`docs/接口说明.md` | 编程、计算机技术 | 当前状态文档写作规范、通用写作规范、当前状态文档写作规范语义审校清单 |
+| `docs/部署说明.md`、`docs/接口说明.md` | 编程、计算机技术 | 当前状态文档写作规范、通用写作规范、当前状态文档语义审校清单 |
 | `docs/写作约定.md` | 写作规范（分类表中没有这一类） | 通用写作规范 |
 | `SKILL.md`、`README.md`、`AGENTS.md`、`GOALS.md` | 文件名仅由大写字母组成的特殊文档 | 通用写作规范，不要求写四个核心 frontmatter |
 

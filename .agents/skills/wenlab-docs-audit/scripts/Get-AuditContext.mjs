@@ -59,7 +59,7 @@ export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
     Specifications: {
       General: path.join(rulesDirectory, "通用写作规范.md"),
       CurrentState: path.join(rulesDirectory, "当前状态文档写作规范.md"),
-      SemanticChecklist: path.join(rulesDirectory, "当前状态文档写作规范语义审校清单.md"),
+      SemanticChecklist: path.join(rulesDirectory, "当前状态文档语义审校清单.md"),
     },
     MarkdownCount: discovered.files.length,
     MarkdownFiles: discovered.files,

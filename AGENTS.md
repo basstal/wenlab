@@ -8,8 +8,8 @@
   - `docs/rules/` — 审阅与修订遵循的写作规范及文章类型分类入口
     - [`docs/rules/通用写作规范.md`](docs/rules/通用写作规范.md) — 修改或审阅任何文档前先读
     - [`docs/rules/当前状态文档写作规范.md`](docs/rules/当前状态文档写作规范.md) — 当前有效的事实、方案和约束类文档在通用写作规范之上另外遵循
-    - [`docs/rules/AGENTS-md-编写规范.md`](docs/rules/AGENTS-md-编写规范.md) — 修改本文件的依据
-    - [`docs/rules/当前状态文档写作规范语义审校清单.md`](docs/rules/当前状态文档写作规范语义审校清单.md) — Gate 无法机械检查、需在语义审校中逐条核对的写作规则
+    - [`docs/rules/AGENTSmd写作规范.md`](docs/rules/AGENTSmd写作规范.md) — 修改本文件的依据
+    - [`docs/rules/当前状态文档语义审校清单.md`](docs/rules/当前状态文档语义审校清单.md) — Gate 无法机械检查、需在语义审校中逐条核对的写作规则
   - [`docs/文章类型路由.md`](docs/文章类型路由.md) — 按文章类型确定审阅重点和适用规范，以其中的分类表为准
   - [`docs/Markdown-审计入口.md`](docs/Markdown-审计入口.md) — Gate 的参数、检查内容、退出码与报告结构
   - [`docs/面向公网的依赖安装说明.md`](docs/面向公网的依赖安装说明.md) — 安装 npm 依赖、核对本机预置工具的版本
