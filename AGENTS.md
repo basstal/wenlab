@@ -3,7 +3,7 @@
 ## 仓库地图
 
 - `docs/` — 写作规范与审计工具说明，也是格式质量门禁的默认检查范围
-  - `docs/rules/` — 审阅与修订遵循的写作规范及文章类型分类入口
+  - `docs/rules/` — 审阅与修订遵循的写作规范
     - [`docs/rules/通用写作规范.md`](docs/rules/通用写作规范.md) — 修改或审阅任何文档前先读
     - [`docs/rules/当前状态文档写作规范.md`](docs/rules/当前状态文档写作规范.md) — 当前有效的事实、方案和约束类文档在通用写作规范之上另外遵循
     - [`docs/rules/剪藏-译文-学习笔记写作规范.md`](docs/rules/剪藏-译文-学习笔记写作规范.md) — 剪藏、译文与学习笔记的来源归属、快照时效与原文保留要求
@@ -15,7 +15,7 @@
   - `docs/archive/` — 已归档的历史文档，不代表当前规范，由 `.wenlab/docs-audit.json` 排除在格式质量门禁之外
 - `.wenlab/` — 各检查工具与审阅包的基础配置，审阅任何项目时都从这里读取；同时也是 wenlab 仓库自身的项目级审计配置。其他项目的配置放在各自根目录的 `.wenlab/` 下
   - `.wenlab/dictionary.txt` — CSpell 词典，审阅任何项目时都作为兜底词典加载
-  - `.wenlab/docs-audit.json` — 项目级规则覆盖、段落行拆行配置与目录、文件排除列表
+  - `.wenlab/docs-audit.json` — 项目级审计配置，字段见 [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md#项目级配置)
 - `.agents/skills/` — 存放供 Agent 宿主加载的 Agent Skills，本仓库不提供安装步骤
   - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对文件、目录或 Git 项目做格式、内容、编辑质量审阅
 - `src/` — Markdown 审计工具：格式质量门禁入口与各功能模块
@@ -78,4 +78,4 @@ node ./tests/Test-ProjectConfig.mjs
 ## 规则与约束
 
 - 一次性脚本与临时文件输出到 `.tmp/` 下，不要写到 `src/`、`tests/` 或其他目录。
-- 修改审计脚本时，只改与当前任务直接相关的代码，不顺带重构、改名或引入新依赖；
+- 修改审计脚本时，只改与当前任务直接相关的代码，不顺带重构、改名或引入新依赖。
