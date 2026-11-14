@@ -15,13 +15,13 @@
   - `docs/archive/` — 已归档的历史文档，不代表当前规范，由 `.wenlab/docs-audit.json` 排除在格式质量门禁之外
 - `.wenlab/` — 各检查工具与审阅包的基础配置，审阅任何项目时都从这里读取；同时也是 wenlab 仓库自身的项目级审计配置。其他项目的配置放在各自根目录的 `.wenlab/` 下
   - `.wenlab/dictionary.txt` — CSpell 词典，审阅任何项目时都作为兜底词典加载
-  - `.wenlab/docs-audit.json` — 项目级规则覆盖与目录、文件排除列表
+  - `.wenlab/docs-audit.json` — 项目级规则覆盖、段落行拆行配置与目录、文件排除列表
 - `.agents/skills/` — 存放供 Agent 宿主加载的 Agent Skills，本仓库不提供安装步骤
   - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对文件、目录或 Git 项目做格式、内容、编辑质量审阅
 - `src/` — Markdown 审计工具：格式质量门禁入口与各功能模块
   - `src/LocalGate.mjs`、`RemoteGate.mjs` — 本地格式质量门禁与远程格式质量门禁的入口
   - `src/cli/` — 命令行参数解析与门禁调用
-  - `src/core/` — 审计编排、运行时与诊断解析，编排入口为 `DocsAudit.mjs`
+  - `src/core/` — 审计编排、运行时与诊断解析（含段落行机械拆行检查 `LineWrap.mjs`），编排入口为 `DocsAudit.mjs`
   - `src/formatting/` — Prettier 检查、修复预览、共用配置与斜体插件
   - `src/review/` — 诊断报告、审阅包与 Beyond Compare 比对
   - `src/environment/Check-Dependencies.mjs` — 检测 Node.js、Git、npm 依赖和本机原生工具
@@ -67,9 +67,11 @@ node ./tests/Test-ProjectConfig.mjs
 - 修改 `DocsAudit.mjs` 或格式质量门禁入口：运行全部五个测试。
 - 修改 `.wenlab/docs-audit.json` 或 `src/context/Get-AuditContext.mjs`：至少运行 `Test-ProjectConfig.mjs`。
 - 修改 `.wenlab/dictionary.txt`：至少运行 `Test-ProjectDictionary.mjs`。
-- 修改 `package.json`、`package-lock.json` 或 `Check-Dependencies.mjs`：先运行 `Check-Dependencies.mjs`，再运行 `Test-RealTools.mjs`。
+- 修改 `package.json`、`package-lock.json` 或 `Check-Dependencies.mjs`：先运行 `Check-Dependencies.mjs`，
+  再运行 `Test-RealTools.mjs`。
 - 只修改 `ReviewArtifacts.mjs` 或 `Open-Comparison.mjs`：至少运行 `Test-ReviewArtifacts.mjs`。
-- 修改 `src/` 下的其他 `.mjs` 脚本或 `.wenlab/` 下的其他工具配置：至少运行 `Test-RealTools.mjs` 和 `Test-ReviewArtifacts.mjs`。
+- 修改 `src/` 下的其他 `.mjs` 脚本或 `.wenlab/` 下的其他工具配置：
+  至少运行 `Test-RealTools.mjs` 和 `Test-ReviewArtifacts.mjs`。
 
 修复审计脚本的缺陷时，先在 `tests/` 中找到或补充能复现问题的场景并确认它失败；修复后重新运行同一测试，再运行上述回归测试。
 
@@ -77,4 +79,3 @@ node ./tests/Test-ProjectConfig.mjs
 
 - 一次性脚本与临时文件输出到 `.tmp/` 下，不要写到 `src/`、`tests/` 或其他目录。
 - 修改审计脚本时，只改与当前任务直接相关的代码，不顺带重构、改名或引入新依赖；
-

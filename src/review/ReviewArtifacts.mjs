@@ -212,6 +212,9 @@ function addConfigurationSection(summary, lines, runtime) {
         `  - Vale 关闭的规则：${summary.ProjectConfig.ValeDisable?.length ? summary.ProjectConfig.ValeDisable.join("、") : "无"}`,
       );
       lines.push(`  - 文件名检查：${summary.ProjectConfig.FileNames ? "已启用" : "未启用"}`);
+      lines.push(
+        `  - 段落行拆行检查：${summary.ProjectConfig.LineWrap?.Enabled ? `已启用，最大宽度 ${summary.ProjectConfig.LineWrap.MaxWidth}` : "未启用"}`,
+      );
       const archive = summary.ProjectConfig.ArchiveLinks;
       if (archive) {
         const archiveState = !archive.Enabled
@@ -239,6 +242,7 @@ async function addFindingSections(summary, run, lines) {
   const names = {
     filenames: "文件名",
     autocorrect: "AutoCorrect",
+    linewrap: "拆行",
     rumdl: "rumdl",
     cspell: "CSpell",
     prettier: "Prettier",
@@ -288,6 +292,37 @@ async function addFindingSections(summary, run, lines) {
         lines.push(
           `- ${toAuditCodeSpan(`${finding.File}:${finding.Line}:${finding.Column}`)} 原文：${toAuditCodeSpan(finding.Old)}；建议：${toAuditCodeSpan(finding.New)}`,
         );
+      }
+      hasDetails = findings.length > 0;
+    } else if (result.Tool === "linewrap") {
+      if (findings.length) {
+        lines.push(
+          "以下段落行超过最大宽度。按下方建议在句读、空格或中文字符边界机械拆行；续行保留列表缩进与引用前缀，不拆分行内代码、Markdown 链接、裸 URL 与英文单词。应用后重跑 Gate。",
+          "",
+        );
+      }
+      for (const finding of findings) {
+        if (finding.Fixable) {
+          lines.push(
+            `- ${toAuditCodeSpan(`${finding.File}:${finding.Line}:${finding.Column}`)} 原文与建议拆行：`,
+            "",
+            "```text",
+            finding.Old,
+            "↓",
+            ...finding.New.split("\n"),
+            "```",
+            "",
+          );
+        } else {
+          lines.push(
+            `- ${toAuditCodeSpan(`${finding.File}:${finding.Line}:${finding.Column}`)} 原文超长但含不可拆分的超长链接、行内代码或英文片段（${toAuditCodeSpan(finding.Note || "…")}），无法机械拆到限制内：`,
+            "",
+            "```text",
+            finding.Old,
+            "```",
+            "",
+          );
+        }
       }
       hasDetails = findings.length > 0;
     } else if (result.Tool === "cspell") {

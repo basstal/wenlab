@@ -13,6 +13,7 @@ import {
   runProcessReal,
   writeJson,
 } from "../src/core/AuditRuntime.mjs";
+import { getLineWrapFindings } from "../src/core/LineWrap.mjs";
 import {
   assert,
   assertEqual,
@@ -591,6 +592,72 @@ try {
     for (const socket of sockets) socket.destroy();
     await new Promise((resolve) => server.close(resolve));
   }
+  // 段落行机械拆行：真实工具下，超长段落行经 LocalGate 拆行检查报 FAIL 并给出建议；
+  // 表格行、代码块与已拆好的段落行不报。应用机械拆行建议后再次审计应通过。
+  const wrapCase = path.join(project, "linewrap-case");
+  await fs.mkdir(wrapCase, { recursive: true });
+  const longText =
+    "这是一个用于验证拆行检查的段落行，整体超过一百个字符时应在句读处断开成多行，并且每一行都不超过限制。这段文字只是测试样本，需要足够长才会被报告。".repeat(2);
+  const wrapLong = path.join(wrapCase, "long.md");
+  await writeFile(wrapLong, `# 长行\n\n${longText}\n`);
+  const wrapBlocks = path.join(wrapCase, "blocks.md");
+  await writeFile(
+    wrapBlocks,
+    [
+      "# 块内容",
+      "",
+      "```text",
+      "code line that is extremely long and must stay intact because fenced code is embedded content that the line wrap check skips",
+      "```",
+      "",
+      "- 短列表行一。",
+      "  短列表行二。",
+      "",
+    ].join("\n"),
+  );
+  const wrapReport = testReportPath("linewrap-real");
+  const wrapCode = await invokeDocsAudit({
+    gate: "LocalGate",
+    path: wrapCase,
+    reportDirectory: wrapReport,
+  });
+  const wrapSummary = await latestSummary(path.join(wrapReport, "LocalGate"));
+  assertEqual(wrapCode, 1, "Over-long paragraph should fail the real Gate");
+  const wrapRealResult = wrapSummary.summary.Results.find((result) => result.Tool === "linewrap");
+  assertEqual(wrapRealResult.Status, "FAIL", "Real Gate linewrap should be FAIL");
+  assert(
+    wrapRealResult.Findings.some((finding) => finding.File === "long.md" && finding.Fixable),
+    "The long.md paragraph must be reported as fixable",
+  );
+  assert(
+    !wrapRealResult.Findings.some((finding) => finding.File === "blocks.md"),
+    "Fenced code must be excluded from line wrap",
+  );
+  assert(wrapSummary.diagnosis.includes("原文与建议拆行"), "Diagnosis should include the wrapped suggestion");
+
+  const wrapSource = await fs.readFile(wrapLong, "utf8");
+  const wrapFindings = getLineWrapFindings(wrapSource, { maxWidth: 100 });
+  assert(wrapFindings.length > 0 && wrapFindings[0].Fixable, "Long.md must have a fixable finding");
+  const wrappedLines = wrapSource.split(/\r?\n/);
+  for (const finding of [...wrapFindings].sort((a, b) => b.Line - a.Line)) {
+    wrappedLines.splice(finding.Line - 1, 1, ...finding.New.split("\n"));
+  }
+  const wrappedContent = `${wrappedLines.join("\n").replace(/\n+$/, "")}\n`;
+  await writeFile(wrapLong, wrappedContent);
+  const afterReport = testReportPath("linewrap-real-after");
+  const afterCode = await invokeDocsAudit({
+    gate: "LocalGate",
+    path: wrapCase,
+    reportDirectory: afterReport,
+  });
+  const afterSummary = await latestSummary(path.join(afterReport, "LocalGate"));
+  assertEqual(afterCode, 0, "Applying the mechanical wrap suggestions should make the Gate pass");
+  assertEqual(
+    afterSummary.summary.Results.find((result) => result.Tool === "linewrap")?.Status,
+    "PASS",
+    "linewrap should pass after applying the suggestions",
+  );
+  console.log("PASS: real Gate enforces mechanical line wrapping and passes after applying it");
 } finally {
   await cleanupTempProject(project, "wenlab-audit-real-tools", id);
 }

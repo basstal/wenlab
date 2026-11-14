@@ -138,6 +138,55 @@ try {
   }
   console.log("PASS: the file name check runs by default and can be disabled");
 
+  const longLineDoc = path.join(project, "docs", "long-line.md");
+  const longParagraph =
+    "这是一个用于验证机械拆行检查的段落行样例，它整体超过一百个字符必须在句读处被拆开，这句用于触发拆行检查的失败路径，只有足够长才会被报告。".repeat(2);
+  await writeFile(longLineDoc, `# 长行样例\n\n${longParagraph}\n`);
+  try {
+    await writeFile(configPath, JSON.stringify({ ...overrides }));
+    const overflow = await invokeCase("linewrap-overflow");
+    assertEqual(overflow.code, 1, "Over-long paragraph line should fail the Gate");
+    const wrapResult = overflow.summary.Results.find((result) => result.Tool === "linewrap");
+    assertEqual(wrapResult.Status, "FAIL", "linewrap should fail on the over-long paragraph");
+    assert(wrapResult.Findings.length > 0, "linewrap should report the over-long paragraph");
+    assert(
+      wrapResult.Findings.every((finding) => finding.Fixable),
+      "Sample paragraph must be mechanically fixable",
+    );
+    assert(overflow.diagnosis.includes("### 拆行"), "Diagnosis should list the line wrap section.");
+    assert(
+      overflow.diagnosis.includes("原文与建议拆行"),
+      "Diagnosis should include the wrapped suggestion.",
+    );
+
+    await writeFile(configPath, JSON.stringify({ ...overrides, lineWrap: { enabled: false } }));
+    const disabled = await invokeCase("linewrap-disabled");
+    assertEqual(disabled.code, 0, "Disabling lineWrap should pass the sample");
+    assert(
+      !disabled.summary.Results.some((result) => result.Tool === "linewrap"),
+      "lineWrap.enabled false should skip the check.",
+    );
+    assert(
+      disabled.diagnosis.includes("段落行拆行检查：未启用"),
+      "Diagnosis should show the line wrap check disabled.",
+    );
+
+    await writeFile(configPath, JSON.stringify({ ...overrides, lineWrap: { maxWidth: 200 } }));
+    const widened = await invokeCase("linewrap-widened");
+    assertEqual(widened.code, 0, "A larger maxWidth should pass the sample");
+    assertEqual(getStatus(widened.summary, "linewrap"), "PASS", "linewrap should pass with maxWidth 200");
+
+    await writeFile(configPath, JSON.stringify({ ...overrides, lineWrap: { maxWidth: 60 } }));
+    const narrowed = await invokeCase("linewrap-narrowed");
+    assertEqual(narrowed.code, 1, "A smaller maxWidth should fail the sample");
+    const narrowResult = narrowed.summary.Results.find((result) => result.Tool === "linewrap");
+    assertEqual(narrowResult.Status, "FAIL", "linewrap should fail with maxWidth 60");
+    assertEqual(narrowed.summary.ProjectConfig.LineWrap.MaxWidth, 60, "MaxWidth override was lost.");
+  } finally {
+    await fs.rm(longLineDoc, { force: true });
+  }
+  console.log("PASS: the line wrap check runs by default, can be disabled and honors maxWidth");
+
   const exclusionRoot = path.join(project, "docs", "exclusions");
   await writeFile(path.join(exclusionRoot, "keep.md"), "# Keep\n\nNothing here.\n");
   await writeFile(path.join(exclusionRoot, "archive", "old.md"), "# Old\n\nNothing here.\n");
@@ -293,6 +342,10 @@ try {
     '{ "archiveLinks": { "directoryNames": [] } }',
     '{ "archiveLinks": { "directoryNames": ["docs/archive"] } }',
     '{ "archiveLinks": { "directoryNames": [".."] } }',
+    '{ "lineWrap": { "enabled": "yes" } }',
+    '{ "lineWrap": { "maxWidth": 0 } }',
+    '{ "lineWrap": { "maxWidth": "100" } }',
+    '{ "lineWrap": { "other": true } }',
     '{ "exclude": "archive" }',
     '{ "exclude": [""] }',
     '{ "exclude": ["C:/outside"] }',

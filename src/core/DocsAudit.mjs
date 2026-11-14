@@ -15,6 +15,7 @@ import {
   writeJson,
 } from "./AuditRuntime.mjs";
 import { getAutoCorrectFindings, getCSpellFindings } from "./Findings.mjs";
+import { getLineWrapFindings, LINE_WRAP_DEFAULT_MAX_WIDTH } from "./LineWrap.mjs";
 import { createReviewArtifacts, writeAuditDiagnosis } from "../review/ReviewArtifacts.mjs";
 
 export { getAutoCorrectFindings, getCSpellFindings };
@@ -96,6 +97,7 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
     LycheeExclude: [],
     ValeDisable: [],
     FileNames: true,
+    LineWrap: { Enabled: true, MaxWidth: LINE_WRAP_DEFAULT_MAX_WIDTH },
     ArchiveLinks: { Enabled: true, DirectoryNames: [] },
   };
   if (!(await pathExists(configPath, "file"))) return config;
@@ -111,7 +113,7 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
     throw new Error(`Invalid project audit config ${configPath}: the top level must be an object.`);
   }
   for (const key of Object.keys(data)) {
-    if (!["exclude", "rumdl", "lychee", "vale", "fileNames", "archiveLinks"].includes(key)) {
+    if (!["exclude", "rumdl", "lychee", "vale", "fileNames", "lineWrap", "archiveLinks"].includes(key)) {
       throw new Error(`Invalid project audit config ${configPath}: unsupported key '${key}'.`);
     }
     if (key !== "exclude" && (!data[key] || typeof data[key] !== "object" || Array.isArray(data[key]))) {
@@ -268,6 +270,30 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
         }
       }
       config.ArchiveLinks.DirectoryNames = [...new Set(names.map((name) => name.trim()))];
+    }
+  }
+
+  if (Object.hasOwn(data, "lineWrap")) {
+    for (const key of Object.keys(data.lineWrap)) {
+      if (!["enabled", "maxWidth"].includes(key)) {
+        throw new Error(`Invalid project audit config ${configPath}: unsupported key 'lineWrap.${key}'.`);
+      }
+    }
+    if (Object.hasOwn(data.lineWrap, "enabled")) {
+      if (typeof data.lineWrap.enabled !== "boolean") {
+        throw new Error(
+          `Invalid project audit config ${configPath}: lineWrap.enabled must be true or false.`,
+        );
+      }
+      config.LineWrap.Enabled = data.lineWrap.enabled;
+    }
+    if (Object.hasOwn(data.lineWrap, "maxWidth")) {
+      if (!Number.isInteger(data.lineWrap.maxWidth) || data.lineWrap.maxWidth < 1) {
+        throw new Error(
+          `Invalid project audit config ${configPath}: lineWrap.maxWidth must be a positive integer.`,
+        );
+      }
+      config.LineWrap.MaxWidth = data.lineWrap.maxWidth;
     }
   }
   return config;
@@ -764,6 +790,29 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
       if (options.profiler) nameResult.DurationMs = performance.now() - started;
       results.push(nameResult);
       console.log(`[${nameResult.Status}] filenames`);
+    }
+
+    if (projectConfig.LineWrap.Enabled) {
+      const started = performance.now();
+      const wrapResult = {
+        Tool: "linewrap",
+        Status: "PASS",
+        Version: "内置",
+        ExitCodes: [],
+        Batches: [],
+        Message: "",
+        Findings: [],
+      };
+      for (const file of files) {
+        const source = await fs.readFile(path.join(docRoot, file), "utf8");
+        for (const finding of getLineWrapFindings(source, { maxWidth: projectConfig.LineWrap.MaxWidth })) {
+          wrapResult.Findings.push({ ...finding, File: file });
+        }
+      }
+      if (wrapResult.Findings.some((finding) => finding.Fixable)) wrapResult.Status = "FAIL";
+      if (options.profiler) wrapResult.DurationMs = performance.now() - started;
+      results.push(wrapResult);
+      console.log(`[${wrapResult.Status}] linewrap${outputTiming(wrapResult)}`);
     }
 
     const checks = ["autocorrect", "rumdl", "cspell", "prettier", "vale", "lychee-local"];

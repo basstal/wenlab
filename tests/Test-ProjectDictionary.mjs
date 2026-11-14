@@ -64,7 +64,7 @@ try {
   const none = await invokeCase("none", { expectedExit: 1, expectWarning: true });
   const cspell = none.summary.Results.find((result) => result.Tool === "cspell");
   assertEqual(cspell.Status, "FAIL", "Missing project dictionary should fail spelling.");
-  assertEqual(none.summary.Results.length, 7, "Every LocalGate check should run.");
+  assertEqual(none.summary.Results.length, 8, "Every LocalGate check should run.");
   console.log("PASS: missing project dictionary warns and the audit continues");
 
   await writeFile(extraDictionary, "Zyxwvutq\nQwvbnmlk\n");

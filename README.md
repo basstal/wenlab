@@ -2,7 +2,7 @@
 
 中文文档既要格式规范，也要内容准确、表达清楚。wenlab 把写作规范和检查工具放在一起，帮助作者和 Agent 审阅格式质量、内容质量和编辑质量。
 
-格式质量由格式质量门禁检查，覆盖文件名、排版、拼写、格式、术语和链接。
+格式质量由格式质量门禁检查，覆盖文件名、排版、拼写、格式、术语、链接与段落行拆行。
 
 内容质量与编辑质量由人或 Agent 先按 [文章类型路由](docs/文章类型路由.md) 确定文章类型，再选用对应规范和审阅重点。
 
@@ -24,7 +24,8 @@ Skill 已包含适用场景、上下文获取、格式质量检查，以及按�
 
 - 写作依据：先按 [文章类型路由](docs/文章类型路由.md) 的分类表为每篇文档确定文章类型和适用规范；表中未列出的类型使用通用写作规范。
 - 命令与配置：[格式质量门禁说明](docs/格式质量门禁说明.md) 和 [面向公网的依赖安装说明](docs/面向公网的依赖安装说明.md)。
-- 发布包：[GitHub Releases](https://github.com/basstal/wenlab/releases) 提供项目源码与 Windows 原生工具包，发布说明包含解压和运行步骤。
+- 发布包：[GitHub Releases](https://github.com/basstal/wenlab/releases) 提供项目源码与 Windows 原生工具包，
+  发布说明包含解压和运行步骤。
 
 ## 工具链
 
@@ -54,7 +55,9 @@ node ./src/LocalGate.mjs -Path ../your-project
 node ./src/RemoteGate.mjs -Path ../your-project
 ```
 
-退出码 0 表示通过，1 表示文档有问题，2 表示缺工具、版本不符，或配置、执行、报告故障。退出码 3 只由 RemoteGate 返回，表示没有确定的问题，但有外部链接返回 401、403、429、5xx 或超时等结果，需要人工复核。报告默认保存在本仓库 `.tmp/docs-audit/`，先看当次报告中的 `diagnosis.md`。
+退出码 0 表示通过，1 表示文档有问题，2 表示缺工具、版本不符，或配置、执行、报告故障。
+退出码 3 只由 RemoteGate 返回，表示没有确定的问题，但有外部链接返回 401、403、429、5xx 或超时等结果，需要人工复核。
+报告默认保存在本仓库 `.tmp/docs-audit/`，先看当次报告中的 `diagnosis.md`。
 
 需要审阅内容质量和编辑质量时，让已加载 `wenlab-docs-audit` Skill 的 Agent 执行“用 wenlab 对指定项目做文档质量审阅”。
 
@@ -68,9 +71,12 @@ node ./src/RemoteGate.mjs -Path ../your-project
   - `rumdl.disable`、`vale.disable`：关闭指定规则。
   - `lychee.exclude`：排除不检查的链接。
   - `fileNames.enabled`：开关文件名检查。
-  - `archiveLinks.enabled`、`archiveLinks.directoryNames`：开关归档链接检查，并指定归档目录名。未配置 `directoryNames` 时不识别任何归档目录，也不扫描归档链接。
+  - `lineWrap.enabled`、`lineWrap.maxWidth`：开关段落行拆行检查并设置最大宽度，默认 100。
+  - `archiveLinks.enabled`、`archiveLinks.directoryNames`：开关归档链接检查，并指定归档目录名。
+    未配置 `directoryNames` 时不识别任何归档目录，也不扫描归档链接。
 
-命令参数可调整范围（`-Path`）、报告位置（`-ReportDirectory`）、超时（`-TimeoutSeconds`），或附加词典（`-Dictionary`）。加 `-Profiler` 可查看耗时。
+命令参数可调整范围（`-Path`）、报告位置（`-ReportDirectory`）、超时（`-TimeoutSeconds`），或附加词典（`-Dictionary`）。
+加 `-Profiler` 可查看耗时。
 
 各检查工具的基础配置放在本仓库 [.wenlab/](.wenlab/)。配置格式、规则说明和完整参数见 [格式质量门禁说明](docs/格式质量门禁说明.md)。
 
