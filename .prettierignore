@@ -1,0 +1,11 @@
+node_modules/
+bin/
+docs/
+.wenlab/
+.tmp/
+.git/
+coverage/
+dist/
+output/
+package-lock.json
+*.zip

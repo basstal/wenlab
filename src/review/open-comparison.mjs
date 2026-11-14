@@ -27,13 +27,17 @@ function parse(argv) {
     const equal = token.indexOf("=");
     const raw = equal >= 0 ? token.slice(0, equal) : token;
     const key = names.get(raw.replace(/^--?/, "").toLowerCase());
-    if (!key) throw new Error(`Unknown option: ${raw}`);
+    if (!key) {
+      throw new Error(`Unknown option: ${raw}`);
+    }
     if (key === "CheckOnly" || key === "Help") {
       options[key] = true;
       continue;
     }
     const value = equal >= 0 ? token.slice(equal + 1) : argv[++index];
-    if (value === undefined) throw new Error(`Option ${raw} requires a value.`);
+    if (value === undefined) {
+      throw new Error(`Option ${raw} requires a value.`);
+    }
     options[key] = value;
   }
   return options;
@@ -42,8 +46,12 @@ function parse(argv) {
 async function exists(target, type = "any") {
   try {
     const stat = await fs.stat(target);
-    if (type === "file") return stat.isFile();
-    if (type === "directory") return stat.isDirectory();
+    if (type === "file") {
+      return stat.isFile();
+    }
+    if (type === "directory") {
+      return stat.isDirectory();
+    }
     return true;
   } catch {
     return false;
@@ -51,7 +59,9 @@ async function exists(target, type = "any") {
 }
 
 async function hashFile(target) {
-  return createHash("sha256").update(await fs.readFile(target)).digest("hex");
+  return createHash("sha256")
+    .update(await fs.readFile(target))
+    .digest("hex");
 }
 
 function escapeXml(value) {
@@ -135,7 +145,9 @@ function waitForExit(child, timeoutMs, message) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       try {
         child.kill("SIGKILL");
@@ -145,13 +157,17 @@ function waitForExit(child, timeoutMs, message) {
       reject(new Error(message));
     }, timeoutMs);
     child.on("error", (error) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       clearTimeout(timer);
       reject(error);
     });
     child.on("close", (code) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       clearTimeout(timer);
       resolve(code);
@@ -163,7 +179,7 @@ async function main() {
   const options = parse(process.argv.slice(2));
   if (options.Help) {
     console.log(
-      "Usage: node Open-Comparison.mjs [-RunDirectory <directory>] [-BeyondComparePath <file>] [-CheckOnly]",
+      "Usage: node open-comparison.mjs [-RunDirectory <directory>] [-BeyondComparePath <file>] [-CheckOnly]"
     );
     return 0;
   }
@@ -173,13 +189,15 @@ async function main() {
     options.BeyondComparePath || process.env.BEYOND_COMPARE_EXE || manifest.BeyondCompareExecutable;
   if (!beyondCompare || !(await exists(beyondCompare, "file"))) {
     throw new Error(
-      "未找到 Beyond Compare，请通过 -BeyondComparePath 或 BEYOND_COMPARE_EXE 指定已有 BCompare.exe。",
+      "未找到 Beyond Compare，请通过 -BeyondComparePath 或 BEYOND_COMPARE_EXE 指定已有 BCompare.exe。"
     );
   }
   const original = manifest.OriginalDirectory;
   const preview = path.join(run, "repair-preview");
   for (const directory of [original, preview]) {
-    if (!(await exists(directory, "directory"))) throw new Error(`目录不存在：${directory}`);
+    if (!(await exists(directory, "directory"))) {
+      throw new Error(`目录不存在：${directory}`);
+    }
   }
   const checkedConfiguration = new Map();
   for (const file of manifest.Files) {
@@ -207,15 +225,17 @@ async function main() {
   console.log(`修复预览：${preview}`);
   const isolated = manifest.Files.filter((file) =>
     ["UNSTABLE_FORMAT", "CONFIGURATION_MISMATCH", "UNCHANGED_FORMAT_ERROR"].includes(
-      file.PreviewStatus,
-    ),
+      file.PreviewStatus
+    )
   );
   if (isolated.length) {
     console.warn(
-      `${isolated.length} 篇预览已隔离并保留原文副本；请查看 diagnosis.md 的独立清单，GUI 无差异不代表通过。`,
+      `${isolated.length} 篇预览已隔离并保留原文副本；请查看 diagnosis.md 的独立清单，GUI 无差异不代表通过。`
     );
   }
-  if (options.CheckOnly) return 0;
+  if (options.CheckOnly) {
+    return 0;
+  }
 
   const xml = [
     '<?xml version="1.0" encoding="utf-8"?>',
@@ -247,7 +267,9 @@ async function main() {
     windowsHide: true,
   });
   const importCode = await waitForExit(importer, 15000, "Beyond Compare 导入会话超时。");
-  if (importCode !== 0) throw new Error(`导入会话失败：${importCode}`);
+  if (importCode !== 0) {
+    throw new Error(`导入会话失败：${importCode}`);
+  }
 
   const launcher = spawn(
     beyondCompare,
@@ -256,7 +278,7 @@ async function main() {
       stdio: "ignore",
       windowsHide: false,
       detached: true,
-    },
+    }
   );
   await new Promise((resolve, reject) => {
     launcher.once("spawn", resolve);

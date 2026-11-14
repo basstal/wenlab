@@ -6,7 +6,7 @@ import {
   minimumNodeVersion,
   repoRoot,
   runProcessReal,
-} from "../core/AuditRuntime.mjs";
+} from "../core/audit-runtime.mjs";
 
 const checks = [];
 const failures = [];
@@ -19,7 +19,9 @@ function sourceLabel(command) {
 
 function addCheck(name, ok, detail, hint = "") {
   checks.push({ name, ok, detail, hint });
-  if (!ok) failures.push({ name, detail, hint });
+  if (!ok) {
+    failures.push({ name, detail, hint });
+  }
 }
 
 async function versionOf(command, args, timeoutSeconds = 15) {
@@ -29,7 +31,9 @@ async function versionOf(command, args, timeoutSeconds = 15) {
     timeoutSeconds,
     cwd: repoRoot,
   });
-  if (output.timedOut) throw new Error(`版本检查超时：${timeoutSeconds} 秒`);
+  if (output.timedOut) {
+    throw new Error(`版本检查超时：${timeoutSeconds} 秒`);
+  }
   if (output.exitCode !== 0) {
     throw new Error(output.stderr.trim() || `退出码 ${output.exitCode}`);
   }
@@ -45,14 +49,14 @@ async function checkPathTool(name, commandName, expectedVersion) {
       name,
       version === expectedVersion,
       `${version}（${source}）`,
-      version === expectedVersion ? "" : `需要 ${expectedVersion}，收到 ${version}`,
+      version === expectedVersion ? "" : `需要 ${expectedVersion}，收到 ${version}`
     );
   } catch (failure) {
     addCheck(
       name,
       false,
       failure instanceof Error ? failure.message : String(failure),
-      `在 bin/ 或 PATH 中提供 ${commandName}`,
+      `在 bin/ 或 PATH 中提供 ${commandName}`
     );
   }
 }
@@ -60,24 +64,19 @@ async function checkPathTool(name, commandName, expectedVersion) {
 async function checkNpmTool(name, packageName, expectedVersion) {
   try {
     const tool = await runtime.getNpmTool(packageName, expectedVersion);
-    const version = await versionOf(
-      tool.command,
-      [...tool.prefix, "--version"],
-    );
+    const version = await versionOf(tool.command, [...tool.prefix, "--version"]);
     addCheck(
       name,
       version === expectedVersion,
       `${version}（npm devDependency）`,
-      version === expectedVersion
-        ? ""
-        : `需要 ${expectedVersion}，收到 ${version}`,
+      version === expectedVersion ? "" : `需要 ${expectedVersion}，收到 ${version}`
     );
   } catch (failure) {
     addCheck(
       name,
       false,
       failure instanceof Error ? failure.message : String(failure),
-      "安装 package.json 中声明的 npm 依赖",
+      "安装 package.json 中声明的 npm 依赖"
     );
   }
 }
@@ -87,7 +86,7 @@ addCheck(
   "Node.js",
   compareVersions(nodeVersion, minimumNodeVersion) >= 0,
   `${nodeVersion}（当前 Node.js 进程）`,
-  `需要 ${minimumNodeVersion} 或更新版本`,
+  `需要 ${minimumNodeVersion} 或更新版本`
 );
 
 try {
@@ -99,7 +98,7 @@ try {
     "Git",
     false,
     failure instanceof Error ? failure.message : String(failure),
-    "在 bin/ 或 PATH 中提供 Git",
+    "在 bin/ 或 PATH 中提供 Git"
   );
 }
 
@@ -112,7 +111,9 @@ await checkPathTool("lychee", "lychee", "lychee 0.24.2");
 
 for (const check of checks) {
   console.log(`[${check.ok ? "PASS" : "FAIL"}] ${check.name}: ${check.detail}`);
-  if (!check.ok && check.hint) console.log(`        ${check.hint}`);
+  if (!check.ok && check.hint) {
+    console.log(`        ${check.hint}`);
+  }
 }
 
 if (failures.length) {

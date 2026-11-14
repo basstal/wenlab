@@ -4,20 +4,14 @@ import {
   discoverAuditScope,
   getAuditFileBatches,
   invokeDocsAudit,
-} from "../src/core/DocsAudit.mjs";
+} from "../src/core/docs-audit.mjs";
 import {
   createRuntime,
   defaultResolveExecutable,
   runProcessReal,
-} from "../src/core/AuditRuntime.mjs";
-import { getLineWrapFindings } from "../src/core/LineWrap.mjs";
-import {
-  assert,
-  assertEqual,
-  latestSummary,
-  repoRoot,
-  testReportPath,
-} from "./TestSupport.mjs";
+} from "../src/core/audit-runtime.mjs";
+import { getLineWrapFindings } from "../src/core/line-wrap.mjs";
+import { assert, assertEqual, latestSummary, repoRoot, testReportPath } from "./test-support.mjs";
 
 const valeAlert = {
   Check: "Wenlab.Terms",
@@ -33,8 +27,12 @@ function createHarness(scenario) {
   let valeCalls = 0;
   const runtimeOptions = {
     async resolveExecutable(name) {
-      if (name === "git") return await defaultResolveExecutable("git");
-      if (scenario === "missing" && name === "vale") throw new Error("Simulated missing vale");
+      if (name === "git") {
+        return await defaultResolveExecutable("git");
+      }
+      if (scenario === "missing" && name === "vale") {
+        throw new Error("Simulated missing vale");
+      }
       return `mock-${name}`;
     },
     async getNpmTool(packageName, version) {
@@ -61,8 +59,12 @@ function createHarness(scenario) {
       }
       calls.push({ Tool: tool, Arguments: args, TimeoutSeconds: timeoutSeconds });
       const response = { exitCode: 0, stdout: "", stderr: "", timedOut: false };
-      if (tool === "rumdl") response.stdout = "[]";
-      if (tool === "autocorrect") response.stdout = '{"count":0,"messages":[]}';
+      if (tool === "rumdl") {
+        response.stdout = "[]";
+      }
+      if (tool === "autocorrect") {
+        response.stdout = '{"count":0,"messages":[]}';
+      }
       if (tool === "vale") {
         valeCalls += 1;
         response.stdout = "{}";
@@ -86,15 +88,23 @@ function createHarness(scenario) {
       if ((scenario === "quality" || scenario === "reviewAndQuality") && tool === "cspell") {
         response.exitCode = 1;
       }
-      if (scenario === "runtime" && tool === "prettier") response.exitCode = 2;
-      if (scenario === "timeout" && tool === "cspell") response.timedOut = true;
+      if (scenario === "runtime" && tool === "prettier") {
+        response.exitCode = 2;
+      }
+      if (scenario === "timeout" && tool === "cspell") {
+        response.timedOut = true;
+      }
       if (scenario === "launchError" && tool === "cspell") {
         throw new Error("Simulated process start failure");
       }
-      if (scenario === "precedence" && tool === "cspell") response.exitCode = 1;
-      if (scenario === "precedence" && tool === "prettier") response.exitCode = 2;
+      if (scenario === "precedence" && tool === "cspell") {
+        response.exitCode = 1;
+      }
+      if (scenario === "precedence" && tool === "prettier") {
+        response.exitCode = 2;
+      }
 
-      if (tool === "prettier" && args.some((argument) => argument.endsWith("Check-Markdown.mjs"))) {
+      if (tool === "prettier" && args.some((argument) => argument.endsWith("check-markdown.mjs"))) {
         const requestPath = args.at(-1);
         if (response.exitCode === 0) {
           const request = JSON.parse(await fs.readFile(requestPath, "utf8"));
@@ -104,7 +114,7 @@ function createHarness(scenario) {
               Status: "PASS",
               Error: "",
               DurationMs: 0.1,
-            })),
+            }))
           );
         }
       }
@@ -114,9 +124,14 @@ function createHarness(scenario) {
         const report = { error_map: {} };
         const online = !args.includes("--offline");
         if (
-          ["review403", "review429", "reviewTimeout", "reviewAndQuality", "broken404", "localBroken"].includes(
-            scenario,
-          ) &&
+          [
+            "review403",
+            "review429",
+            "reviewTimeout",
+            "reviewAndQuality",
+            "broken404",
+            "localBroken",
+          ].includes(scenario) &&
           (online || scenario === "localBroken")
         ) {
           const code =
@@ -128,21 +143,17 @@ function createHarness(scenario) {
                   ? 404
                   : null;
           const url =
-            scenario === "localBroken"
-              ? "file:///missing.md"
-              : "https://example.invalid/resource";
+            scenario === "localBroken" ? "file:///missing.md" : "https://example.invalid/resource";
           const mapName = scenario === "reviewTimeout" ? "timeout_map" : "error_map";
           report[mapName] = {
-            "docs/通用写作规范.md": [
-              { url, status: { code, text: "simulated response" } },
-            ],
+            "docs/通用写作规范.md": [{ url, status: { code, text: "simulated response" } }],
           };
           response.exitCode = 2;
         }
         await fs.writeFile(
           outputPath,
           scenario === "badJson" ? "{bad json" : JSON.stringify(report),
-          "utf8",
+          "utf8"
         );
       }
       return response;
@@ -192,10 +203,12 @@ for (const testCase of cases) {
       path: "docs",
       reportDirectory,
     },
-    harness,
+    harness
   );
   const report = await latestSummary(path.join(reportDirectory, testCase.Gate));
-  if (Object.hasOwn(report.summary, "Profile")) throw new Error("Profiler output appeared without -Profiler.");
+  if (Object.hasOwn(report.summary, "Profile")) {
+    throw new Error("Profiler output appeared without -Profiler.");
+  }
   if (
     code !== testCase.Code ||
     report.summary.Status !== testCase.Status ||
@@ -203,7 +216,7 @@ for (const testCase of cases) {
     report.summary.Files.length !== expectedFiles
   ) {
     throw new Error(
-      `FAILED ${testCase.Mode}/${testCase.Gate}: code=${code} status=${report.summary.Status} checks=${report.summary.Results.length} files=${report.summary.Files.length}`,
+      `FAILED ${testCase.Mode}/${testCase.Gate}: code=${code} status=${report.summary.Status} checks=${report.summary.Results.length} files=${report.summary.Files.length}`
     );
   }
   if (testCase.Mode === "pass") {
@@ -219,8 +232,8 @@ for (const testCase of cases) {
         assertEqual(files.length, expectedFiles, "CSpell input manifest omitted files.");
       } else {
         assert(
-          calls[0].Arguments.some((argument) => argument.endsWith("Check-Markdown.mjs")),
-          "Prettier must use the local API helper.",
+          calls[0].Arguments.some((argument) => argument.endsWith("check-markdown.mjs")),
+          "Prettier must use the local API helper."
         );
         const request = JSON.parse(await fs.readFile(calls[0].Arguments.at(-1), "utf8"));
         assertEqual(request.Files.length, expectedFiles, "Prettier input manifest omitted files.");
@@ -228,7 +241,7 @@ for (const testCase of cases) {
       assertEqual(
         calls[0].TimeoutSeconds,
         180 * expectedFiles,
-        `${name} batch timeout does not preserve the input budget`,
+        `${name} batch timeout does not preserve the input budget`
       );
     }
     for (const call of harness.calls.filter((entry) => entry.Tool === "lychee")) {
@@ -246,14 +259,17 @@ for (const testCase of cases) {
     assertEqual(
       (vale.FileErrors ?? []).length,
       testCase.Mode === "valeFileError" ? 1 : 0,
-      "Vale file errors were not collected",
+      "Vale file errors were not collected"
     );
     assertEqual((vale.Findings ?? []).length, 1, "Vale findings were not collected");
-    assert(report.diagnosis.includes("simulated term alert"), "Vale finding is missing from diagnosis.");
+    assert(
+      report.diagnosis.includes("simulated term alert"),
+      "Vale finding is missing from diagnosis."
+    );
     if (testCase.Mode === "valeFileError") {
       assert(
         report.diagnosis.includes("yaml: simulated frontmatter error"),
-        "Vale file error is missing from diagnosis.",
+        "Vale file error is missing from diagnosis."
       );
     }
   }
@@ -262,10 +278,14 @@ for (const testCase of cases) {
 
 const names = Array.from({ length: 260 }, (_, index) => `中文 path/${index} document.md`);
 const groups = getAuditFileBatches(names, repoRoot);
-assertEqual(groups.flatMap((group) => group.Files).join("|"), names.join("|"), "Batch splitting changed order");
+assertEqual(
+  groups.flatMap((group) => group.Files).join("|"),
+  names.join("|"),
+  "Batch splitting changed order"
+);
 assert(
   groups.every((group) => group.Files.length <= 128),
-  "Batch splitting exceeded the file limit.",
+  "Batch splitting exceeded the file limit."
 );
 const smallGroups = getAuditFileBatches(names, repoRoot, { maxCharacters: 1600 });
 assert(smallGroups.length > groups.length, "Command-line character budget was ignored.");
@@ -280,7 +300,7 @@ for (const mode of ["pass", "runtime", "timeout", "missing", "launchError"]) {
       reportDirectory,
       profiler: true,
     },
-    harness,
+    harness
   );
   const report = await latestSummary(path.join(reportDirectory, "LocalGate"));
   assert(report.summary.Profile?.Enabled, "Missing profiler timing data.");
@@ -288,26 +308,24 @@ for (const mode of ["pass", "runtime", "timeout", "missing", "launchError"]) {
   assert(report.summary.Profile.Calls.length > 0, "Profiler recorded no calls.");
   assert(
     report.summary.Results.every(
-      (result) => typeof result.DurationMs === "number" && result.DurationMs >= 0,
+      (result) => typeof result.DurationMs === "number" && result.DurationMs >= 0
     ),
-    "Missing tool duration.",
+    "Missing tool duration."
   );
   assert(
     report.summary.Profile.Calls.some((call) => call.Phase === "check"),
-    "Missing per-file call timings.",
+    "Missing per-file call timings."
   );
   if (mode === "timeout") {
     assert(
       report.summary.Profile.Calls.some((call) => call.TimedOut),
-      "Timeout timing was lost.",
+      "Timeout timing was lost."
     );
   }
   if (mode === "launchError") {
     assert(
-      report.summary.Profile.Calls.some(
-        (call) => call.Error === "Simulated process start failure",
-      ),
-      "Process start failure timing was lost.",
+      report.summary.Profile.Calls.some((call) => call.Error === "Simulated process start failure"),
+      "Process start failure timing was lost."
     );
   }
   assert(report.diagnosis.includes("## 耗时统计"), "Missing timing summary.");
@@ -320,7 +338,7 @@ const resetHarness = createHarness("pass");
 const resetReportDirectory = testReportPath("profile-reset");
 await invokeDocsAudit(
   { gate: "LocalGate", path: "docs", reportDirectory: resetReportDirectory },
-  resetHarness,
+  resetHarness
 );
 const resetReport = await latestSummary(path.join(resetReportDirectory, "LocalGate"));
 assert(!Object.hasOwn(resetReport.summary, "Profile"), "Profiler state leaked into a later run.");
@@ -334,26 +352,28 @@ const emptyCode = await invokeDocsAudit({
 assertEqual(emptyCode, 2, "Empty scope did not return ERROR");
 
 console.log(
-  `All ${cases.length} contract scenarios passed. CLI responses were simulated; this is not real six-tool acceptance.`,
+  `All ${cases.length} contract scenarios passed. CLI responses were simulated; this is not real six-tool acceptance.`
 );
 // ---- 段落行机械拆行检查（getLineWrapFindings）单元测试 ----
 {
   const text =
-    "这是一个用于验证拆行检查的长段落行，它整体超过一百个字符，应当在句读处断开成多行并且每行都不超过限制。这段文字只是测试样本，需要足够长才会触发检查。".repeat(2);
+    "这是一个用于验证拆行检查的长段落行，它整体超过一百个字符，应当在句读处断开成多行并且每行都不超过限制。这段文字只是测试样本，需要足够长才会触发检查。".repeat(
+      2
+    );
   const findings = getLineWrapFindings(text, { maxWidth: 100 });
   assertEqual(findings.length, 1, "Over-long paragraph line must be reported");
   assert(findings[0].Fixable, "Punctuation-wrapped line must be fixable");
   const lineLengths = findings[0].New.split("\n").map((line) => Array.from(line).length);
   assert(
     lineLengths.every((length) => length <= 100),
-    `Wrapped lines exceed the width: ${lineLengths.join(",")}`,
+    `Wrapped lines exceed the width: ${lineLengths.join(",")}`
   );
   assert(findings[0].Old.includes("长段落行"), "Finding must keep the original line");
   assert(findings[0].Column >= 1, "Finding must carry a column");
   assertEqual(
     getLineWrapFindings("短段落，长度合适。\n", { maxWidth: 100 }).length,
     0,
-    "Short paragraph must not be reported",
+    "Short paragraph must not be reported"
   );
   console.log("PASS: linewrap reports and wraps over-long paragraph lines within the width");
 }
@@ -379,21 +399,22 @@ console.log(
   assertEqual(
     getLineWrapFindings(sample, { maxWidth: 100 }).length,
     0,
-    "Tables, code, headings, frontmatter and link definitions must be excluded",
+    "Tables, code, headings, frontmatter and link definitions must be excluded"
   );
   console.log("PASS: linewrap excludes tables, code, headings, frontmatter and link definitions");
 }
 {
-  const text = "介绍 `ashare_quant_lab/downloader.py` 模块的用法，以及 [文档](https://example.org/a/b/c/d/e/f/g/h) 的说明。后面还有普通文本用来把这一行撑到超过一百个字符的上限，从而触发拆行检查，但上面出现的行内代码与链接必须作为一个整体保留不被打断。";
+  const text =
+    "介绍 `ashare_quant_lab/downloader.py` 模块的用法，以及 [文档](https://example.org/a/b/c/d/e/f/g/h) 的说明。后面还有普通文本用来把这一行撑到超过一百个字符的上限，从而触发拆行检查，但上面出现的行内代码与链接必须作为一个整体保留不被打断。";
   const findings = getLineWrapFindings(text, { maxWidth: 100 });
   assert(findings.length > 0 && findings[0].Fixable, "Atoms sample must be reported and fixable");
   assert(
     findings[0].New.includes("`ashare_quant_lab/downloader.py`"),
-    "Inline code must not be split",
+    "Inline code must not be split"
   );
   assert(
     findings[0].New.includes("[文档](https://example.org/a/b/c/d/e/f/g/h)"),
-    "Markdown link must not be split",
+    "Markdown link must not be split"
   );
   for (const line of findings[0].New.split("\n")) {
     assert(Array.from(line).length <= 100, "Atom-protected wrap line exceeds width");
@@ -410,17 +431,24 @@ console.log(
 }
 {
   const text =
-    "- 这是一个需要拆行的列表项内容，它整体超过一百个字符，应当在句读处拆开并且续行使用两个空格缩进以维持列表结构不被破坏，这一句确实太长了所以会被检查并给出建议。".repeat(2);
+    "- 这是一个需要拆行的列表项内容，它整体超过一百个字符，应当在句读处拆开并且续行使用两个空格缩进以维持列表结构不被破坏，这一句确实太长了所以会被检查并给出建议。".repeat(
+      2
+    );
   const findings = getLineWrapFindings(text, { maxWidth: 100 });
   assert(findings.length > 0 && findings[0].Fixable, "List item should be wrapped");
   const lines = findings[0].New.split("\n");
   assert(lines[1].startsWith("  "), "List item continuation must keep two-space indent");
-  assert(lines.every((line) => Array.from(line).length <= 100), "List wrap lines exceed width");
+  assert(
+    lines.every((line) => Array.from(line).length <= 100),
+    "List wrap lines exceed width"
+  );
   console.log("PASS: linewrap keeps the list-item continuation indent");
 }
 {
   const text =
-    "1. 这是需要拆行的有序列表项，其内容整体超过一百个字符，应当在句读处拆开并且续行按标记宽度使用三个空格缩进以对齐内容，这一句确实太长了所以会被检查并给出建议。".repeat(2);
+    "1. 这是需要拆行的有序列表项，其内容整体超过一百个字符，应当在句读处拆开并且续行按标记宽度使用三个空格缩进以对齐内容，这一句确实太长了所以会被检查并给出建议。".repeat(
+      2
+    );
   const findings = getLineWrapFindings(text, { maxWidth: 100 });
   assert(findings.length > 0 && findings[0].Fixable, "Ordered list item should be wrapped");
   const lines = findings[0].New.split("\n");
@@ -429,12 +457,17 @@ console.log(
 }
 {
   const text =
-    "> 这是引用块内需要拆行的长文本，其内容整体超过一百个字符，应当在句读处拆开并且续行保留引用标记以免破坏引用块的语法，这一句确实太长了所以会被检查并给出建议。".repeat(2);
+    "> 这是引用块内需要拆行的长文本，其内容整体超过一百个字符，应当在句读处拆开并且续行保留引用标记以免破坏引用块的语法，这一句确实太长了所以会被检查并给出建议。".repeat(
+      2
+    );
   const findings = getLineWrapFindings(text, { maxWidth: 100 });
   assert(findings.length > 0 && findings[0].Fixable, "Blockquote text should be wrapped");
   const lines = findings[0].New.split("\n");
   assert(lines[1].startsWith("> "), "Blockquote continuation must keep the quote marker");
-  assert(lines.every((line) => Array.from(line).length <= 100), "Quote wrap lines exceed width");
+  assert(
+    lines.every((line) => Array.from(line).length <= 100),
+    "Quote wrap lines exceed width"
+  );
   console.log("PASS: linewrap keeps the blockquote marker on continuation lines");
 }
 {

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/local-gate.mjs",
+    "src/remote-gate.mjs",
+    "src/context/get-audit-context.mjs",
+    "src/environment/check-dependencies.mjs",
+    "src/formatting/check-markdown.mjs",
+    "src/formatting/format-previews.mjs",
+    "src/formatting/prettier-plugin-asterisk-emphasis.mjs",
+    "src/review/open-comparison.mjs",
+    "tests/test-*.mjs",
+    "tools/*.mjs"
+  ],
+  "project": [
+    "src/**/*.mjs",
+    "tests/**/*.mjs",
+    "tools/**/*.mjs",
+    "*.mjs"
+  ],
+  "ignoreDependencies": [
+    "cspell"
+  ]
+}

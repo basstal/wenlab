@@ -42,25 +42,6 @@ Skill 已包含适用场景、上下文获取、格式质量检查，以及按�
 
 可选用 Beyond Compare 查看原文与格式修复预览的差异。
 
-## 常规用法
-
-依赖准备与检测见 [面向公网的依赖安装说明](docs/面向公网的依赖安装说明.md)。完成后在 wenlab 根目录运行：
-
-```text
-# 检查本项目 docs 目录
-node ./src/LocalGate.mjs
-# 检查另一个项目
-node ./src/LocalGate.mjs -Path ../your-project
-# 发布前额外检查外部网址
-node ./src/RemoteGate.mjs -Path ../your-project
-```
-
-退出码 0 表示通过，1 表示文档有问题，2 表示缺工具、版本不符，或配置、执行、报告故障。
-退出码 3 只由 RemoteGate 返回，表示没有确定的问题，但有外部链接返回 401、403、429、5xx 或超时等结果，需要人工复核。
-报告默认保存在本仓库 `.tmp/docs-audit/`，先看当次报告中的 `diagnosis.md`。
-
-需要审阅内容质量和编辑质量时，让已加载 `wenlab-docs-audit` Skill 的 Agent 执行“用 wenlab 对指定项目做文档质量审阅”。
-
 ## 可调配置
 
 在被检查项目的 `.wenlab/` 下配置：

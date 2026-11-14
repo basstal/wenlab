@@ -1,10 +1,10 @@
 import path from "node:path";
-import { invokeDocsAudit } from "../core/DocsAudit.mjs";
-import { gateDefinitions, parseCli } from "./Cli.mjs";
+import { invokeDocsAudit } from "../core/docs-audit.mjs";
+import { gateDefinitions, parseCli } from "./cli.mjs";
 
+const entryFileName = process.argv[1] ? path.basename(process.argv[1]) : "";
 const usage = (gate) =>
-  `Usage: node ${gate}.mjs [-Path <file-or-directory>] [-ReportDirectory <directory>] [-TimeoutSeconds <1-3600>] [-Profiler] [-Dictionary <file>]`;
-
+  `Usage: node ${entryFileName || `${gate}.mjs`} [-Path <file-or-directory>] [-ReportDirectory <directory>] [-TimeoutSeconds <1-3600>] [-Profiler] [-Dictionary <file>]`;
 export async function runGateCli(gate, argv = process.argv.slice(2)) {
   try {
     const options = parseCli(argv, gateDefinitions);
@@ -15,13 +15,14 @@ export async function runGateCli(gate, argv = process.argv.slice(2)) {
     if (options._.length) {
       throw new Error(`Unexpected argument: ${options._[0]}`);
     }
-    const timeoutSeconds = options.TimeoutSeconds === undefined ? 180 : Number(options.TimeoutSeconds);
+    const timeoutSeconds =
+      options.TimeoutSeconds === undefined ? 180 : Number(options.TimeoutSeconds);
     return await invokeDocsAudit({
       gate,
       path:
         options.specified.has("Path") && !path.isAbsolute(options.Path)
           ? path.resolve(process.cwd(), options.Path)
-          : options.Path ?? "docs",
+          : (options.Path ?? "docs"),
       reportDirectory: options.ReportDirectory ?? ".tmp/docs-audit",
       timeoutSeconds,
       profiler: Boolean(options.Profiler),

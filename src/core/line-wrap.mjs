@@ -1,4 +1,4 @@
-// src/core/LineWrap.mjs
+// src/core/line-wrap.mjs
 // 段落行机械拆行检查。
 // 找出超过最大宽度的段落行（非表格、非嵌入内容段），在句读、空格或中文字符边界
 // 机械拆成不超过最大宽度的多行，输出拆行建议。拆行位置确定性强、可复现，
@@ -27,7 +27,9 @@ const ATOM_PATTERNS = [
 function codePointLength(text) {
   let count = 0;
   // eslint-disable-next-line no-unused-vars
-  for (const _ of text) count += 1;
+  for (const _ of text) {
+    count += 1;
+  }
   return count;
 }
 
@@ -37,7 +39,6 @@ function collectAtomSpans(text) {
     re.lastIndex = 0;
     for (const match of text.matchAll(re)) {
       const start16 = match.index;
-      const end16 = start16 + match[0].length;
       const before = Array.from(text.slice(0, start16)).length;
       const length = Array.from(match[0]).length;
       spans.push({ start: before, end: before + length, type });
@@ -47,8 +48,12 @@ function collectAtomSpans(text) {
   spans.sort((left, right) => left.start - right.start || right.end - left.end);
   const kept = [];
   for (const span of spans) {
-    if (kept.some((other) => other.start <= span.start && span.end <= other.end)) continue;
-    if (span.end <= span.start) continue;
+    if (kept.some((other) => other.start <= span.start && span.end <= other.end)) {
+      continue;
+    }
+    if (span.end <= span.start) {
+      continue;
+    }
     kept.push(span);
   }
   return kept;
@@ -56,22 +61,38 @@ function collectAtomSpans(text) {
 
 function isInsideAtom(spans, position) {
   for (const span of spans) {
-    if (span.start < position && position < span.end) return true;
-    if (span.start >= position) return false;
+    if (span.start < position && position < span.end) {
+      return true;
+    }
+    if (span.start >= position) {
+      return false;
+    }
   }
   return false;
 }
 
 // 计算断点在 position（下一行起始处）处的质量：数字越小越优先；0 表示不可断
 function breakQuality(chars, spans, position) {
-  if (position <= 0 || position >= chars.length) return 0;
-  if (isInsideAtom(spans, position)) return 0;
+  if (position <= 0 || position >= chars.length) {
+    return 0;
+  }
+  if (isInsideAtom(spans, position)) {
+    return 0;
+  }
   const previous = chars[position - 1];
   const next = chars[position];
-  if (SENTENCE_FINAL.has(previous)) return 1;
-  if (CLAUSE.has(previous)) return 2;
-  if (CLOSING.has(previous)) return 3;
-  if (CJK.test(previous) && CJK.test(next)) return 4;
+  if (SENTENCE_FINAL.has(previous)) {
+    return 1;
+  }
+  if (CLAUSE.has(previous)) {
+    return 2;
+  }
+  if (CLOSING.has(previous)) {
+    return 3;
+  }
+  if (CJK.test(previous) && CJK.test(next)) {
+    return 4;
+  }
   return 0;
 }
 
@@ -79,20 +100,21 @@ function breakQuality(chars, spans, position) {
 // 返回 { chunks, oversize, note }。oversize 表示存在不可拆分的原子片段导致某行仍超宽。
 function wrapContent(content, maxWidth, continuationPrefix) {
   const prefixLength = continuationPrefix.length;
-  const budget = (first) => Math.max(1, maxWidth - prefixLength);
+  const budget = () => Math.max(1, maxWidth - prefixLength);
   const chars = Array.from(content);
   const spans = collectAtomSpans(content);
   const chunks = [];
   let position = 0;
-  let first = true;
   let oversize = false;
   let note = "";
   while (position < chars.length) {
-    const lineLimit = budget(first);
+    const lineLimit = budget();
     const remaining = chars.length - position;
     if (remaining <= lineLimit) {
       const tail = chars.slice(position).join("");
-      if (tail.trim()) chunks.push(tail);
+      if (tail.trim()) {
+        chunks.push(tail);
+      }
       position = chars.length;
       break;
     }
@@ -102,7 +124,9 @@ function wrapContent(content, maxWidth, continuationPrefix) {
     let bestQuality = Infinity;
     for (let candidate = position + 1; candidate <= end; candidate += 1) {
       const quality = breakQuality(chars, spans, candidate);
-      if (quality === 0) continue;
+      if (quality === 0) {
+        continue;
+      }
       if (quality < bestQuality || (quality === bestQuality && candidate > bestPosition)) {
         bestQuality = quality;
         bestPosition = candidate;
@@ -111,17 +135,17 @@ function wrapContent(content, maxWidth, continuationPrefix) {
     if (bestPosition > -1) {
       chunks.push(chars.slice(position, bestPosition).join("").trimEnd());
       position = bestPosition;
-      first = false;
       continue;
     }
     // 窗口内没有可断点：处理被窗口切断的原子，或硬断
-    const crossing = spans.find((span) => span.start < end && span.end > end && span.end > position);
+    const crossing = spans.find(
+      (span) => span.start < end && span.end > end && span.end > position
+    );
     if (crossing) {
       if (crossing.start > position) {
         // 在原子之前断开，让原子整体换到下一行
         chunks.push(chars.slice(position, crossing.start).join("").trimEnd());
         position = crossing.start;
-        first = false;
       } else {
         // 原子从行首开始且自身超过可用宽度：整体保留，记为超宽
         if (crossing.end > chars.length) {
@@ -131,7 +155,6 @@ function wrapContent(content, maxWidth, continuationPrefix) {
           chunks.push(chars.slice(position, crossing.end).join("").trimEnd());
           position = crossing.end;
         }
-        first = false;
         oversize = true;
         note = note || "存在不可拆分的超长链接、行内代码或英文片段";
       }
@@ -140,7 +163,6 @@ function wrapContent(content, maxWidth, continuationPrefix) {
     // 没有任何断点：在窗口末尾硬断
     chunks.push(chars.slice(position, end).join("").trimEnd());
     position = end;
-    first = false;
   }
   return { chunks, oversize, note };
 }
@@ -166,7 +188,9 @@ function extractPrefix(raw) {
   let continuationPrefix = indent;
   if (quoteCount) {
     continuationPrefix = `${indent}${"> ".repeat(quoteCount)}`;
-    if (marker) continuationPrefix += " ".repeat(marker.length);
+    if (marker) {
+      continuationPrefix += " ".repeat(marker.length);
+    }
   } else if (marker) {
     continuationPrefix = `${indent}${" ".repeat(marker.length)}`;
   }
@@ -192,42 +216,69 @@ export function getLineWrapFindings(content, options = {}) {
       continue;
     }
     if (frontmatter) {
-      if (trimmed === "---") frontmatter = false;
+      if (trimmed === "---") {
+        frontmatter = false;
+      }
       continue;
     }
     const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(raw);
     if (fenceMatch) {
       const character = fenceMatch[1][0];
-      if (fence === null) fence = character;
-      else if (fence === character) fence = null;
+      if (fence === null) {
+        fence = character;
+      } else if (fence === character) {
+        fence = null;
+      }
       continue;
     }
-    if (fence) continue;
+    if (fence) {
+      continue;
+    }
     if (htmlBlock) {
-      if (!trimmed) htmlBlock = false;
+      if (!trimmed) {
+        htmlBlock = false;
+      }
       continue;
     }
     if (/^<[A-Za-z!/]/.test(raw) && !/^<[^>]*>\s*$/.test(trimmed)) {
       htmlBlock = true;
       continue;
     }
-    if (!trimmed) continue;
-    if (/^#{1,6}\s/.test(raw)) continue;
-    if (/^\s{0,3}\|.*\|\s*$/.test(raw)) continue;
-    if (/^ {0,3}\[[^\]]+\]:\s/.test(raw)) continue;
-    if (/^ {0,3}(?:-{3,}|\*{3,})\s*$/.test(raw)) continue;
+    if (!trimmed) {
+      continue;
+    }
+    if (/^#{1,6}\s/.test(raw)) {
+      continue;
+    }
+    if (/^\s{0,3}\|.*\|\s*$/.test(raw)) {
+      continue;
+    }
+    if (/^ {0,3}\[[^\]]+\]:\s/.test(raw)) {
+      continue;
+    }
+    if (/^ {0,3}(?:-{3,}|\*{3,})\s*$/.test(raw)) {
+      continue;
+    }
     // 缩进代码块（4 空格或制表符开头、且不是列表项）
-    if (/^(?: {4,}|\t)/.test(raw) && !/^\s*(?:[-+*] |\d{1,9}[.)、] )/.test(raw)) continue;
+    if (/^(?: {4,}|\t)/.test(raw) && !/^\s*(?:[-+*] |\d{1,9}[.)、] )/.test(raw)) {
+      continue;
+    }
 
     const { firstPrefix, continuationPrefix, content: body } = extractPrefix(raw);
-    if (!body) continue;
+    if (!body) {
+      continue;
+    }
     const total = firstPrefix.length + codePointLength(body);
-    if (total <= maxWidth) continue;
+    if (total <= maxWidth) {
+      continue;
+    }
 
     const { chunks, oversize, note } = wrapContent(body, maxWidth, continuationPrefix);
     const outputLines = [];
     chunks.forEach((chunk, chunkIndex) => {
-      outputLines.push(chunkIndex === 0 ? `${firstPrefix}${chunk}` : `${continuationPrefix}${chunk}`);
+      outputLines.push(
+        chunkIndex === 0 ? `${firstPrefix}${chunk}` : `${continuationPrefix}${chunk}`
+      );
     });
     findings.push({
       Line: index + 1,

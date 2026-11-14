@@ -1,19 +1,15 @@
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
-import {
-  getCSpellFindings,
-  getLinkFindings,
-  invokeDocsAudit,
-} from "../src/core/DocsAudit.mjs";
+import { getCSpellFindings, getLinkFindings, invokeDocsAudit } from "../src/core/docs-audit.mjs";
 import {
   createRuntime,
   defaultResolveExecutable,
   readJson,
   runProcessReal,
   writeJson,
-} from "../src/core/AuditRuntime.mjs";
-import { getLineWrapFindings } from "../src/core/LineWrap.mjs";
+} from "../src/core/audit-runtime.mjs";
+import { getLineWrapFindings } from "../src/core/line-wrap.mjs";
 import {
   assert,
   assertEqual,
@@ -24,7 +20,7 @@ import {
   run,
   testReportPath,
   writeFile,
-} from "./TestSupport.mjs";
+} from "./test-support.mjs";
 
 const configRoot = path.join(repoRoot, ".wenlab");
 const runtime = createRuntime();
@@ -44,8 +40,8 @@ function flattenVale(report) {
 
 const dependencies = await run(
   process.execPath,
-  [path.join(repoRoot, "src", "environment", "Check-Dependencies.mjs")],
-  { cwd: repoRoot },
+  [path.join(repoRoot, "src", "environment", "check-dependencies.mjs")],
+  { cwd: repoRoot }
 );
 assertEqual(dependencies.code, 0, `Dependency check failed: ${dependencies.stderr}`);
 console.log("PASS: Node.js, Git, npm dependencies and native tools are available");
@@ -63,34 +59,35 @@ const { project, id } = await createTempProject("wenlab-audit-real-tools");
 try {
   await fs.mkdir(path.join(project, "docs"), { recursive: true });
   const badTerms = path.join(project, "terms-bad.md");
-  await writeFile(
-    badTerms,
-    "# Terms\n\nGithub NodeJS Powershell Typescript Javascript\n",
-  );
+  await writeFile(badTerms, "# Terms\n\nGithub NodeJS Powershell Typescript Javascript\n");
   const badTermsResult = await invoke(
     vale,
     ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", badTerms],
-    project,
+    project
   );
   assertEqual(badTermsResult.exitCode, 1, "Vale should reject the five wrong brand spellings");
   const termAlerts = flattenVale(JSON.parse(badTermsResult.stdout));
   assertEqual(termAlerts.length, 5, "Vale should report all five brand spellings");
   assert(
     termAlerts.every((alert) => alert.Check === "Wenlab.Terms"),
-    "Vale brand findings must use Wenlab.Terms",
+    "Vale brand findings must use Wenlab.Terms"
   );
 
   const goodTerms = path.join(project, "terms-good.md");
   await writeFile(
     goodTerms,
-    "# Terms\n\n台风登陆，登陆作战。产品字段名为「帐户」。GitHub、Node.js、PowerShell、TypeScript 和 JavaScript 写法正确，`powershell.exe` 是命令。\n",
+    "# Terms\n\n台风登陆，登陆作战。产品字段名为「帐户」。GitHub、Node.js、PowerShell、TypeScript 和 JavaScript 写法正确，`powershell.exe` 是命令。\n"
   );
   const goodTermsResult = await invoke(
     vale,
     ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", goodTerms],
-    project,
+    project
   );
-  assertEqual(goodTermsResult.exitCode, 0, "Vale should accept correct brands and contextual Chinese");
+  assertEqual(
+    goodTermsResult.exitCode,
+    0,
+    "Vale should accept correct brands and contextual Chinese"
+  );
   console.log("PASS: real Vale applies brand rules without over-correcting Chinese words");
 
   // Numbers inside link addresses are identifiers, not quantities: the
@@ -110,24 +107,28 @@ try {
       "",
       "PMID 30882235，端口 65535。",
       "",
-    ].join("\n"),
+    ].join("\n")
   );
   const thousandsResult = await invoke(
     vale,
     ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", thousandsDocument],
-    project,
+    project
   );
-  assertEqual(thousandsResult.exitCode, 1, "Vale should report plain-text integers over four digits");
+  assertEqual(
+    thousandsResult.exitCode,
+    1,
+    "Vale should report plain-text integers over four digits"
+  );
   const thousandsAlerts = flattenVale(JSON.parse(thousandsResult.stdout));
   assertEqual(thousandsAlerts.length, 3, "Vale should report only the three plain-text integers");
   assert(
     thousandsAlerts.every((alert) => alert.Check === "Wenlab.ThousandsSeparator"),
-    "Vale findings must use Wenlab.ThousandsSeparator",
+    "Vale findings must use Wenlab.ThousandsSeparator"
   );
   assertEqual(
     JSON.stringify(thousandsAlerts.map((alert) => alert.Match).sort()),
     JSON.stringify(["1234567", "30882235", "65535"]),
-    "Numbers inside link addresses must not be reported as thousands-separator candidates",
+    "Numbers inside link addresses must not be reported as thousands-separator candidates"
   );
   console.log("PASS: real Vale never reports numbers inside link addresses");
 
@@ -143,17 +144,17 @@ try {
       "",
       "<https://doi.org/10.1056/NEJMoa2,105,675>",
       "",
-    ].join("\n"),
+    ].join("\n")
   );
   const linksOnlyResult = await invoke(
     vale,
     ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", linksOnlyDocument],
-    project,
+    project
   );
   assertEqual(
     linksOnlyResult.exitCode,
     0,
-    "Vale should pass when numbers only appear inside link addresses or are already formatted",
+    "Vale should pass when numbers only appear inside link addresses or are already formatted"
   );
   console.log("PASS: real Vale passes numbers inside link addresses");
   // Half-width parentheses only need to become full-width when both of the
@@ -163,7 +164,7 @@ try {
   const parenAnnotation = path.join(project, "parentheses-annotation.md");
   await writeFile(
     parenAnnotation,
-    "# 括号注释\n\n中文注释放回补(现状)才成立；纯数字阈值(93 只)也属于注释。句尾注释(见上)。\n",
+    "# 括号注释\n\n中文注释放回补(现状)才成立；纯数字阈值(93 只)也属于注释。句尾注释(见上)。\n"
   );
   const parenAnnotationAlerts = flattenVale(
     JSON.parse(
@@ -171,24 +172,24 @@ try {
         await invoke(
           vale,
           ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", parenAnnotation],
-          project,
+          project
         )
-      ).stdout,
-    ),
+      ).stdout
+    )
   );
   assertEqual(
     parenAnnotationAlerts.length,
     5,
-    "Vale should flag the five Chinese-annotation parentheses",
+    "Vale should flag the five Chinese-annotation parentheses"
   );
   assert(
     parenAnnotationAlerts.every((alert) => alert.Check === "Wenlab.Parentheses"),
-    "Vale annotation-parenthesis findings must use Wenlab.Parentheses",
+    "Vale annotation-parenthesis findings must use Wenlab.Parentheses"
   );
   assertEqual(
     JSON.stringify(parenAnnotationAlerts.map((alert) => alert.Match).sort()),
     JSON.stringify(["上)。", "只)也", "状)才", "补(现", "释(见"]),
-    "Vale must flag half-width parentheses in Chinese annotation context",
+    "Vale must flag half-width parentheses in Chinese annotation context"
   );
 
   const parenFormula = path.join(project, "parentheses-formula.md");
@@ -201,7 +202,7 @@ try {
       "",
       "每个事件日之前的开高低收统一乘以因子 \\(（前收盘 − 每份现金分红） ÷ 前收盘 ÷ 新旧份额比\\)，多个事件按时间累乘。",
       "",
-    ].join("\n"),
+    ].join("\n")
   );
   const parenFormulaAlerts = flattenVale(
     JSON.parse(
@@ -209,15 +210,15 @@ try {
         await invoke(
           vale,
           ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", parenFormula],
-          project,
+          project
         )
-      ).stdout,
-    ),
+      ).stdout
+    )
   );
   assertEqual(
     parenFormulaAlerts.length,
     0,
-    "Vale must not flag formulas, English identifiers, LaTeX delimiters, or link destinations",
+    "Vale must not flag formulas, English identifiers, LaTeX delimiters, or link destinations"
   );
   console.log("PASS: real Vale keeps formulas and English parentheses half-width");
   // AbsolutePaths was removed from format-quality checks; absolute path
@@ -232,25 +233,25 @@ try {
       "",
       "A relative path such as guide.md is allowed.",
       "",
-      "Use \`C:\\inline\\a.md\` in code.",
+      "Use `C:\\inline\\a.md` in code.",
       "",
-      "\`\`\`text",
+      "```text",
       "D:\\code\\a.md",
-      "\`\`\`",
+      "```",
       "",
-    ].join("\n"),
+    ].join("\n")
   );
   const pathResult = await invoke(
     vale,
     ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", pathDocument],
-    project,
+    project
   );
   assertEqual(pathResult.exitCode, 0, "Vale should no longer report absolute paths");
   const pathAlerts = flattenVale(JSON.parse(pathResult.stdout));
   assertEqual(
     pathAlerts.filter((alert) => alert.Check === "Wenlab.AbsolutePaths").length,
     0,
-    "AbsolutePaths rule must be gone from the Wenlab rule set",
+    "AbsolutePaths rule must be gone from the Wenlab rule set"
   );
   console.log("PASS: absolute paths are no longer reported by the format-quality Gate");
 
@@ -260,7 +261,7 @@ try {
   await writeFile(path.join(rootLinkProject, "docs", "guide.md"), "# Guide\n\nText.\n");
   await writeFile(
     path.join(rootLinkProject, "root.md"),
-    "# Root\n\nSee [guide](/docs/guide.md).\n",
+    "# Root\n\nSee [guide](/docs/guide.md).\n"
   );
   const rootLinkReport = testReportPath("root-link");
   const rootLinkCode = await invokeDocsAudit({
@@ -271,7 +272,7 @@ try {
   assertEqual(rootLinkCode, 0, "Existing root-relative links pass LocalGate without Vale");
   await writeFile(
     path.join(rootLinkProject, "broken.md"),
-    "# Broken\n\nSee [absent](/docs/absent.md).\n",
+    "# Broken\n\nSee [absent](/docs/absent.md).\n"
   );
   const rootLinkReport2 = testReportPath("root-link-missing");
   const rootLinkCode2 = await invokeDocsAudit({
@@ -284,17 +285,20 @@ try {
   assertEqual(
     rootLinkSummary2.summary.Results.find((result) => result.Tool === "lychee-local")?.Status,
     "FAIL",
-    "Missing root-relative link targets must be reported by lychee",
+    "Missing root-relative link targets must be reported by lychee"
   );
   const rootVale = rootLinkSummary2.summary.Results.find((result) => result.Tool === "vale");
   assert(
     (rootVale?.Findings ?? []).every((finding) => finding.Check !== "Wenlab.AbsolutePaths"),
-    "Vale findings must not reference AbsolutePaths",
+    "Vale findings must not reference AbsolutePaths"
   );
   console.log("PASS: root-relative link targets are checked by lychee, not Vale");
 
   const valeCase = path.join(project, "vale-case");
-  await writeFile(path.join(valeCase, "a-frontmatter.md"), "---\nkey: [unclosed\n---\n\n# Broken\n");
+  await writeFile(
+    path.join(valeCase, "a-frontmatter.md"),
+    "---\nkey: [unclosed\n---\n\n# Broken\n"
+  );
   await writeFile(path.join(valeCase, "b-terms.markdown"), "# Terms\n\nGithub\n");
   await writeFile(path.join(valeCase, "c-ok.md"), "# OK\n\nGitHub\n");
   await writeFile(path.join(valeCase, "c-path.md"), "# Path\n\nSee C:\\abs\\a.md.\n");
@@ -308,12 +312,16 @@ try {
   const valeResult = valeSummary.summary.Results.find((result) => result.Tool === "vale");
   assertEqual(valeCode, 2, "A Vale document error should make the Gate ERROR");
   assertEqual(valeResult.FileErrors.length, 1, "Vale should record the broken YAML document");
-  assertEqual(valeResult.Findings.length, 1, "Vale should continue and collect the later Terms finding");
+  assertEqual(
+    valeResult.Findings.length,
+    1,
+    "Vale should continue and collect the later Terms finding"
+  );
   assert(
     valeSummary.diagnosis.includes("yaml: error") ||
       valeSummary.diagnosis.includes("unexpected end of stream") ||
       valeSummary.diagnosis.includes("执行错误"),
-    "Diagnosis should include the Vale document error",
+    "Diagnosis should include the Vale document error"
   );
   console.log("PASS: real Vale continues after a document error and reports all findings");
 
@@ -337,7 +345,7 @@ try {
       "--",
       structure,
     ],
-    project,
+    project
   );
   assertEqual(structureResult.exitCode, 1, "rumdl should reject invalid structure");
   const structureRules = new Set(JSON.parse(structureResult.stdout).map((finding) => finding.rule));
@@ -378,7 +386,7 @@ try {
       "",
       "正文。",
       "",
-    ].join("\n"),
+    ].join("\n")
   );
   const headingResult = await invoke(
     rumdl,
@@ -398,7 +406,7 @@ try {
       "--",
       punctuatedHeadings,
     ],
-    project,
+    project
   );
   assertEqual(headingResult.exitCode, 1, "rumdl should reject heading punctuation");
   const md026 = JSON.parse(headingResult.stdout).filter((finding) => finding.rule === "MD026");
@@ -419,15 +427,14 @@ try {
       "--",
       compound,
     ],
-    project,
+    project
   );
   const autoMessages = JSON.parse(compoundResult.stdout).messages;
   const autoLines = autoMessages.flatMap((message) => message.lines ?? []);
   assertEqual(autoLines.length, 1, "AutoCorrect should only add spacing around Windows");
   assert(
-    autoLines[0].new.includes("启动 Windows 系统") &&
-      !autoLines[0].new.includes("氧化 - 还原"),
-    "AutoCorrect should preserve compound-word hyphens",
+    autoLines[0].new.includes("启动 Windows 系统") && !autoLines[0].new.includes("氧化 - 还原"),
+    "AutoCorrect should preserve compound-word hyphens"
   );
   console.log("PASS: real AutoCorrect preserves compound-word hyphens");
 
@@ -447,13 +454,13 @@ try {
       "--file-list",
       fileList,
     ],
-    project,
+    project
   );
   assertEqual(spellResult.exitCode, 1, "CSpell should fail on unknown words");
   assertEqual(
     getCSpellFindings(`${spellResult.stdout}\n${spellResult.stderr}`).length,
     3,
-    "CSpell should report all unknown words",
+    "CSpell should report all unknown words"
   );
 
   const badFormat = path.join(project, "format.md");
@@ -466,8 +473,8 @@ try {
   });
   const checkResult = await invoke(
     process.execPath,
-    [path.join(repoRoot, "src", "formatting", "Check-Markdown.mjs"), checkRequest],
-    project,
+    [path.join(repoRoot, "src", "formatting", "check-markdown.mjs"), checkRequest],
+    project
   );
   assertEqual(checkResult.exitCode, 1, "Prettier API should fail on inconsistent formatting");
   assertEqual(JSON.parse(checkResult.stdout)[0].Status, "FAIL", "Prettier API result was not FAIL");
@@ -495,21 +502,23 @@ try {
       "--files-from",
       localList,
     ],
-    project,
+    project
   );
   assertEqual(localResult.exitCode, 2, "lychee should fail missing local links");
   const localFindings = getLinkFindings(await readJson(localJson));
   assertEqual(localFindings.length, 2, "lychee should report the missing file and anchor");
   assert(
     localFindings.every((finding) => finding.Category === "FAIL"),
-    "Local link failures must be FAIL",
+    "Local link failures must be FAIL"
   );
   console.log("PASS: real lychee reports missing local files and anchors");
 
   const sockets = new Set();
   const server = http.createServer((request, response) => {
     const status = Number(request.url.slice(1));
-    if (request.url === "/timeout") return;
+    if (request.url === "/timeout") {
+      return;
+    }
     response.writeHead(Number.isFinite(status) ? status : 500, { "content-type": "text/plain" });
     response.end("response");
   });
@@ -550,7 +559,7 @@ try {
           "--files-from",
           httpList,
         ],
-        project,
+        project
       );
       assertEqual(result.exitCode, 2, `lychee should fail HTTP ${status}`);
       const findings = getLinkFindings(await readJson(outputPath));
@@ -581,7 +590,7 @@ try {
         "--files-from",
         httpList,
       ],
-      project,
+      project
     );
     assertEqual(timeoutResult.exitCode, 2, "lychee should fail a timed-out request");
     const timeoutFindings = getLinkFindings(await readJson(timeoutOutput));
@@ -589,7 +598,9 @@ try {
     assertEqual(timeoutFindings[0].Category, "REVIEW", "Timeouts must be REVIEW");
     console.log("PASS: real HTTP timeout -> REVIEW");
   } finally {
-    for (const socket of sockets) socket.destroy();
+    for (const socket of sockets) {
+      socket.destroy();
+    }
     await new Promise((resolve) => server.close(resolve));
   }
   // 段落行机械拆行：真实工具下，超长段落行经 LocalGate 拆行检查报 FAIL 并给出建议；
@@ -597,7 +608,9 @@ try {
   const wrapCase = path.join(project, "linewrap-case");
   await fs.mkdir(wrapCase, { recursive: true });
   const longText =
-    "这是一个用于验证拆行检查的段落行，整体超过一百个字符时应在句读处断开成多行，并且每一行都不超过限制。这段文字只是测试样本，需要足够长才会被报告。".repeat(2);
+    "这是一个用于验证拆行检查的段落行，整体超过一百个字符时应在句读处断开成多行，并且每一行都不超过限制。这段文字只是测试样本，需要足够长才会被报告。".repeat(
+      2
+    );
   const wrapLong = path.join(wrapCase, "long.md");
   await writeFile(wrapLong, `# 长行\n\n${longText}\n`);
   const wrapBlocks = path.join(wrapCase, "blocks.md");
@@ -613,7 +626,7 @@ try {
       "- 短列表行一。",
       "  短列表行二。",
       "",
-    ].join("\n"),
+    ].join("\n")
   );
   const wrapReport = testReportPath("linewrap-real");
   const wrapCode = await invokeDocsAudit({
@@ -627,13 +640,16 @@ try {
   assertEqual(wrapRealResult.Status, "FAIL", "Real Gate linewrap should be FAIL");
   assert(
     wrapRealResult.Findings.some((finding) => finding.File === "long.md" && finding.Fixable),
-    "The long.md paragraph must be reported as fixable",
+    "The long.md paragraph must be reported as fixable"
   );
   assert(
     !wrapRealResult.Findings.some((finding) => finding.File === "blocks.md"),
-    "Fenced code must be excluded from line wrap",
+    "Fenced code must be excluded from line wrap"
   );
-  assert(wrapSummary.diagnosis.includes("原文与建议拆行"), "Diagnosis should include the wrapped suggestion");
+  assert(
+    wrapSummary.diagnosis.includes("原文与建议拆行"),
+    "Diagnosis should include the wrapped suggestion"
+  );
 
   const wrapSource = await fs.readFile(wrapLong, "utf8");
   const wrapFindings = getLineWrapFindings(wrapSource, { maxWidth: 100 });
@@ -655,7 +671,7 @@ try {
   assertEqual(
     afterSummary.summary.Results.find((result) => result.Tool === "linewrap")?.Status,
     "PASS",
-    "linewrap should pass after applying the suggestions",
+    "linewrap should pass after applying the suggestions"
   );
   console.log("PASS: real Gate enforces mechanical line wrapping and passes after applying it");
 } finally {

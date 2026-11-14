@@ -9,12 +9,16 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export const auditRoot = path.join(repoRoot, ".tmp", "docs-audit");
 
 export function assert(condition, message) {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 export function assertEqual(actual, expected, message) {
   if (actual !== expected) {
-    throw new Error(`${message}: expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`);
+    throw new Error(
+      `${message}: expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`
+    );
   }
 }
 
@@ -58,7 +62,7 @@ export async function cleanupTempProject(project, prefix, id) {
       !relative.startsWith("..") &&
       !path.isAbsolute(relative) &&
       path.basename(resolved) === `${prefix}-${id}`,
-    `Unsafe test cleanup path: ${resolved}`,
+    `Unsafe test cleanup path: ${resolved}`
   );
   await fs.rm(resolved, { recursive: true, force: true });
 }

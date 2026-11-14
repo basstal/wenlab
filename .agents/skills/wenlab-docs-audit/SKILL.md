@@ -30,7 +30,7 @@ description: >-
 运行：
 
 ```text
-node "<wenlab>/src/context/Get-AuditContext.mjs" -Path "<审计范围的绝对路径>"
+node "<wenlab>/src/context/get-audit-context.mjs" -Path "<审计范围的绝对路径>"
 ```
 
 1. 成功时，记录输出中的 `Scope`、`ProjectRoot`、`FileListRule`、`MarkdownCount` 和 `MarkdownFiles`。
@@ -48,7 +48,7 @@ node "<wenlab>/src/context/Get-AuditContext.mjs" -Path "<审计范围的绝对�
 2. 默认使用 LocalGate；用户要求检查外部网址时使用 RemoteGate。将下列命令中的入口名替换为选定入口，以当前时间生成唯一报告根目录。
 
 ```text
-node "<wenlab>/src/LocalGate.mjs" -Path "<审计范围的绝对路径>" -ReportDirectory "<wenlab>/.tmp/docs-audit/skill/<yyyyMMddTHHmmss>"
+node "<wenlab>/src/local-gate.mjs" -Path "<审计范围的绝对路径>" -ReportDirectory "<wenlab>/.tmp/docs-audit/skill/<yyyyMMddTHHmmss>"
 ```
 
 3. 在本次报告根目录下递归定位 `diagnosis.md`，记录绝对路径、退出码和每项检查的状态。未生成报告时，保留终端错误信息。

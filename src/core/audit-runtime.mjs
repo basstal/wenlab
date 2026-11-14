@@ -5,25 +5,29 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
-export const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const repoRoot = packageRoot;
-export const configRoot = path.join(repoRoot, ".wenlab");
+const configRoot = path.join(repoRoot, ".wenlab");
 export const minimumNodeVersion = "22.18.0";
 
-export const stripAnsi = (text) => String(text ?? "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
+export const stripAnsi = (text) => String(text ?? "").replace(/\c\[[0-?]*[ -/]*[@-~]/g, "");
 
 export async function pathExists(target, type = "any") {
   try {
     const stat = await fs.stat(target);
-    if (type === "file") return stat.isFile();
-    if (type === "directory") return stat.isDirectory();
+    if (type === "file") {
+      return stat.isFile();
+    }
+    if (type === "directory") {
+      return stat.isDirectory();
+    }
     return true;
   } catch {
     return false;
   }
 }
 
-export function sha256(value) {
+function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
@@ -45,18 +49,28 @@ export async function appendLog(target, text) {
 }
 
 export function compareVersions(left, right) {
-  const a = String(left).split(".").map((part) => Number.parseInt(part, 10) || 0);
-  const b = String(right).split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const a = String(left)
+    .split(".")
+    .map((part) => Number.parseInt(part, 10) || 0);
+  const b = String(right)
+    .split(".")
+    .map((part) => Number.parseInt(part, 10) || 0);
   for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    if ((a[index] ?? 0) !== (b[index] ?? 0)) return (a[index] ?? 0) - (b[index] ?? 0);
+    if ((a[index] ?? 0) !== (b[index] ?? 0)) {
+      return (a[index] ?? 0) - (b[index] ?? 0);
+    }
   }
   return 0;
 }
 
 export function isPathInside(parent, child) {
   const relative = path.relative(parent, child);
-  if (!relative) return true;
-  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return false;
+  if (!relative) {
+    return true;
+  }
+  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    return false;
+  }
   return true;
 }
 
@@ -64,7 +78,7 @@ export function toPosixRelative(value) {
   return value.split(path.sep).join("/");
 }
 
-export function findExecutable(name, env = process.env) {
+function findExecutable(name, env = process.env) {
   const extensions =
     process.platform === "win32"
       ? (env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean)
@@ -73,7 +87,9 @@ export function findExecutable(name, env = process.env) {
   const candidates = [];
   for (const directory of (env.PATH ?? "").split(path.delimiter).filter(Boolean)) {
     for (const extension of extensions) {
-      candidates.push(path.join(directory, hasExtension ? name : `${name}${extension.toLowerCase()}`));
+      candidates.push(
+        path.join(directory, hasExtension ? name : `${name}${extension.toLowerCase()}`)
+      );
       if (process.platform === "win32" && extension !== extension.toLowerCase()) {
         candidates.push(path.join(directory, `${name}${extension}`));
       }
@@ -82,12 +98,14 @@ export function findExecutable(name, env = process.env) {
   return candidates;
 }
 
-export async function resolvePathExecutable(name) {
+async function resolvePathExecutable(name) {
   if (path.isAbsolute(name) || name.includes(path.sep)) {
     return (await pathExists(name, "file")) ? path.resolve(name) : null;
   }
   for (const candidate of findExecutable(name)) {
-    if (await pathExists(candidate, "file")) return candidate;
+    if (await pathExists(candidate, "file")) {
+      return candidate;
+    }
   }
   return null;
 }
@@ -96,17 +114,23 @@ export async function defaultResolveExecutable(name) {
   const localNames = process.platform === "win32" ? [`${name}.exe`, name] : [name, `${name}.exe`];
   for (const localName of localNames) {
     const local = path.join(repoRoot, "bin", localName);
-    if (await pathExists(local, "file")) return local;
+    if (await pathExists(local, "file")) {
+      return local;
+    }
   }
   const resolved = await resolvePathExecutable(name);
   if (!resolved) {
-    throw new Error(`Missing executable: ${name}. See docs/面向公网的依赖安装说明.md; automatic installation is disabled.`);
+    throw new Error(
+      `Missing executable: ${name}. See docs/面向公网的依赖安装说明.md; automatic installation is disabled.`
+    );
   }
   return resolved;
 }
 
 function terminateProcess(child) {
-  if (!child.pid) return;
+  if (!child.pid) {
+    return;
+  }
   if (process.platform === "win32") {
     const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
       stdio: "ignore",
@@ -143,7 +167,7 @@ export async function runProcessReal({
     });
     const timeoutMs = Math.min(
       Math.max(1, Math.trunc(timeoutSeconds * 1000)),
-      Math.trunc(2_147_483_647 / 1000) * 1000,
+      Math.trunc(2_147_483_647 / 1000) * 1000
     );
     const timer = setTimeout(() => {
       timedOut = true;
@@ -159,13 +183,17 @@ export async function runProcessReal({
       stderr += chunk;
     });
     child.on("error", (error) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       clearTimeout(timer);
       reject(error);
     });
     child.on("close", (code) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       clearTimeout(timer);
       resolve({
@@ -185,7 +213,9 @@ async function readNpmBin(packageName, version, root = packageRoot) {
   const folder = path.join(root, "node_modules", packageName);
   const metadataPath = path.join(folder, "package.json");
   if (!(await pathExists(metadataPath, "file"))) {
-    throw new Error(`Missing ${packageName}@${version}. See docs/面向公网的依赖安装说明.md; automatic installation is disabled.`);
+    throw new Error(
+      `Missing ${packageName}@${version}. See docs/面向公网的依赖安装说明.md; automatic installation is disabled.`
+    );
   }
   const metadata = await readJson(metadataPath);
   if (metadata.version !== version) {
@@ -195,12 +225,19 @@ async function readNpmBin(packageName, version, root = packageRoot) {
     typeof metadata.bin === "string"
       ? metadata.bin
       : metadata.bin?.[
-          Object.keys(metadata.bin ?? {}).find((key) => key.toLowerCase() === packageName) ?? packageName
+          Object.keys(metadata.bin ?? {}).find((key) => key.toLowerCase() === packageName) ??
+            packageName
         ];
-  if (!bin) throw new Error(`Missing CLI entry: ${packageName}`);
+  if (!bin) {
+    throw new Error(`Missing CLI entry: ${packageName}`);
+  }
   const entry = path.resolve(folder, bin);
-  if (!isPathInside(folder, entry)) throw new Error(`Invalid bin path: ${packageName}`);
-  if (!(await pathExists(entry, "file"))) throw new Error(`Missing CLI: ${entry}`);
+  if (!isPathInside(folder, entry)) {
+    throw new Error(`Invalid bin path: ${packageName}`);
+  }
+  if (!(await pathExists(entry, "file"))) {
+    throw new Error(`Missing CLI: ${entry}`);
+  }
   return {
     command: process.execPath,
     prefix: [entry],
@@ -227,11 +264,15 @@ export function createRuntime(overrides = {}) {
       profilerEnabled = Boolean(enabled);
     },
     recordProfile(call) {
-      if (!profilerEnabled) return;
+      if (!profilerEnabled) {
+        return;
+      }
       profileCalls.push(call);
     },
     async runProfiled(options) {
-      if (!profilerEnabled) return await runProcess(options);
+      if (!profilerEnabled) {
+        return await runProcess(options);
+      }
       const started = performance.now();
       let output = null;
       let error = "";

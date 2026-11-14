@@ -1,4 +1,4 @@
-import { stripAnsi } from "./AuditRuntime.mjs";
+import { stripAnsi } from "./audit-runtime.mjs";
 
 export function getAutoCorrectFindings(text) {
   const clean = stripAnsi(text);
@@ -9,7 +9,9 @@ export function getAutoCorrectFindings(text) {
       throw new Error("Unsupported AutoCorrect JSON: missing messages.");
     }
     for (const message of report.messages) {
-      if (message.error) throw new Error(`AutoCorrect execution error: ${message.error}`);
+      if (message.error) {
+        throw new Error(`AutoCorrect execution error: ${message.error}`);
+      }
       for (const line of message.lines ?? []) {
         findings.push({
           File: String(message.filepath).replaceAll("\\", "/"),

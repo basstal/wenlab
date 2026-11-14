@@ -19,13 +19,13 @@
 - `.agents/skills/` — 存放供 Agent 宿主加载的 Agent Skills，本仓库不提供安装步骤
   - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对文件、目录或 Git 项目做格式、内容、编辑质量审阅
 - `src/` — Markdown 审计工具：格式质量门禁入口与各功能模块
-  - `src/LocalGate.mjs`、`RemoteGate.mjs` — 本地格式质量门禁与远程格式质量门禁的入口
+  - `src/local-gate.mjs`、`remote-gate.mjs` — 本地格式质量门禁与远程格式质量门禁的入口
   - `src/cli/` — 命令行参数解析与门禁调用
-  - `src/core/` — 审计编排、运行时与诊断解析（含段落行机械拆行检查 `LineWrap.mjs`），编排入口为 `DocsAudit.mjs`
+  - `src/core/` — 审计编排、运行时与诊断解析（含段落行机械拆行检查 `line-wrap.mjs`），编排入口为 `docs-audit.mjs`
   - `src/formatting/` — Prettier 检查、修复预览、共用配置与斜体插件
   - `src/review/` — 诊断报告、审阅包与 Beyond Compare 比对
-  - `src/environment/Check-Dependencies.mjs` — 检测 Node.js、Git、npm 依赖和本机原生工具
-  - `src/context/Get-AuditContext.mjs` — 为 Skill 获取审计范围、文档清单和写作规范路径
+  - `src/environment/check-dependencies.mjs` — 检测 Node.js、Git、npm 依赖和本机原生工具
+  - `src/context/get-audit-context.mjs` — 为 Skill 获取审计范围、文档清单和写作规范路径
 - `tests/` — 编排契约、真实工具、审阅包、词典与项目配置测试
 - `bin/` — 本机原生检查工具，优先于 PATH 查找
 - `package.json`、`package-lock.json` — npm 依赖声明与锁文件，在仓库根目录安装依赖
@@ -37,41 +37,41 @@
 
 ```text
 # 修改 docs/ 下的文档后、提交前
-node ./src/LocalGate.mjs
+node ./src/local-gate.mjs
 # 默认范围只有 docs/；检查其他目录或单个文件时用 -Path
-node ./src/LocalGate.mjs -Path AGENTS.md
-node ./src/LocalGate.mjs -Path .
+node ./src/local-gate.mjs -Path AGENTS.md
+node ./src/local-gate.mjs -Path .
 ```
 
 退出码 0 才算通过；1 表示文档质量问题，2 表示缺工具、版本不符，或配置、执行、报告故障（含格式修复预览不稳定），3 表示只有需要人工复核的外部链接结果（仅 RemoteGate）。
 格式质量门禁通过不代表语义审校完成，仍需按写作规范通读；内容质量与编辑质量的审校可使用 `.agents/skills/wenlab-docs-audit/` Skill。
-`RemoteGate.mjs` 会访问文档中的外部网址，只在发布前、定期 CI 或用户要求时运行。
+`remote-gate.mjs` 会访问文档中的外部网址，只在发布前、定期 CI 或用户要求时运行。
 
 修改审计脚本后：
 
 ```text
 # 模拟 CLI 响应，覆盖编排与故障分支
-node ./tests/Test-DocsAudit.mjs
+node ./tests/test-docs-audit.mjs
 # 真实工具与本机回环 HTTP 服务
-node ./tests/Test-RealTools.mjs
+node ./tests/test-real-tools.mjs
 # 任意范围的审阅包、重复运行与过期预览拒绝
-node ./tests/Test-ReviewArtifacts.mjs
+node ./tests/test-review-artifacts.mjs
 # wenlab 兜底词典、项目词典缺失警告、-Dictionary 附加与缺失报错
-node ./tests/Test-ProjectDictionary.mjs
-# 项目级 .wenlab/docs-audit.json 的规则覆盖、目录和文件排除、链接排除、文件名检查、归档链接检查与无效配置报错，以及 Skill 上下文脚本 Get-AuditContext.mjs 的文档清单
-node ./tests/Test-ProjectConfig.mjs
+node ./tests/test-project-dictionary.mjs
+# 项目级 .wenlab/docs-audit.json 的规则覆盖、目录和文件排除、链接排除、文件名检查、归档链接检查与无效配置报错，以及 Skill 上下文脚本 get-audit-context.mjs 的文档清单
+node ./tests/test-project-config.mjs
 ```
 
 按修改范围选择回归测试：
 
-- 修改 `DocsAudit.mjs` 或格式质量门禁入口：运行全部五个测试。
-- 修改 `.wenlab/docs-audit.json` 或 `src/context/Get-AuditContext.mjs`：至少运行 `Test-ProjectConfig.mjs`。
-- 修改 `.wenlab/dictionary.txt`：至少运行 `Test-ProjectDictionary.mjs`。
-- 修改 `package.json`、`package-lock.json` 或 `Check-Dependencies.mjs`：先运行 `Check-Dependencies.mjs`，
-  再运行 `Test-RealTools.mjs`。
-- 只修改 `ReviewArtifacts.mjs` 或 `Open-Comparison.mjs`：至少运行 `Test-ReviewArtifacts.mjs`。
+- 修改 `docs-audit.mjs` 或格式质量门禁入口：运行全部五个测试。
+- 修改 `.wenlab/docs-audit.json` 或 `src/context/get-audit-context.mjs`：至少运行 `test-project-config.mjs`。
+- 修改 `.wenlab/dictionary.txt`：至少运行 `test-project-dictionary.mjs`。
+- 修改 `package.json`、`package-lock.json` 或 `check-dependencies.mjs`：先运行 `check-dependencies.mjs`，
+  再运行 `test-real-tools.mjs`。
+- 只修改 `review-artifacts.mjs` 或 `open-comparison.mjs`：至少运行 `test-review-artifacts.mjs`。
 - 修改 `src/` 下的其他 `.mjs` 脚本或 `.wenlab/` 下的其他工具配置：
-  至少运行 `Test-RealTools.mjs` 和 `Test-ReviewArtifacts.mjs`。
+  至少运行 `test-real-tools.mjs` 和 `test-review-artifacts.mjs`。
 
 修复审计脚本的缺陷时，先在 `tests/` 中找到或补充能复现问题的场景并确认它失败；修复后重新运行同一测试，再运行上述回归测试。
 

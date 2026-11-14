@@ -3,12 +3,26 @@
   "private": true,
   "version": "1.1.0",
   "license": "MIT",
-  "engines": { "node": ">=22.18.0" },
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
-    "test": "node tests/Test-DocsAudit.mjs && node tests/Test-RealTools.mjs && node tests/Test-ReviewArtifacts.mjs && node tests/Test-ProjectDictionary.mjs && node tests/Test-ProjectConfig.mjs"
+    "test": "node tests/test-docs-audit.mjs && node tests/test-real-tools.mjs && node tests/test-review-artifacts.mjs && node tests/test-project-dictionary.mjs && node tests/test-project-config.mjs",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write src/**/*.mjs tests/**/*.mjs tools/**/*.mjs *.mjs",
+    "format:check": "prettier --check src/**/*.mjs tests/**/*.mjs tools/**/*.mjs *.mjs",
+    "test:coverage": "node tools/test-coverage.mjs",
+    "knip": "knip",
+    "check": "npm run format:check && npm run lint && npm run test:coverage && npm run knip"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "cspell": "10.3.6",
+    "eslint": "^10.2.1",
+    "globals": "^17.13.0",
+    "knip": "^6.4.1",
     "prettier": "3.9.9"
-  }
+  },
+  "type": "module"
 }

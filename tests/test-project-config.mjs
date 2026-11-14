@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getAuditFileNameProblems, invokeDocsAudit } from "../src/core/DocsAudit.mjs";
+import { getAuditFileNameProblems, invokeDocsAudit } from "../src/core/docs-audit.mjs";
 import {
   assert,
   assertEqual,
@@ -11,7 +11,7 @@ import {
   repoRoot,
   run,
   writeFile,
-} from "./TestSupport.mjs";
+} from "./test-support.mjs";
 
 const { project, id } = await createTempProject("wenlab-audit-config");
 const output = path.join(repoRoot, ".tmp", "docs-audit", "node-tests", "config", id);
@@ -32,11 +32,28 @@ function getStatus(summary, tool) {
 }
 
 try {
-  for (const name of ["AGENT_RULES.md", "User_Guide.md", "中文_说明.markdown", "_draft_.md", "a__b-c.md"]) {
+  for (const name of [
+    "AGENT_RULES.md",
+    "User_Guide.md",
+    "中文_说明.markdown",
+    "_draft_.md",
+    "a__b-c.md",
+  ]) {
     assertEqual(getAuditFileNameProblems(name).length, 0, `Underscores should be allowed: ${name}`);
   }
-  for (const name of ["a_.b.md", "a_ b.md", "a_&b.md", "-a_b.md", "a_b-.md", "a_--b.md", "a_b.MD"]) {
-    assert(getAuditFileNameProblems(name).length > 0, `Other file name restrictions must still apply: ${name}`);
+  for (const name of [
+    "a_.b.md",
+    "a_ b.md",
+    "a_&b.md",
+    "-a_b.md",
+    "a_b-.md",
+    "a_--b.md",
+    "a_b.MD",
+  ]) {
+    assert(
+      getAuditFileNameProblems(name).length > 0,
+      `Other file name restrictions must still apply: ${name}`
+    );
   }
   console.log("PASS: underscores are allowed while other file name restrictions remain enforced");
 
@@ -46,7 +63,7 @@ try {
   await writeFile(path.join(project, ".wenlab", "dictionary.txt"), "Readme\nKeep\nNothing\n");
   await writeFile(
     path.join(project, "docs", "readme.md"),
-    "# Readme\n\n**Overview**\n\nSee [the code](../src/app.cs).\n",
+    "# Readme\n\n**Overview**\n\nSee [the code](../src/app.cs).\n"
   );
   await writeFile(path.join(project, "docs", "zh.md"), '# 说明\n\n核心是"友好"。\n');
   await writeFile(path.join(project, "docs", "archive", "old.md"), "# Old\n\nNothing here.\n");
@@ -61,13 +78,13 @@ try {
   assertEqual(getStatus(none.summary, "filenames"), "PASS", "Default file name check should pass.");
   assert(
     none.summary.Files.includes("docs/archive/old.md"),
-    "archive must be audited when exclude does not list it",
+    "archive must be audited when exclude does not list it"
   );
   console.log("PASS: without .wenlab/docs-audit.json the default rules apply");
   console.log("PASS: archive is audited unless the project exclude list names it");
 
   const defaultContext = await run(process.execPath, [
-    path.join(repoRoot, "src", "context", "Get-AuditContext.mjs"),
+    path.join(repoRoot, "src", "context", "get-audit-context.mjs"),
     "-Path",
     path.join(project, "docs"),
   ]);
@@ -75,12 +92,12 @@ try {
   const defaultContextJson = JSON.parse(defaultContext.stdout);
   assert(
     defaultContextJson.MarkdownFiles.includes("docs/archive/old.md"),
-    "Audit context must include archive when exclude is absent",
+    "Audit context must include archive when exclude is absent"
   );
   assertEqual(
     defaultContextJson.ExcludePatterns.length,
     0,
-    "Audit context must not add a default exclusion",
+    "Audit context must not add a default exclusion"
   );
   console.log("PASS: audit context has no built-in archive exclusion");
 
@@ -93,10 +110,13 @@ try {
   const configured = await invokeCase("configured");
   assertEqual(configured.code, 0, "Overrides should allow the sample project");
   assert(configured.summary.ProjectConfig.Found, "Project config should be reported as found.");
-  assert(configured.summary.ProjectConfig.RumdlDisable.includes("MD036"), "MD036 override was lost.");
+  assert(
+    configured.summary.ProjectConfig.RumdlDisable.includes("MD036"),
+    "MD036 override was lost."
+  );
   assert(
     configured.summary.ProjectConfig.ValeDisable.includes("Wenlab.Quotes"),
-    "Vale override was lost.",
+    "Vale override was lost."
   );
   assert(configured.diagnosis.includes("MD036"), "Diagnosis omits the MD036 override.");
   assert(configured.diagnosis.includes("/src/"), "Diagnosis omits the lychee exclusion.");
@@ -109,7 +129,13 @@ try {
     "docs/a&b.md",
     "docs/AGENTS.md-编写规范.md",
   ];
-  const goodNames = ["docs/CHANGELOG.md", "docs/中文-Guide.md", "docs/AGENTS-md-编写规范.md", "docs/User_Guide.md", "docs/AGENT_RULES.md"];
+  const goodNames = [
+    "docs/CHANGELOG.md",
+    "docs/中文-Guide.md",
+    "docs/AGENTS-md-编写规范.md",
+    "docs/User_Guide.md",
+    "docs/AGENT_RULES.md",
+  ];
   for (const name of [...badNames, ...goodNames]) {
     await writeFile(path.join(project, name), "# Notes\n\nNone.\n");
   }
@@ -119,18 +145,20 @@ try {
     const nameResult = named.summary.Results.find((result) => result.Tool === "filenames");
     const reported = nameResult.Findings.map((finding) => finding.File).sort();
     assertEqual(reported.join(","), [...badNames].sort().join(","), "File name check mismatch");
-    for (const name of badNames) assert(named.diagnosis.includes(name), `Diagnosis omits ${name}.`);
-    await writeFile(
-      configPath,
-      JSON.stringify({ ...overrides, fileNames: { enabled: false } }),
-    );
+    for (const name of badNames) {
+      assert(named.diagnosis.includes(name), `Diagnosis omits ${name}.`);
+    }
+    await writeFile(configPath, JSON.stringify({ ...overrides, fileNames: { enabled: false } }));
     const off = await invokeCase("filenames-off");
     assertEqual(off.code, 0, "Disabling file name checks should pass the sample");
     assert(
       !off.summary.Results.some((result) => result.Tool === "filenames"),
-      "fileNames.enabled false should skip the check.",
+      "fileNames.enabled false should skip the check."
     );
-    assert(off.diagnosis.includes("文件名检查：未启用"), "Diagnosis should show file names disabled.");
+    assert(
+      off.diagnosis.includes("文件名检查：未启用"),
+      "Diagnosis should show file names disabled."
+    );
   } finally {
     for (const name of [...badNames, ...goodNames]) {
       await fs.rm(path.join(project, name), { force: true });
@@ -140,7 +168,9 @@ try {
 
   const longLineDoc = path.join(project, "docs", "long-line.md");
   const longParagraph =
-    "这是一个用于验证机械拆行检查的段落行样例，它整体超过一百个字符必须在句读处被拆开，这句用于触发拆行检查的失败路径，只有足够长才会被报告。".repeat(2);
+    "这是一个用于验证机械拆行检查的段落行样例，它整体超过一百个字符必须在句读处被拆开，这句用于触发拆行检查的失败路径，只有足够长才会被报告。".repeat(
+      2
+    );
   await writeFile(longLineDoc, `# 长行样例\n\n${longParagraph}\n`);
   try {
     await writeFile(configPath, JSON.stringify({ ...overrides }));
@@ -151,12 +181,12 @@ try {
     assert(wrapResult.Findings.length > 0, "linewrap should report the over-long paragraph");
     assert(
       wrapResult.Findings.every((finding) => finding.Fixable),
-      "Sample paragraph must be mechanically fixable",
+      "Sample paragraph must be mechanically fixable"
     );
     assert(overflow.diagnosis.includes("### 拆行"), "Diagnosis should list the line wrap section.");
     assert(
       overflow.diagnosis.includes("原文与建议拆行"),
-      "Diagnosis should include the wrapped suggestion.",
+      "Diagnosis should include the wrapped suggestion."
     );
 
     await writeFile(configPath, JSON.stringify({ ...overrides, lineWrap: { enabled: false } }));
@@ -164,24 +194,32 @@ try {
     assertEqual(disabled.code, 0, "Disabling lineWrap should pass the sample");
     assert(
       !disabled.summary.Results.some((result) => result.Tool === "linewrap"),
-      "lineWrap.enabled false should skip the check.",
+      "lineWrap.enabled false should skip the check."
     );
     assert(
       disabled.diagnosis.includes("段落行拆行检查：未启用"),
-      "Diagnosis should show the line wrap check disabled.",
+      "Diagnosis should show the line wrap check disabled."
     );
 
     await writeFile(configPath, JSON.stringify({ ...overrides, lineWrap: { maxWidth: 200 } }));
     const widened = await invokeCase("linewrap-widened");
     assertEqual(widened.code, 0, "A larger maxWidth should pass the sample");
-    assertEqual(getStatus(widened.summary, "linewrap"), "PASS", "linewrap should pass with maxWidth 200");
+    assertEqual(
+      getStatus(widened.summary, "linewrap"),
+      "PASS",
+      "linewrap should pass with maxWidth 200"
+    );
 
     await writeFile(configPath, JSON.stringify({ ...overrides, lineWrap: { maxWidth: 60 } }));
     const narrowed = await invokeCase("linewrap-narrowed");
     assertEqual(narrowed.code, 1, "A smaller maxWidth should fail the sample");
     const narrowResult = narrowed.summary.Results.find((result) => result.Tool === "linewrap");
     assertEqual(narrowResult.Status, "FAIL", "linewrap should fail with maxWidth 60");
-    assertEqual(narrowed.summary.ProjectConfig.LineWrap.MaxWidth, 60, "MaxWidth override was lost.");
+    assertEqual(
+      narrowed.summary.ProjectConfig.LineWrap.MaxWidth,
+      60,
+      "MaxWidth override was lost."
+    );
   } finally {
     await fs.rm(longLineDoc, { force: true });
   }
@@ -192,10 +230,19 @@ try {
   await writeFile(path.join(exclusionRoot, "archive", "old.md"), "# Old\n\nNothing here.\n");
   await writeFile(path.join(exclusionRoot, "private", "secret.md"), "# Secret\n\nNothing here.\n");
   await writeFile(path.join(exclusionRoot, "drafts-a", "draft.md"), "# Draft\n\nNothing here.\n");
-  await writeFile(path.join(exclusionRoot, "notes", "ignored.tmp.md"), "# Ignored\n\nNothing here.\n");
-  await writeFile(path.join(exclusionRoot, "path", "to", "ignored.md"), "# Ignored\n\nNothing here.\n");
+  await writeFile(
+    path.join(exclusionRoot, "notes", "ignored.tmp.md"),
+    "# Ignored\n\nNothing here.\n"
+  );
+  await writeFile(
+    path.join(exclusionRoot, "path", "to", "ignored.md"),
+    "# Ignored\n\nNothing here.\n"
+  );
   await writeFile(path.join(exclusionRoot, "path", "to", "keep.md"), "# Keep\n\nNothing here.\n");
-  await writeFile(path.join(exclusionRoot, "generated", "inside.md"), "# Generated\n\nNothing here.\n");
+  await writeFile(
+    path.join(exclusionRoot, "generated", "inside.md"),
+    "# Generated\n\nNothing here.\n"
+  );
   await writeFile(
     configPath,
     JSON.stringify({
@@ -207,14 +254,14 @@ try {
         "docs/exclusions/path/to/ignored.md",
         "docs/exclusions/generated",
       ],
-    }),
+    })
   );
   const excluded = await invokeCase("excluded", exclusionRoot);
   assertEqual(excluded.code, 0, "Excluded sample should pass");
   assertEqual(
     excluded.summary.Files.join(","),
     "docs/exclusions/keep.md,docs/exclusions/path/to/keep.md",
-    "Exclude name, path and wildcard rules did not filter the expected files",
+    "Exclude name, path and wildcard rules did not filter the expected files"
   );
   assert(excluded.diagnosis.includes("drafts-*"), "Diagnosis omits configured exclusions.");
   console.log("PASS: exclude entries support names, paths, * and **");
@@ -224,12 +271,12 @@ try {
   assertEqual(
     directArchive.summary.Files.join(","),
     "docs/exclusions/archive/old.md",
-    "Direct archive scope must override the inherited archive exclusion",
+    "Direct archive scope must override the inherited archive exclusion"
   );
   console.log("PASS: an explicitly selected archive directory is still audited");
 
   const context = await run(process.execPath, [
-    path.join(repoRoot, "src", "context", "Get-AuditContext.mjs"),
+    path.join(repoRoot, "src", "context", "get-audit-context.mjs"),
     "-Path",
     exclusionRoot,
   ]);
@@ -238,49 +285,57 @@ try {
   assertEqual(
     contextJson.MarkdownFiles.join(","),
     "docs/exclusions/keep.md,docs/exclusions/path/to/keep.md",
-    "Audit context did not apply the project exclusions",
+    "Audit context did not apply the project exclusions"
   );
   assertEqual(
     contextJson.ExcludePatterns.join(","),
     "archive,private,drafts-*,**/*.tmp.md,docs/exclusions/path/to/ignored.md,docs/exclusions/generated",
-    "Audit context did not report the effective exclusions",
+    "Audit context did not report the effective exclusions"
   );
   console.log("PASS: audit context applies the same exclusions as the Gate");
 
   const linkedSource = path.join(output, "linked-source");
   const linkType = process.platform === "win32" ? "junction" : "dir";
-  await fs.symlink(
-    path.join(repoRoot, "src"),
-    linkedSource,
-    linkType,
-  );
+  await fs.symlink(path.join(repoRoot, "src"), linkedSource, linkType);
   try {
-    const linkedScript = path.join(linkedSource, "context", "Get-AuditContext.mjs");
+    const linkedScript = path.join(linkedSource, "context", "get-audit-context.mjs");
     const linkedContext = await run(process.execPath, [linkedScript, "-Path", exclusionRoot]);
     assertEqual(linkedContext.code, 0, `Linked audit context failed: ${linkedContext.stderr}`);
-    assert(linkedContext.stdout.trim(), "Linked audit context must output JSON instead of silently succeeding.");
+    assert(
+      linkedContext.stdout.trim(),
+      "Linked audit context must output JSON instead of silently succeeding."
+    );
     assertEqual(
       JSON.stringify(JSON.parse(linkedContext.stdout)),
       JSON.stringify(contextJson),
-      "Linked and direct audit context results must match",
+      "Linked and direct audit context results must match"
     );
 
     const linkedHelp = await run(process.execPath, [linkedScript, "--help"]);
     assertEqual(linkedHelp.code, 0, `Linked help failed: ${linkedHelp.stderr}`);
     assert(linkedHelp.stdout.includes("Usage:"), "Linked help must print usage.");
 
-    const linkedMissing = await run(process.execPath, [linkedScript, "-Path", path.join(output, "missing")]);
+    const linkedMissing = await run(process.execPath, [
+      linkedScript,
+      "-Path",
+      path.join(output, "missing"),
+    ]);
     assertEqual(linkedMissing.code, 2, "Linked CLI must report a missing scope as an error");
-    assert(linkedMissing.stderr.includes("Path not found:"), "Linked CLI must explain the missing scope.");
+    assert(
+      linkedMissing.stderr.includes("Path not found:"),
+      "Linked CLI must explain the missing scope."
+    );
   } finally {
     await fs.unlink(linkedSource);
   }
-  console.log(`PASS: audit context CLI works through a directory ${linkType === "junction" ? "junction" : "symlink"}`);
+  console.log(
+    `PASS: audit context CLI works through a directory ${linkType === "junction" ? "junction" : "symlink"}`
+  );
 
   const archiveLinkRoot = path.join(project, "docs", "archive-links");
   await writeFile(
     path.join(archiveLinkRoot, "current.md"),
-    "# Current\n\nSee [old](history/old.md) and [older](archive/older.md).\n",
+    "# Current\n\nSee [old](history/old.md) and [older](archive/older.md).\n"
   );
   await writeFile(path.join(archiveLinkRoot, "history", "old.md"), "# Old\n\nNothing here.\n");
   await writeFile(path.join(archiveLinkRoot, "archive", "older.md"), "# Older\n\nNothing here.\n");
@@ -290,39 +345,62 @@ try {
   await writeFile(configPath, JSON.stringify({ exclude: archiveExclude }));
   const unnamedArchive = await invokeCase("archive-links-unnamed", archiveLinkRoot);
   assertEqual(unnamedArchive.code, 0, "Unnamed archive link sample should pass");
-  assert(unnamedArchive.summary.ProjectConfig.ArchiveLinks.Enabled, "Archive links should default to enabled.");
+  assert(
+    unnamedArchive.summary.ProjectConfig.ArchiveLinks.Enabled,
+    "Archive links should default to enabled."
+  );
   assertEqual(unnamedArchive.summary.ArchiveLinks.length, 0, "No archive name must not list links");
   assert(!unnamedArchive.summary.ArchiveLinksScanned, "No archive name must not scan links.");
   assert(
     unnamedArchive.diagnosis.includes("未指定 `archiveLinks.directoryNames`"),
-    "Diagnosis should say no archive directory name is configured.",
+    "Diagnosis should say no archive directory name is configured."
   );
   console.log("PASS: archive links are not identified without archiveLinks.directoryNames");
 
   await writeFile(
     configPath,
-    JSON.stringify({ exclude: archiveExclude, archiveLinks: { directoryNames: ["History"] } }),
+    JSON.stringify({ exclude: archiveExclude, archiveLinks: { directoryNames: ["History"] } })
   );
   const namedArchive = await invokeCase("archive-links-named", archiveLinkRoot);
   assertEqual(namedArchive.code, 0, "Named archive link sample should pass");
-  assertEqual(linkTargets(namedArchive.summary), "history/old.md", "Configured archive directory name");
-  assert(namedArchive.diagnosis.includes("history/old.md"), "Diagnosis omits the configured archive link.");
-  assert(namedArchive.diagnosis.includes("History"), "Diagnosis omits the configured archive name.");
+  assertEqual(
+    linkTargets(namedArchive.summary),
+    "history/old.md",
+    "Configured archive directory name"
+  );
+  assert(
+    namedArchive.diagnosis.includes("history/old.md"),
+    "Diagnosis omits the configured archive link."
+  );
+  assert(
+    namedArchive.diagnosis.includes("History"),
+    "Diagnosis omits the configured archive name."
+  );
   console.log("PASS: archiveLinks.directoryNames selects the archive directories");
 
   await writeFile(
     configPath,
-    JSON.stringify({ exclude: archiveExclude, archiveLinks: { enabled: false, directoryNames: ["history"] } }),
+    JSON.stringify({
+      exclude: archiveExclude,
+      archiveLinks: { enabled: false, directoryNames: ["history"] },
+    })
   );
   const offArchive = await invokeCase("archive-links-off", archiveLinkRoot);
   assertEqual(offArchive.code, 0, "Disabled archive link sample should pass");
-  assertEqual(offArchive.summary.ArchiveLinks.length, 0, "Disabled archive check must not list links");
+  assertEqual(
+    offArchive.summary.ArchiveLinks.length,
+    0,
+    "Disabled archive check must not list links"
+  );
   assert(!offArchive.summary.ArchiveLinksScanned, "Disabled archive check must not scan links.");
-  assert(offArchive.diagnosis.includes("归档链接检查：未启用"), "Diagnosis should show archive links disabled.");
+  assert(
+    offArchive.diagnosis.includes("归档链接检查：未启用"),
+    "Diagnosis should show archive links disabled."
+  );
   assertEqual(
     offArchive.summary.Files.join(","),
     "docs/archive-links/current.md",
-    "Disabling the archive link check must not change exclude rules",
+    "Disabling the archive link check must not change exclude rules"
   );
   console.log("PASS: archiveLinks.enabled false skips the scan without changing exclude rules");
   await fs.rm(archiveLinkRoot, { recursive: true, force: true });
@@ -358,7 +436,7 @@ try {
     const orchestrator = invalid.summary.Results.find((result) => result.Tool === "orchestrator");
     assert(
       orchestrator?.Message?.includes("project audit config"),
-      `Invalid config message is missing: ${invalidConfigs[index]}`,
+      `Invalid config message is missing: ${invalidConfigs[index]}`
     );
   }
   console.log("PASS: invalid .wenlab/docs-audit.json values return ERROR");

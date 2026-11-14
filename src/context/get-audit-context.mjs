@@ -2,8 +2,8 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { discoverAuditScope } from "../core/DocsAudit.mjs";
-import { createRuntime, pathExists, repoRoot } from "../core/AuditRuntime.mjs";
+import { discoverAuditScope } from "../core/docs-audit.mjs";
+import { createRuntime, pathExists, repoRoot } from "../core/audit-runtime.mjs";
 
 function parse(argv) {
   const options = { Path: null, WenlabRoot: repoRoot, Help: false };
@@ -19,13 +19,17 @@ function parse(argv) {
     const equal = token.indexOf("=");
     const raw = equal >= 0 ? token.slice(0, equal) : token;
     const key = names.get(raw.replace(/^--?/, "").toLowerCase());
-    if (!key) throw new Error(`Unknown option: ${raw}`);
+    if (!key) {
+      throw new Error(`Unknown option: ${raw}`);
+    }
     if (key === "Help") {
       options.Help = true;
       continue;
     }
     const value = equal >= 0 ? token.slice(equal + 1) : argv[++index];
-    if (value === undefined) throw new Error(`Option ${raw} requires a value.`);
+    if (value === undefined) {
+      throw new Error(`Option ${raw} requires a value.`);
+    }
     options[key] = value;
   }
   return options;
@@ -35,15 +39,18 @@ export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
   const rulesDirectory = path.join(wenlabRoot, "docs", "rules");
   if (!(await pathExists(path.join(rulesDirectory, "通用写作规范.md"), "file"))) {
     throw new Error(
-      `wenlab writing specifications not found under ${rulesDirectory}; pass -WenlabRoot.`,
+      `wenlab writing specifications not found under ${rulesDirectory}; pass -WenlabRoot.`
     );
   }
   const runtime = createRuntime();
   const reportRoot = path.join(repoRoot, ".tmp", "docs-audit");
-  const scope = path.isAbsolute(scopePath) ? path.resolve(scopePath) : path.resolve(process.cwd(), scopePath);
-  if (!(await pathExists(scope))) throw new Error(`Path not found: ${scope}`);
+  const scope = path.isAbsolute(scopePath)
+    ? path.resolve(scopePath)
+    : path.resolve(process.cwd(), scopePath);
+  if (!(await pathExists(scope))) {
+    throw new Error(`Path not found: ${scope}`);
+  }
   const isFile = await pathExists(scope, "file");
-  const scopeDirectory = isFile ? path.dirname(scope) : scope;
   const discovered = await discoverAuditScope({
     scopePath: scope,
     reportRoot,
@@ -70,7 +77,7 @@ async function main() {
   const options = parse(process.argv.slice(2));
   if (options.Help || !options.Path) {
     console.log(
-      "Usage: node Get-AuditContext.mjs -Path <file-or-directory> [-WenlabRoot <directory>]",
+      "Usage: node get-audit-context.mjs -Path <file-or-directory> [-WenlabRoot <directory>]"
     );
     return options.Help ? 0 : 2;
   }
@@ -83,7 +90,7 @@ async function main() {
 }
 
 const entryPath = process.argv[1] ? await realpath(process.argv[1]).catch(() => null) : null;
-if (entryPath && entryPath === await realpath(fileURLToPath(import.meta.url))) {
+if (entryPath && entryPath === (await realpath(fileURLToPath(import.meta.url)))) {
   try {
     process.exitCode = await main();
   } catch (failure) {

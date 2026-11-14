@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { invokeDocsAudit } from "../src/core/DocsAudit.mjs";
+import { invokeDocsAudit } from "../src/core/docs-audit.mjs";
 import {
   assert,
   assertEqual,
@@ -12,7 +12,7 @@ import {
   run,
   testReportPath,
   writeFile,
-} from "./TestSupport.mjs";
+} from "./test-support.mjs";
 
 const { project, id } = await createTempProject("wenlab-audit-review");
 const dummyBeyondCompare = path.join(project, "BCompare.exe");
@@ -22,14 +22,14 @@ async function checkSubmission(runDirectory, expectedCode = 0) {
   const result = await run(
     process.execPath,
     [
-      path.join(runDirectory, "Open-Comparison.mjs"),
+      path.join(runDirectory, "open-comparison.mjs"),
       "-RunDirectory",
       runDirectory,
       "-BeyondComparePath",
       dummyBeyondCompare,
       "-CheckOnly",
     ],
-    { cwd: runDirectory },
+    { cwd: runDirectory }
   );
   assertEqual(result.code, expectedCode, `Open-Comparison CheckOnly: ${result.stderr}`);
   return result;
@@ -37,14 +37,8 @@ async function checkSubmission(runDirectory, expectedCode = 0) {
 
 try {
   const directoryScope = path.join(project, "directory-scope");
-  await writeFile(
-    path.join(directoryScope, "index.md"),
-    "# Title\n\n-   first item\n\nText.\n",
-  );
-  await writeFile(
-    path.join(directoryScope, "中文 子目录", "中文.md"),
-    "# 中文\n\n正文。\n",
-  );
+  await writeFile(path.join(directoryScope, "index.md"), "# Title\n\n-   first item\n\nText.\n");
+  await writeFile(path.join(directoryScope, "中文 子目录", "中文.md"), "# 中文\n\n正文。\n");
 
   const directoryReports = testReportPath("directory");
   const directoryCode = await invokeDocsAudit({
@@ -62,31 +56,31 @@ try {
   assertEqual(
     firstSummary.summary.Profile.Calls.filter((call) => call.Phase === "preview-batch").length,
     1,
-    "All previews should share one Node process",
+    "All previews should share one Node process"
   );
   for (const relative of ["index.md", path.join("中文 子目录", "中文.md")]) {
     assert(
       await fs.stat(path.join(firstRun, "repair-preview", relative)).then(
         () => true,
-        () => false,
+        () => false
       ),
-      `Missing preview for ${relative}`,
+      `Missing preview for ${relative}`
     );
   }
   const manifest = JSON.parse(await fs.readFile(path.join(firstRun, "comparison.json"), "utf8"));
   assertEqual(manifest.NameFilters, "*.md", "Directory comparison filter");
   assertEqual(manifest.Files.length, 2, "Comparison manifest file count");
   assert(
-    await fs.stat(path.join(firstRun, "Open-Comparison.mjs")).then(
+    await fs.stat(path.join(firstRun, "open-comparison.mjs")).then(
       () => true,
-      () => false,
+      () => false
     ),
-    "Copied comparison launcher is missing.",
+    "Copied comparison launcher is missing."
   );
   assert(firstSummary.diagnosis.includes("node '"), "Rerun command should use Node.js");
   assert(
-    firstSummary.diagnosis.includes(path.join(repoRoot, "src", "LocalGate.mjs")),
-    "Rerun command should point to LocalGate.mjs.",
+    firstSummary.diagnosis.includes(path.join(repoRoot, "src", "local-gate.mjs")),
+    "Rerun command should point to local-gate.mjs."
   );
   await checkSubmission(firstRun);
   console.log("PASS: directory review artifacts, previews and Node rerun command");
@@ -105,10 +99,7 @@ try {
 
   await writeFile(path.join(directoryScope, "index.md"), "# Title\n\n- item\n\nChanged.\n");
   const stale = await checkSubmission(firstRun, 1);
-  assert(
-    stale.stderr.includes("原文已变化"),
-    "Stale preview must be rejected after source edits.",
-  );
+  assert(stale.stderr.includes("原文已变化"), "Stale preview must be rejected after source edits.");
   console.log("PASS: edited source rejects a stale comparison");
 
   const singleFile = path.join(project, "single.markdown");
@@ -122,7 +113,7 @@ try {
   assertEqual(singleCode, 0, "Single .markdown file should pass");
   const singleRun = await latestRun(path.join(singleReports, "LocalGate"));
   const singleManifest = JSON.parse(
-    await fs.readFile(path.join(singleRun, "comparison.json"), "utf8"),
+    await fs.readFile(path.join(singleRun, "comparison.json"), "utf8")
   );
   assertEqual(singleManifest.NameFilters, "single.markdown", "Single-file comparison filter");
   await checkSubmission(singleRun);
@@ -131,12 +122,12 @@ try {
   const archiveScope = path.join(project, "archive-scope");
   await writeFile(
     path.join(archiveScope, "current.md"),
-    "# Current\n\nSee [old](ARCHIVE/old.md).\n",
+    "# Current\n\nSee [old](ARCHIVE/old.md).\n"
   );
   await writeFile(path.join(archiveScope, "ARCHIVE", "old.md"), "# Old\n\nText.\n");
   await writeFile(
     path.join(archiveScope, ".wenlab", "docs-audit.json"),
-    JSON.stringify({ exclude: ["archive"], archiveLinks: { directoryNames: ["archive"] } }),
+    JSON.stringify({ exclude: ["archive"], archiveLinks: { directoryNames: ["archive"] } })
   );
   const archiveReports = testReportPath("archive-links");
   const archiveCode = await invokeDocsAudit({
@@ -149,13 +140,13 @@ try {
   assertEqual(
     archive.summary.Files.join(","),
     "current.md",
-    "Archive directories must be excluded from the audit inventory",
+    "Archive directories must be excluded from the audit inventory"
   );
   assertEqual(archive.summary.ArchiveLinks.length, 1, "Archive link should be reported");
   assert(
     archive.diagnosis.includes("## 对归档文档的链接引用") &&
       archive.diagnosis.includes("ARCHIVE/old.md"),
-    "Diagnosis should list the archive link.",
+    "Diagnosis should list the archive link."
   );
   console.log("PASS: archive links are reported without auditing archived documents");
 
@@ -165,17 +156,21 @@ try {
   const relative = await run(
     process.execPath,
     [
-      path.join(repoRoot, "src", "LocalGate.mjs"),
+      path.join(repoRoot, "src", "local-gate.mjs"),
       "-Path",
       ".",
       "-ReportDirectory",
       relativeReports,
     ],
-    { cwd: relativeScope },
+    { cwd: relativeScope }
   );
   assertEqual(relative.code, 0, `Relative -Path failed: ${relative.stderr}`);
   const relativeSummary = await latestSummary(path.join(relativeReports, "LocalGate"));
-  assertEqual(relativeSummary.summary.Scope, relativeScope, "Relative -Path should use the caller CWD");
+  assertEqual(
+    relativeSummary.summary.Scope,
+    relativeScope,
+    "Relative -Path should use the caller CWD"
+  );
   assertEqual(relativeSummary.summary.Files.join(","), "note.md", "Relative scope inventory");
   console.log("PASS: an explicit relative -Path resolves against the caller's working directory");
 } finally {

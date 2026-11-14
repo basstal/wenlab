@@ -16,7 +16,9 @@ export function parseCli(argv, definitions) {
     const rawName = equal >= 0 ? token.slice(0, equal) : token;
     const normalized = rawName.replace(/^--?/, "").toLowerCase();
     const definition = byName.get(normalized);
-    if (!definition) throw new Error(`Unknown option: ${rawName}`);
+    if (!definition) {
+      throw new Error(`Unknown option: ${rawName}`);
+    }
     values.specified.add(definition.name);
     if (definition.type === "boolean") {
       if (equal >= 0) {

@@ -6,19 +6,19 @@ import {
   appendLog,
   createRuntime,
   isPathInside,
-  packageRoot,
+  repoRoot,
   pathExists,
   readJson,
   sha256File,
   stripAnsi,
   toPosixRelative,
   writeJson,
-} from "./AuditRuntime.mjs";
-import { getAutoCorrectFindings, getCSpellFindings } from "./Findings.mjs";
-import { getLineWrapFindings, LINE_WRAP_DEFAULT_MAX_WIDTH } from "./LineWrap.mjs";
-import { createReviewArtifacts, writeAuditDiagnosis } from "../review/ReviewArtifacts.mjs";
+} from "./audit-runtime.mjs";
+import { getAutoCorrectFindings, getCSpellFindings } from "./findings.mjs";
+import { getLineWrapFindings, LINE_WRAP_DEFAULT_MAX_WIDTH } from "./line-wrap.mjs";
+import { createReviewArtifacts, writeAuditDiagnosis } from "../review/review-artifacts.mjs";
 
-export { getAutoCorrectFindings, getCSpellFindings };
+export { getCSpellFindings };
 
 const skippedDirectoryNames = new Set([".git", "node_modules"]);
 const markdownExtensions = new Set([".md", ".markdown"]);
@@ -39,42 +39,58 @@ function globMatches(candidate, pattern) {
   }
 }
 
-export function matchesExclude(relativePath, patterns, { isDirectory = false } = {}) {
+function matchesExclude(relativePath, patterns, { isDirectory = false } = {}) {
   const target = normalizeExcludePattern(relativePath);
-  if (!target || target === ".") return false;
+  if (!target || target === ".") {
+    return false;
+  }
   const segments = target.split("/").filter(Boolean);
   const ancestors = [];
   for (let index = segments.length; index > 0; index -= 1) {
     ancestors.push(segments.slice(0, index).join("/"));
   }
-  if (!isDirectory) ancestors.shift();
+  if (!isDirectory) {
+    ancestors.shift();
+  }
 
   for (const rawPattern of patterns ?? []) {
     const pattern = normalizeExcludePattern(rawPattern);
-    if (!pattern) continue;
-    if (!pattern.includes("/")) {
-      if (segments.some((segment) => globMatches(segment, pattern))) return true;
+    if (!pattern) {
       continue;
     }
-    if (globMatches(target, pattern)) return true;
-    if (ancestors.some((candidate) => globMatches(candidate, pattern))) return true;
+    if (!pattern.includes("/")) {
+      if (segments.some((segment) => globMatches(segment, pattern))) {
+        return true;
+      }
+      continue;
+    }
+    if (globMatches(target, pattern)) {
+      return true;
+    }
+    if (ancestors.some((candidate) => globMatches(candidate, pattern))) {
+      return true;
+    }
   }
   return false;
 }
 
-export function getEffectiveExcludes(projectConfig) {
+function getEffectiveExcludes(projectConfig) {
   return [...new Set((projectConfig?.Exclude ?? []).map(normalizeExcludePattern))];
 }
 
 function applyScopeExcludeOverride(scope, docRoot, patterns, scopeIsDirectory) {
-  if (!scopeIsDirectory) return [];
+  if (!scopeIsDirectory) {
+    return [];
+  }
   const relative = toPosixRelative(path.relative(docRoot, scope));
-  if (!relative || relative === ".") return patterns;
+  if (!relative || relative === ".") {
+    return patterns;
+  }
   const probe = `${relative}/__wenlab_scope_probe__`;
   return patterns.filter(
     (pattern) =>
       !matchesExclude(relative, [pattern], { isDirectory: true }) &&
-      !matchesExclude(probe, [pattern]),
+      !matchesExclude(probe, [pattern])
   );
 }
 
@@ -83,12 +99,12 @@ function buildExcludeRegex(pattern, configPath) {
     return new RegExp(pattern);
   } catch {
     throw new Error(
-      `Invalid project audit config ${configPath}: lychee.exclude '${pattern}' is not a valid regular expression.`,
+      `Invalid project audit config ${configPath}: lychee.exclude '${pattern}' is not a valid regular expression.`
     );
   }
 }
 
-export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
+async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
   const config = {
     Path: configPath,
     Found: false,
@@ -100,7 +116,9 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
     LineWrap: { Enabled: true, MaxWidth: LINE_WRAP_DEFAULT_MAX_WIDTH },
     ArchiveLinks: { Enabled: true, DirectoryNames: [] },
   };
-  if (!(await pathExists(configPath, "file"))) return config;
+  if (!(await pathExists(configPath, "file"))) {
+    return config;
+  }
   config.Found = true;
 
   let data;
@@ -113,10 +131,15 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
     throw new Error(`Invalid project audit config ${configPath}: the top level must be an object.`);
   }
   for (const key of Object.keys(data)) {
-    if (!["exclude", "rumdl", "lychee", "vale", "fileNames", "lineWrap", "archiveLinks"].includes(key)) {
+    if (
+      !["exclude", "rumdl", "lychee", "vale", "fileNames", "lineWrap", "archiveLinks"].includes(key)
+    ) {
       throw new Error(`Invalid project audit config ${configPath}: unsupported key '${key}'.`);
     }
-    if (key !== "exclude" && (!data[key] || typeof data[key] !== "object" || Array.isArray(data[key]))) {
+    if (
+      key !== "exclude" &&
+      (!data[key] || typeof data[key] !== "object" || Array.isArray(data[key]))
+    ) {
       throw new Error(`Invalid project audit config ${configPath}: '${key}' must be an object.`);
     }
   }
@@ -128,7 +151,7 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
     for (const entry of data.exclude) {
       if (typeof entry !== "string" || !entry.trim()) {
         throw new Error(
-          `Invalid project audit config ${configPath}: exclude entries must be non-empty strings.`,
+          `Invalid project audit config ${configPath}: exclude entries must be non-empty strings.`
         );
       }
       const normalized = normalizeExcludePattern(entry);
@@ -140,14 +163,14 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
         normalized.split("/").includes("..")
       ) {
         throw new Error(
-          `Invalid project audit config ${configPath}: exclude entry '${entry}' must be a relative directory name, file path, or wildcard pattern.`,
+          `Invalid project audit config ${configPath}: exclude entry '${entry}' must be a relative directory name, file path, or wildcard pattern.`
         );
       }
       try {
         path.matchesGlob("probe", normalized);
       } catch {
         throw new Error(
-          `Invalid project audit config ${configPath}: exclude entry '${entry}' is not a valid wildcard pattern.`,
+          `Invalid project audit config ${configPath}: exclude entry '${entry}' is not a valid wildcard pattern.`
         );
       }
       config.Exclude.push(normalized);
@@ -158,17 +181,21 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
   if (Object.hasOwn(data, "rumdl")) {
     for (const key of Object.keys(data.rumdl)) {
       if (key !== "disable") {
-        throw new Error(`Invalid project audit config ${configPath}: unsupported key 'rumdl.${key}'.`);
+        throw new Error(
+          `Invalid project audit config ${configPath}: unsupported key 'rumdl.${key}'.`
+        );
       }
     }
     if (Object.hasOwn(data.rumdl, "disable")) {
       if (!Array.isArray(data.rumdl.disable)) {
-        throw new Error(`Invalid project audit config ${configPath}: 'rumdl.disable' must be an array.`);
+        throw new Error(
+          `Invalid project audit config ${configPath}: 'rumdl.disable' must be an array.`
+        );
       }
       for (const rule of data.rumdl.disable) {
         if (typeof rule !== "string" || !/^MD\d{3}$/.test(rule)) {
           throw new Error(
-            `Invalid project audit config ${configPath}: rumdl.disable entry '${rule}' is not a rule such as MD036.`,
+            `Invalid project audit config ${configPath}: rumdl.disable entry '${rule}' is not a rule such as MD036.`
           );
         }
         config.RumdlDisable.push(rule);
@@ -179,17 +206,21 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
   if (Object.hasOwn(data, "lychee")) {
     for (const key of Object.keys(data.lychee)) {
       if (key !== "exclude") {
-        throw new Error(`Invalid project audit config ${configPath}: unsupported key 'lychee.${key}'.`);
+        throw new Error(
+          `Invalid project audit config ${configPath}: unsupported key 'lychee.${key}'.`
+        );
       }
     }
     if (Object.hasOwn(data.lychee, "exclude")) {
       if (!Array.isArray(data.lychee.exclude)) {
-        throw new Error(`Invalid project audit config ${configPath}: 'lychee.exclude' must be an array.`);
+        throw new Error(
+          `Invalid project audit config ${configPath}: 'lychee.exclude' must be an array.`
+        );
       }
       for (const pattern of data.lychee.exclude) {
         if (typeof pattern !== "string" || !pattern) {
           throw new Error(
-            `Invalid project audit config ${configPath}: lychee.exclude entries must be non-empty strings.`,
+            `Invalid project audit config ${configPath}: lychee.exclude entries must be non-empty strings.`
           );
         }
         buildExcludeRegex(pattern, configPath);
@@ -201,12 +232,16 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
   if (Object.hasOwn(data, "vale")) {
     for (const key of Object.keys(data.vale)) {
       if (key !== "disable") {
-        throw new Error(`Invalid project audit config ${configPath}: unsupported key 'vale.${key}'.`);
+        throw new Error(
+          `Invalid project audit config ${configPath}: unsupported key 'vale.${key}'.`
+        );
       }
     }
     if (Object.hasOwn(data.vale, "disable")) {
       if (!Array.isArray(data.vale.disable)) {
-        throw new Error(`Invalid project audit config ${configPath}: 'vale.disable' must be an array.`);
+        throw new Error(
+          `Invalid project audit config ${configPath}: 'vale.disable' must be an array.`
+        );
       }
       for (const rule of data.vale.disable) {
         const styleName = typeof rule === "string" ? rule.substring(7) : "";
@@ -217,7 +252,7 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
           !(await pathExists(stylePath, "file"))
         ) {
           throw new Error(
-            `Invalid project audit config ${configPath}: vale.disable entry '${rule}' is not a Wenlab Vale rule such as Wenlab.Quotes.`,
+            `Invalid project audit config ${configPath}: vale.disable entry '${rule}' is not a Wenlab Vale rule such as Wenlab.Quotes.`
           );
         }
         config.ValeDisable.push(rule);
@@ -228,13 +263,15 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
   if (Object.hasOwn(data, "fileNames")) {
     for (const key of Object.keys(data.fileNames)) {
       if (key !== "enabled") {
-        throw new Error(`Invalid project audit config ${configPath}: unsupported key 'fileNames.${key}'.`);
+        throw new Error(
+          `Invalid project audit config ${configPath}: unsupported key 'fileNames.${key}'.`
+        );
       }
     }
     if (Object.hasOwn(data.fileNames, "enabled")) {
       if (typeof data.fileNames.enabled !== "boolean") {
         throw new Error(
-          `Invalid project audit config ${configPath}: fileNames.enabled must be true or false.`,
+          `Invalid project audit config ${configPath}: fileNames.enabled must be true or false.`
         );
       }
       config.FileNames = data.fileNames.enabled;
@@ -244,13 +281,15 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
   if (Object.hasOwn(data, "archiveLinks")) {
     for (const key of Object.keys(data.archiveLinks)) {
       if (!["enabled", "directoryNames"].includes(key)) {
-        throw new Error(`Invalid project audit config ${configPath}: unsupported key 'archiveLinks.${key}'.`);
+        throw new Error(
+          `Invalid project audit config ${configPath}: unsupported key 'archiveLinks.${key}'.`
+        );
       }
     }
     if (Object.hasOwn(data.archiveLinks, "enabled")) {
       if (typeof data.archiveLinks.enabled !== "boolean") {
         throw new Error(
-          `Invalid project audit config ${configPath}: archiveLinks.enabled must be true or false.`,
+          `Invalid project audit config ${configPath}: archiveLinks.enabled must be true or false.`
         );
       }
       config.ArchiveLinks.Enabled = data.archiveLinks.enabled;
@@ -259,13 +298,18 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
       const names = data.archiveLinks.directoryNames;
       if (!Array.isArray(names) || !names.length) {
         throw new Error(
-          `Invalid project audit config ${configPath}: 'archiveLinks.directoryNames' must be a non-empty array.`,
+          `Invalid project audit config ${configPath}: 'archiveLinks.directoryNames' must be a non-empty array.`
         );
       }
       for (const name of names) {
-        if (typeof name !== "string" || !name.trim() || /[\\/]/.test(name) || [".", ".."].includes(name.trim())) {
+        if (
+          typeof name !== "string" ||
+          !name.trim() ||
+          /[\\/]/.test(name) ||
+          [".", ".."].includes(name.trim())
+        ) {
           throw new Error(
-            `Invalid project audit config ${configPath}: archiveLinks.directoryNames entry '${name}' must be a single directory name.`,
+            `Invalid project audit config ${configPath}: archiveLinks.directoryNames entry '${name}' must be a single directory name.`
           );
         }
       }
@@ -276,13 +320,15 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
   if (Object.hasOwn(data, "lineWrap")) {
     for (const key of Object.keys(data.lineWrap)) {
       if (!["enabled", "maxWidth"].includes(key)) {
-        throw new Error(`Invalid project audit config ${configPath}: unsupported key 'lineWrap.${key}'.`);
+        throw new Error(
+          `Invalid project audit config ${configPath}: unsupported key 'lineWrap.${key}'.`
+        );
       }
     }
     if (Object.hasOwn(data.lineWrap, "enabled")) {
       if (typeof data.lineWrap.enabled !== "boolean") {
         throw new Error(
-          `Invalid project audit config ${configPath}: lineWrap.enabled must be true or false.`,
+          `Invalid project audit config ${configPath}: lineWrap.enabled must be true or false.`
         );
       }
       config.LineWrap.Enabled = data.lineWrap.enabled;
@@ -290,7 +336,7 @@ export async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
     if (Object.hasOwn(data.lineWrap, "maxWidth")) {
       if (!Number.isInteger(data.lineWrap.maxWidth) || data.lineWrap.maxWidth < 1) {
         throw new Error(
-          `Invalid project audit config ${configPath}: lineWrap.maxWidth must be a positive integer.`,
+          `Invalid project audit config ${configPath}: lineWrap.maxWidth must be a positive integer.`
         );
       }
       config.LineWrap.MaxWidth = data.lineWrap.maxWidth;
@@ -303,13 +349,20 @@ export function getAuditFileNameProblems(fileName) {
   const extension = path.extname(fileName);
   const stem = path.basename(fileName, extension);
   const allowed = "A-Za-z0-9_\\u3400-\\u4DBF\\u4E00-\\u9FFF";
-  if (new RegExp(`^[${allowed}]+(?:-[${allowed}]+)*$`, "u").test(stem) && /^\.(?:md|markdown)$/.test(extension)) {
+  if (
+    new RegExp(`^[${allowed}]+(?:-[${allowed}]+)*$`, "u").test(stem) &&
+    /^\.(?:md|markdown)$/.test(extension)
+  ) {
     return [];
   }
   const problems = [];
-  if (/\s/.test(fileName)) problems.push("含有空格，请改用连词线（-）");
-  if (stem.includes(".")) problems.push("文件名主体含有点（.），请改用连词线（-）");
-  if (/[^\x00-\x7F\u3400-\u4DBF\u4E00-\u9FFF]/u.test(stem)) {
+  if (/\s/.test(fileName)) {
+    problems.push("含有空格，请改用连词线（-）");
+  }
+  if (stem.includes(".")) {
+    problems.push("文件名主体含有点（.），请改用连词线（-）");
+  }
+  if (/[^\p{ASCII}\u3400-\u4DBF\u4E00-\u9FFF]/u.test(stem)) {
     problems.push("含有中文以外的非 ASCII 字符，如全角标点");
   }
   if (/[^A-Za-z0-9.\-_\s\u3400-\u4DBF\u4E00-\u9FFF]/u.test(stem)) {
@@ -318,7 +371,9 @@ export function getAuditFileNameProblems(fileName) {
   if (!/^\.(?:md|markdown)$/.test(extension)) {
     problems.push("扩展名应为小写的 .md 或 .markdown");
   }
-  if (!problems.length) problems.push("连词线不能出现在开头、结尾或连续出现");
+  if (!problems.length) {
+    problems.push("连词线不能出现在开头、结尾或连续出现");
+  }
   return problems;
 }
 
@@ -336,8 +391,16 @@ export function getLinkFindings(report) {
         const code = link.status?.code ?? null;
         const external = /^https?:\/\//.test(link.url);
         const category =
-          !external || (mapName !== "timeout_map" && (code === 404 || code === 410)) ? "FAIL" : "REVIEW";
-        findings.push({ Source: source, Url: link.url, Status: link.status, Category: category, Map: mapName });
+          !external || (mapName !== "timeout_map" && (code === 404 || code === 410))
+            ? "FAIL"
+            : "REVIEW";
+        findings.push({
+          Source: source,
+          Url: link.url,
+          Status: link.status,
+          Category: category,
+          Map: mapName,
+        });
       }
     }
   }
@@ -354,11 +417,17 @@ function getValeErrorText(stderr) {
   } catch {
     // Fall back to the raw message.
   }
-  if (text.length > 500) text = `${text.slice(0, 500)}…`;
+  if (text.length > 500) {
+    text = `${text.slice(0, 500)}…`;
+  }
   return text;
 }
 
-export function getAuditFileBatches(files, root, { baseCharacters = 1024, maxFiles = 128, maxCharacters = 24000 } = {}) {
+export function getAuditFileBatches(
+  files,
+  root,
+  { baseCharacters = 1024, maxFiles = 128, maxCharacters = 24000 } = {}
+) {
   const batches = [];
   let batch = [];
   let characters = baseCharacters;
@@ -375,11 +444,22 @@ export function getAuditFileBatches(files, root, { baseCharacters = 1024, maxFil
     batch.push(file);
     characters += cost;
   }
-  if (batch.length) batches.push({ Files: batch });
+  if (batch.length) {
+    batches.push({ Files: batch });
+  }
   return batches;
 }
 
-async function runValeAudit({ runtime, command, prefix, args, files, docRoot, timeoutSeconds, log }) {
+async function runValeAudit({
+  runtime,
+  command,
+  prefix,
+  args,
+  files,
+  docRoot,
+  timeoutSeconds,
+  log,
+}) {
   const collected = { ExitCodes: [], Batches: [], Findings: [], FileErrors: [] };
   for (const file of files) {
     let exitCode = null;
@@ -404,9 +484,11 @@ async function runValeAudit({ runtime, command, prefix, args, files, docRoot, ti
       });
       await appendLog(
         log,
-        `FILE: ${file}\nEXIT: ${output.exitCode}\n${output.stdout}\n${output.stderr}`,
+        `FILE: ${file}\nEXIT: ${output.exitCode}\n${output.stdout}\n${output.stderr}`
       );
-      if (output.timedOut) throw new Error(`检查超过 ${timeoutSeconds} 秒仍未完成。`);
+      if (output.timedOut) {
+        throw new Error(`检查超过 ${timeoutSeconds} 秒仍未完成。`);
+      }
       if (![0, 1].includes(output.exitCode)) {
         throw new Error(`退出码 ${output.exitCode}：${getValeErrorText(output.stderr)}`);
       }
@@ -417,8 +499,12 @@ async function runValeAudit({ runtime, command, prefix, args, files, docRoot, ti
         throw new Error("Vale 输出不是可解析的 JSON。");
       }
       const alerts = Object.values(report ?? {}).flat();
-      if (output.exitCode === 1 && !alerts.length) throw new Error("退出码 1 但没有返回告警。");
-      if (output.exitCode === 0 && alerts.length) throw new Error("退出码 0 却返回了告警。");
+      if (output.exitCode === 1 && !alerts.length) {
+        throw new Error("退出码 1 但没有返回告警。");
+      }
+      if (output.exitCode === 0 && alerts.length) {
+        throw new Error("退出码 0 却返回了告警。");
+      }
       for (const alert of alerts) {
         collected.Findings.push({
           file,
@@ -453,7 +539,9 @@ async function discoverGitRoot(runtime, scopeDirectory) {
   return {
     git,
     inGit,
-    docRoot: inGit ? path.resolve(result.stdout.trim().split(/\r?\n/)[0]) : path.resolve(scopeDirectory),
+    docRoot: inGit
+      ? path.resolve(result.stdout.trim().split(/\r?\n/)[0])
+      : path.resolve(scopeDirectory),
   };
 }
 
@@ -463,7 +551,9 @@ function shouldSkipReport(file, reportRoot) {
 
 async function collectRecursiveFiles(scope, docRoot, reportRoot, excludes) {
   if (await pathExists(scope, "file")) {
-    if (!markdownExtensions.has(path.extname(scope).toLowerCase())) return [];
+    if (!markdownExtensions.has(path.extname(scope).toLowerCase())) {
+      return [];
+    }
     return [toPosixRelative(path.relative(docRoot, scope))];
   }
   const files = [];
@@ -474,16 +564,28 @@ async function collectRecursiveFiles(scope, docRoot, reportRoot, excludes) {
     for (const child of children) {
       const full = path.join(directory, child.name);
       if (child.isDirectory()) {
-        if (skippedDirectoryNames.has(child.name.toLowerCase()) || child.isSymbolicLink()) continue;
-        if (shouldSkipReport(full, reportRoot)) continue;
+        if (skippedDirectoryNames.has(child.name.toLowerCase()) || child.isSymbolicLink()) {
+          continue;
+        }
+        if (shouldSkipReport(full, reportRoot)) {
+          continue;
+        }
         const relative = toPosixRelative(path.relative(docRoot, full));
-        if (matchesExclude(relative, excludes, { isDirectory: true })) continue;
+        if (matchesExclude(relative, excludes, { isDirectory: true })) {
+          continue;
+        }
         pending.push(full);
       } else if (child.isFile() || child.isSymbolicLink()) {
-        if (!markdownExtensions.has(path.extname(child.name).toLowerCase())) continue;
-        if (shouldSkipReport(full, reportRoot)) continue;
+        if (!markdownExtensions.has(path.extname(child.name).toLowerCase())) {
+          continue;
+        }
+        if (shouldSkipReport(full, reportRoot)) {
+          continue;
+        }
         const relative = toPosixRelative(path.relative(docRoot, full));
-        if (matchesExclude(relative, excludes)) continue;
+        if (matchesExclude(relative, excludes)) {
+          continue;
+        }
         files.push(relative);
       }
     }
@@ -500,7 +602,9 @@ async function collectGitFiles(runtime, git, docRoot, reportRoot, excludes) {
     tool: "orchestrator",
     phase: "git-scan",
   });
-  if (result.exitCode !== 0 || result.timedOut) throw new Error(`Git scan failed: ${result.stderr}`);
+  if (result.exitCode !== 0 || result.timedOut) {
+    throw new Error(`Git scan failed: ${result.stderr}`);
+  }
   return result.stdout
     .split("\0")
     .filter(Boolean)
@@ -509,15 +613,13 @@ async function collectGitFiles(runtime, git, docRoot, reportRoot, excludes) {
     .filter((file) => !matchesExclude(file, excludes));
 }
 
-export async function discoverAuditScope({
-  scopePath,
-  reportRoot,
-  runtime,
-  onRoot,
-  beforeScan,
-}) {
-  const scope = path.isAbsolute(scopePath) ? path.resolve(scopePath) : path.resolve(runtime.root, scopePath);
-  if (!(await pathExists(scope))) throw new Error(`Path not found: ${scope}`);
+export async function discoverAuditScope({ scopePath, reportRoot, runtime, onRoot, beforeScan }) {
+  const scope = path.isAbsolute(scopePath)
+    ? path.resolve(scopePath)
+    : path.resolve(runtime.root, scopePath);
+  if (!(await pathExists(scope))) {
+    throw new Error(`Path not found: ${scope}`);
+  }
   const scopeIsDirectory = await pathExists(scope, "directory");
   const scopeDirectory = scopeIsDirectory ? scope : path.dirname(scope);
   const gitInfo = await discoverGitRoot(runtime, scopeDirectory);
@@ -533,8 +635,14 @@ export async function discoverAuditScope({
   const scanMode =
     gitInfo.inGit &&
     scopeIsDirectory &&
-    path.resolve(scope).replace(/[\\/]+$/, "").toLowerCase() ===
-      path.resolve(docRoot).replace(/[\\/]+$/, "").toLowerCase()
+    path
+      .resolve(scope)
+      .replace(/[\\/]+$/, "")
+      .toLowerCase() ===
+      path
+        .resolve(docRoot)
+        .replace(/[\\/]+$/, "")
+        .toLowerCase()
       ? "git"
       : "recursive";
   if (onRoot) {
@@ -543,7 +651,7 @@ export async function discoverAuditScope({
   const settingsDirectory = path.join(docRoot, ".wenlab");
   const projectConfig = await readProjectAuditConfig(
     path.join(settingsDirectory, "docs-audit.json"),
-    runtime.configRoot,
+    runtime.configRoot
   );
   const effectiveExcludes = getEffectiveExcludes(projectConfig);
   const excludes = applyScopeExcludeOverride(scope, docRoot, effectiveExcludes, scopeIsDirectory);
@@ -591,7 +699,7 @@ export async function discoverAuditScope({
   };
 }
 
-export async function getAuditArchiveLinks(files, docRoot, directoryNames) {
+async function getAuditArchiveLinks(files, docRoot, directoryNames) {
   const pattern = /(?:!?\[[^\]]*\]\(\s*|^\s{0,3}\[[^\]]+\]:\s*)(?<target><[^>]*>|[^\s)]+)/g;
   const archiveNames = new Set(directoryNames.map((name) => name.toLowerCase()));
   const isArchive = (segment) => archiveNames.has(segment.toLowerCase());
@@ -599,7 +707,9 @@ export async function getAuditArchiveLinks(files, docRoot, directoryNames) {
   for (const file of files) {
     const sourceParts = file.split("/");
     sourceParts.pop();
-    if (sourceParts.some(isArchive)) continue;
+    if (sourceParts.some(isArchive)) {
+      continue;
+    }
     const full = path.join(docRoot, file);
     const lines = (await fs.readFile(full, "utf8")).split(/\r?\n/);
     let fence = null;
@@ -607,11 +717,16 @@ export async function getAuditArchiveLinks(files, docRoot, directoryNames) {
       const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(lines[index]);
       if (marker) {
         const character = marker[1][0];
-        if (!fence) fence = character;
-        else if (character === fence) fence = null;
+        if (!fence) {
+          fence = character;
+        } else if (character === fence) {
+          fence = null;
+        }
         continue;
       }
-      if (fence) continue;
+      if (fence) {
+        continue;
+      }
       const masked = lines[index].replace(/(`+).*?\1/g, (match) => " ".repeat(match.length));
       for (const match of masked.matchAll(pattern)) {
         const target = match.groups.target.replace(/^<|>$/g, "");
@@ -651,14 +766,18 @@ export async function getAuditArchiveLinks(files, docRoot, directoryNames) {
 }
 
 function outputTiming(result) {
-  return typeof result.DurationMs === "number" ? ` (${(result.DurationMs / 1000).toFixed(3)} s)` : "";
+  return typeof result.DurationMs === "number"
+    ? ` (${(result.DurationMs / 1000).toFixed(3)} s)`
+    : "";
 }
 
 async function profileStatistics(runtime) {
   const groups = new Map();
   for (const call of runtime.profileCalls) {
     const key = `${call.Tool}\0${call.Phase}`;
-    if (!groups.has(key)) groups.set(key, []);
+    if (!groups.has(key)) {
+      groups.set(key, []);
+    }
     groups.get(key).push(call);
   }
   return [...groups.values()].map((group) => {
@@ -686,7 +805,9 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
   const runtime = overrides.runtime ?? createRuntime(overrides.runtimeOptions ?? {});
   const reviewFactory = overrides.reviewFactory ?? createReviewArtifacts;
   const gate = options.gate ?? "LocalGate";
-  if (!["LocalGate", "RemoteGate"].includes(gate)) throw new Error(`Unsupported gate: ${gate}`);
+  if (!["LocalGate", "RemoteGate"].includes(gate)) {
+    throw new Error(`Unsupported gate: ${gate}`);
+  }
   const timeoutSeconds = Number(options.timeoutSeconds ?? 180);
   if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 3600) {
     throw new Error("TimeoutSeconds must be an integer between 1 and 3600.");
@@ -697,7 +818,7 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
   let files = [];
   let archiveLinks = [];
   let archiveLinksScanned = false;
-  let exitCode = 0;
+  let exitCode;
   let scope = null;
   const reportRoot = path.isAbsolute(options.reportDirectory ?? ".tmp/docs-audit")
     ? path.resolve(options.reportDirectory ?? ".tmp/docs-audit")
@@ -739,36 +860,46 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
           path.resolve(dictionaryInfo.Base).toLowerCase();
         if (!dictionaryInfo.ProjectFound) {
           warnings.push(
-            `项目词典不存在：${dictionaryInfo.Project}；本次 CSpell 只使用 wenlab 词典${options.dictionary ? "和 -Dictionary 附加的词典" : ""}。`,
+            `项目词典不存在：${dictionaryInfo.Project}；本次 CSpell 只使用 wenlab 词典${options.dictionary ? "和 -Dictionary 附加的词典" : ""}。`
           );
         }
         if (options.dictionary) {
           const candidate = path.isAbsolute(options.dictionary)
             ? path.resolve(options.dictionary)
             : path.resolve(docRoot, options.dictionary);
-          if (!(await pathExists(candidate, "file"))) throw new Error(`Dictionary not found: ${candidate}`);
+          if (!(await pathExists(candidate, "file"))) {
+            throw new Error(`Dictionary not found: ${candidate}`);
+          }
           dictionaryInfo.Extra = candidate;
         }
       },
     });
     ({ scope, docRoot, scanMode, projectConfig, effectiveExcludes, excludes, files } = discovered);
-    if (!files.length) throw new Error(`No Markdown files under ${options.path ?? "docs"}.`);
+    if (!files.length) {
+      throw new Error(`No Markdown files under ${options.path ?? "docs"}.`);
+    }
     for (const file of files) {
       if (!(await pathExists(path.join(docRoot, file), "file"))) {
         throw new Error(`Missing input file: ${file}`);
       }
     }
     const before = new Map();
-    for (const file of files) before.set(file, await sha256File(path.join(docRoot, file)));
+    for (const file of files) {
+      before.set(file, await sha256File(path.join(docRoot, file)));
+    }
     if (projectConfig.ArchiveLinks.Enabled && projectConfig.ArchiveLinks.DirectoryNames.length) {
-      archiveLinks = await getAuditArchiveLinks(files, docRoot, projectConfig.ArchiveLinks.DirectoryNames);
+      archiveLinks = await getAuditArchiveLinks(
+        files,
+        docRoot,
+        projectConfig.ArchiveLinks.DirectoryNames
+      );
       archiveLinksScanned = true;
     }
     const inputList = path.join(run, "input-files.txt");
     await fs.writeFile(
       inputList,
       `${files.map((file) => path.join(docRoot, file)).join("\n")}\n`,
-      "utf8",
+      "utf8"
     );
 
     if (projectConfig.FileNames) {
@@ -784,10 +915,16 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
       };
       for (const file of files) {
         const problems = getAuditFileNameProblems(path.basename(file));
-        if (problems.length) nameResult.Findings.push({ File: file, Problems: problems });
+        if (problems.length) {
+          nameResult.Findings.push({ File: file, Problems: problems });
+        }
       }
-      if (nameResult.Findings.length) nameResult.Status = "FAIL";
-      if (options.profiler) nameResult.DurationMs = performance.now() - started;
+      if (nameResult.Findings.length) {
+        nameResult.Status = "FAIL";
+      }
+      if (options.profiler) {
+        nameResult.DurationMs = performance.now() - started;
+      }
       results.push(nameResult);
       console.log(`[${nameResult.Status}] filenames`);
     }
@@ -805,18 +942,26 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
       };
       for (const file of files) {
         const source = await fs.readFile(path.join(docRoot, file), "utf8");
-        for (const finding of getLineWrapFindings(source, { maxWidth: projectConfig.LineWrap.MaxWidth })) {
+        for (const finding of getLineWrapFindings(source, {
+          maxWidth: projectConfig.LineWrap.MaxWidth,
+        })) {
           wrapResult.Findings.push({ ...finding, File: file });
         }
       }
-      if (wrapResult.Findings.some((finding) => finding.Fixable)) wrapResult.Status = "FAIL";
-      if (options.profiler) wrapResult.DurationMs = performance.now() - started;
+      if (wrapResult.Findings.some((finding) => finding.Fixable)) {
+        wrapResult.Status = "FAIL";
+      }
+      if (options.profiler) {
+        wrapResult.DurationMs = performance.now() - started;
+      }
       results.push(wrapResult);
       console.log(`[${wrapResult.Status}] linewrap${outputTiming(wrapResult)}`);
     }
 
     const checks = ["autocorrect", "rumdl", "cspell", "prettier", "vale", "lychee-local"];
-    if (gate === "RemoteGate") checks.push("lychee-online");
+    if (gate === "RemoteGate") {
+      checks.push("lychee-online");
+    }
 
     for (const check of checks) {
       const started = performance.now();
@@ -901,7 +1046,7 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
             let runText = baseText.replace(
               /^(StylesPath\s*=\s*)(.+?)\s*$/m,
               (_, prefixText, stylePath) =>
-                `${prefixText}${path.resolve(runtime.configRoot, stylePath).replaceAll("\\", "/")}`,
+                `${prefixText}${path.resolve(runtime.configRoot, stylePath).replaceAll("\\", "/")}`
             );
             runText = `${runText.trimEnd()}\n${projectConfig.ValeDisable.map((rule) => `${rule} = NO`).join("\n")}\n`;
             config = path.join(run, "vale.ini");
@@ -921,11 +1066,17 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
             "--root-dir",
             docRoot,
           ];
-          if (check === "lychee-local") args.push("--offline");
-          for (const pattern of projectConfig.LycheeExclude) args.push("--exclude", pattern);
+          if (check === "lychee-local") {
+            args.push("--offline");
+          }
+          for (const pattern of projectConfig.LycheeExclude) {
+            args.push("--exclude", pattern);
+          }
           qualityExit = 2;
         }
-        if (!(await pathExists(config, "file"))) throw new Error(`Missing config: ${config}`);
+        if (!(await pathExists(config, "file"))) {
+          throw new Error(`Missing config: ${config}`);
+        }
         const version = await runtime.runProfiled({
           command: tool.command,
           args: [...tool.prefix, "--version"],
@@ -957,7 +1108,7 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
             IgnorePath: path.join(runtime.configRoot, ".prettierignore"),
             Files: files.map((file) => ({ File: file, Source: path.join(docRoot, file) })),
           });
-          prefix = [path.join(packageRoot, "src", "formatting", "Check-Markdown.mjs")];
+          prefix = [path.join(repoRoot, "src", "formatting", "check-markdown.mjs")];
           args = [requestPath];
         }
         result.Status = "PASS";
@@ -996,13 +1147,19 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
           batchIndex += 1;
           const batchFiles = batch.Files;
           const fileLabel =
-            batchFiles.length === 1 ? batchFiles[0] : `batch ${batchIndex} (${batchFiles.length} files)`;
+            batchFiles.length === 1
+              ? batchFiles[0]
+              : `batch ${batchIndex} (${batchFiles.length} files)`;
           const fileArgs = [...args];
           const jsonFile = path.join(run, `${check}-${batchIndex}.json`);
-          if (check.startsWith("lychee-")) fileArgs.push("--output", jsonFile);
-          if (check === "cspell") fileArgs.push("--file-list", inputList);
-          else if (check.startsWith("lychee-")) fileArgs.push("--files-from", inputList);
-          else if (check !== "prettier") {
+          if (check.startsWith("lychee-")) {
+            fileArgs.push("--output", jsonFile);
+          }
+          if (check === "cspell") {
+            fileArgs.push("--file-list", inputList);
+          } else if (check.startsWith("lychee-")) {
+            fileArgs.push("--files-from", inputList);
+          } else if (check !== "prettier") {
             fileArgs.push("--", ...batchFiles.map((file) => path.join(docRoot, file)));
           }
           const batchTimeout = Math.min(timeoutSeconds * batchFiles.length, 3_600 * 128);
@@ -1025,9 +1182,11 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
           });
           await appendLog(
             log,
-            `FILE: ${fileLabel}\nFILES: ${JSON.stringify(batchFiles)}\nEXIT: ${output.exitCode}\n${output.stdout}\n${output.stderr}`,
+            `FILE: ${fileLabel}\nFILES: ${JSON.stringify(batchFiles)}\nEXIT: ${output.exitCode}\n${output.stdout}\n${output.stderr}`
           );
-          if (output.timedOut) throw new Error(`Tool exceeded ${batchTimeout} seconds for ${fileLabel}.`);
+          if (output.timedOut) {
+            throw new Error(`Tool exceeded ${batchTimeout} seconds for ${fileLabel}.`);
+          }
 
           if (check === "prettier") {
             const records = JSON.parse(stripAnsi(output.stdout));
@@ -1049,7 +1208,11 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
                 throw new Error("Invalid Prettier API result.");
               }
               if (record.Status !== "PASS") {
-                result.Findings.push({ File: record.File, Status: record.Status, Message: record.Error });
+                result.Findings.push({
+                  File: record.File,
+                  Status: record.Status,
+                  Message: record.Error,
+                });
               }
               if (options.profiler) {
                 runtime.profileCalls.push({
@@ -1084,14 +1247,18 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
               throw new Error("AutoCorrect failed without supported diagnostic entries; see log.");
             }
             result.Findings.push(...diagnostics);
-            if (diagnostics.length) result.Status = "FAIL";
+            if (diagnostics.length) {
+              result.Status = "FAIL";
+            }
           }
           if (check === "cspell") {
             result.Findings.push(...getCSpellFindings(`${output.stdout}\n${output.stderr}`));
           }
           if (check === "rumdl") {
             const text = stripAnsi(output.stdout).trim();
-            if (text) result.Findings.push(...JSON.parse(text));
+            if (text) {
+              result.Findings.push(...JSON.parse(text));
+            }
           }
           if (check.startsWith("lychee-")) {
             let report;
@@ -1108,8 +1275,11 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
               throw new Error("Inconsistent lychee report: exit 0 with error entries.");
             }
             result.Findings.push(...findings);
-            if (findings.some((finding) => finding.Category === "FAIL")) result.Status = "FAIL";
-            else if (findings.length && result.Status === "PASS") result.Status = "REVIEW";
+            if (findings.some((finding) => finding.Category === "FAIL")) {
+              result.Status = "FAIL";
+            } else if (findings.length && result.Status === "PASS") {
+              result.Status = "REVIEW";
+            }
           } else if (output.exitCode === qualityExit) {
             result.Status = "FAIL";
           }
@@ -1119,7 +1289,9 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
         result.Message = failure instanceof Error ? failure.message : String(failure);
         await appendLog(log, `${result.Message}\n`);
       }
-      if (options.profiler) result.DurationMs = performance.now() - started;
+      if (options.profiler) {
+        result.DurationMs = performance.now() - started;
+      }
       results.push(result);
       console.log(`[${result.Status}] ${check}${outputTiming(result)} ${result.Message}`);
     }
@@ -1183,7 +1355,7 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
       ...(gate === "RemoteGate" ? [] : ["外部 URL 可达性"]),
     ],
   };
-  let reviewTimer = 0;
+  let reviewTimer;
   try {
     const reviewStarted = performance.now();
     if (files.length) {
@@ -1193,7 +1365,7 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
           run,
           scope ?? path.resolve(runtime.root, options.path ?? "docs"),
           timeoutSeconds,
-          runtime,
+          runtime
         );
         if (summary.Review.RejectedFiles?.length) {
           summary.Status = "ERROR";
@@ -1227,26 +1399,31 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
         ReviewArtifactsMs: reviewTimer,
         Statistics: statistics,
         Calls: runtime.profileCalls,
-        Note:
-          "Wall-clock milliseconds; tool totals include subprocess time and orchestration. Review overlaps preview calls. Final report serialization and disk writes are excluded.",
+        Note: "Wall-clock milliseconds; tool totals include subprocess time and orchestration. Review overlaps preview calls. Final report serialization and disk writes are excluded.",
       };
       await writeJson(path.join(run, "profile.json"), summary.Profile);
-      console.log(`[PROFILE] total ${(duration / 1000).toFixed(3)} s; review artifacts ${(reviewTimer / 1000).toFixed(3)} s`);
+      console.log(
+        `[PROFILE] total ${(duration / 1000).toFixed(3)} s; review artifacts ${(reviewTimer / 1000).toFixed(3)} s`
+      );
       for (const statistic of statistics) {
         console.log(
-          `[PROFILE] ${statistic.Tool}/${statistic.Phase}: ${statistic.Count} calls, total ${(statistic.TotalMs / 1000).toFixed(3)} s, avg ${statistic.AverageMs.toFixed(3)} ms, max ${statistic.MaxMs.toFixed(3)} ms`,
+          `[PROFILE] ${statistic.Tool}/${statistic.Phase}: ${statistic.Count} calls, total ${(statistic.TotalMs / 1000).toFixed(3)} s, avg ${statistic.AverageMs.toFixed(3)} ms, max ${statistic.MaxMs.toFixed(3)} ms`
         );
       }
     }
     await writeJson(path.join(run, "summary.json"), summary);
     await writeAuditDiagnosis(summary, run, runtime);
     console.log(`${gate} ${summary.Status}: ${files.length} files`);
-    for (const warning of summary.Warnings) console.log(`[WARN] ${warning}`);
+    for (const warning of summary.Warnings) {
+      console.log(`[WARN] ${warning}`);
+    }
     if (archiveLinks.length) {
       console.log(
-        `[INFO] ${archiveLinks.length} 处链接指向归档目录（${projectConfig.ArchiveLinks.DirectoryNames.join("、")}）下的归档文档（不影响结果），清单见 diagnosis.md 的「对归档文档的链接引用」一节。`,
+        `[INFO] ${archiveLinks.length} 处链接指向归档目录（${projectConfig.ArchiveLinks.DirectoryNames.join("、")}）下的归档文档（不影响结果），清单见 diagnosis.md 的「对归档文档的链接引用」一节。`
       );
-      if (exitCode === 0) console.log(path.join(run, "diagnosis.md"));
+      if (exitCode === 0) {
+        console.log(path.join(run, "diagnosis.md"));
+      }
     }
     if (exitCode !== 0) {
       console.log("诊断与修复建议：");
@@ -1258,7 +1435,7 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
     }
   } catch (failure) {
     console.log(
-      `[ERROR] Cannot write report: ${failure instanceof Error ? failure.message : String(failure)}`,
+      `[ERROR] Cannot write report: ${failure instanceof Error ? failure.message : String(failure)}`
     );
     return 2;
   }
