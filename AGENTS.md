@@ -7,7 +7,12 @@
     - [`docs/rules/通用写作规范.md`](docs/rules/通用写作规范.md) — 修改或审阅任何文档前先读
     - [`docs/rules/当前状态文档写作规范.md`](docs/rules/当前状态文档写作规范.md) — 当前有效的事实、方案和约束类文档在通用写作规范之上另外遵循
     - [`docs/rules/剪藏-译文-学习笔记写作规范.md`](docs/rules/剪藏-译文-学习笔记写作规范.md) — 剪藏、译文与学习笔记的来源归属、快照时效与原文保留要求
+    - [`docs/rules/游戏攻略-游戏内容实录写作规范.md`](docs/rules/游戏攻略-游戏内容实录写作规范.md) — 游戏攻略与实录的版本适用、剧透标注、
+      可执行步骤与观察记录要求
+    - [`docs/rules/技术踩坑-实践记录写作规范.md`](docs/rules/技术踩坑-实践记录写作规范.md) — 技术踩坑、排查、运维实践、说明与留档的写法；不含 SOP
     - [`docs/rules/AGENTSmd写作规范.md`](docs/rules/AGENTSmd写作规范.md) — 修改本文件的依据
+    - [`docs/rules/SKILLmd写作规范.md`](docs/rules/SKILLmd写作规范.md) — 编写与修订 SKILL.md 的依据
+    - [`docs/rules/READMEmd写作规范.md`](docs/rules/READMEmd写作规范.md) — 编写与修订 README.md 的依据
     - [`docs/rules/当前状态文档语义审校清单.md`](docs/rules/当前状态文档语义审校清单.md) — 格式质量门禁无法机械检查、需在语义审校中逐条核对的写作规则
   - [`docs/文章类型路由.md`](docs/文章类型路由.md) — 按文章类型确定审阅重点和适用规范，以其中的分类表为准
   - [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md) — 格式质量门禁的参数、检查内容、退出码与报告结构

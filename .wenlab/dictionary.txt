@@ -1,4 +1,6 @@
 Authenticode		# 微软用于验证软件发布者身份和文件完整性的数字签名技术
+agentskills			# Agent Skills 开放规范站点与 GitHub 组织名
+anthropics			# Anthropic 在 GitHub 上的组织名，Agent Skills 示例仓库归属方
 AutoCorrect			# 中英文混排的排版与标点检查工具
 autocorrectrc		# AutoCorrect 配置文件 .autocorrectrc 的文件名主体
 bcpkg				# Beyond Compare 设置包的文件扩展名
@@ -15,6 +17,8 @@ PowerShell			# 微软的命令行外壳与脚本语言
 pyproject			# Python 项目配置文件 pyproject.toml 的文件名主体
 rumdl				# 基于 Rust 的 Markdown 检查与格式化工具
 rustc				# Rust 语言编译器
+SKILLmd				# 本仓库 SKILL.md 写作规范文件名主体，对应 AGENTSmd 命名方式
+READMEmd			# 本仓库 README.md 写作规范文件名主体，对应 AGENTSmd 命名方式
 Turbopack			# 用于 JavaScript 和 TypeScript 的增量打包工具
 Vale				# 基于规则检查文档写作风格与术语的工具
 wenlab				# 本仓库名称，保存中文写作规范与 Markdown 审计工具
