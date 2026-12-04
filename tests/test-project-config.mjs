@@ -63,10 +63,10 @@ try {
   await writeFile(path.join(project, ".wenlab", "dictionary.txt"), "Readme\nKeep\nNothing\n");
   await writeFile(
     path.join(project, "docs", "readme.md"),
-    "# Readme\n\n**Overview**\n\nSee [the code](../src/app.cs).\n"
+    "# 1. Readme\n\n**Overview**\n\nSee [the code](../src/app.cs).\n"
   );
-  await writeFile(path.join(project, "docs", "zh.md"), '# 说明\n\n核心是"友好"。\n');
-  await writeFile(path.join(project, "docs", "archive", "old.md"), "# Old\n\nNothing here.\n");
+  await writeFile(path.join(project, "docs", "zh.md"), '# 1. 说明\n\n核心是"友好"。\n');
+  await writeFile(path.join(project, "docs", "archive", "old.md"), "# 1. Old\n\nNothing here.\n");
 
   const none = await invokeCase("none");
   assertEqual(none.code, 1, "Default rules should fail the sample project");
@@ -98,6 +98,32 @@ try {
     defaultContextJson.ExcludePatterns.length,
     0,
     "Audit context must not add a default exclusion"
+  );
+  assertEqual(
+    path.basename(defaultContextJson.Specifications.L1),
+    "通用写作规范.md",
+    "Audit context must point L1 at the general writing specification"
+  );
+  assertEqual(
+    path.basename(defaultContextJson.Specifications.L3Project),
+    "wenlab项目文档约定.md",
+    "Audit context must point L3 at the wenlab project convention"
+  );
+  assertEqual(
+    defaultContextJson.UsesWenlabProjectConvention,
+    false,
+    "A separate project must not inherit the wenlab project convention"
+  );
+  const wenlabContext = await run(process.execPath, [
+    path.join(repoRoot, "src", "context", "get-audit-context.mjs"),
+    "-Path",
+    path.join(repoRoot, "docs", "文章类型路由.md"),
+  ]);
+  assertEqual(wenlabContext.code, 0, `Wenlab audit context failed: ${wenlabContext.stderr}`);
+  assertEqual(
+    JSON.parse(wenlabContext.stdout).UsesWenlabProjectConvention,
+    true,
+    "Documents in the wenlab repository must use the wenlab project convention"
   );
   console.log("PASS: audit context has no built-in archive exclusion");
 
@@ -137,7 +163,7 @@ try {
     "docs/AGENT_RULES.md",
   ];
   for (const name of [...badNames, ...goodNames]) {
-    await writeFile(path.join(project, name), "# Notes\n\nNone.\n");
+    await writeFile(path.join(project, name), "# 1. Notes\n\nNone.\n");
   }
   try {
     const named = await invokeCase("filenames");
@@ -171,7 +197,7 @@ try {
     "这是一个用于验证机械拆行检查的段落行样例，它整体超过一百个字符必须在句读处被拆开，这句用于触发拆行检查的失败路径，只有足够长才会被报告。".repeat(
       2
     );
-  await writeFile(longLineDoc, `# 长行样例\n\n${longParagraph}\n`);
+  await writeFile(longLineDoc, `# 1. 长行样例\n\n${longParagraph}\n`);
   try {
     await writeFile(configPath, JSON.stringify({ ...overrides }));
     const overflow = await invokeCase("linewrap-overflow");
@@ -226,22 +252,22 @@ try {
   console.log("PASS: the line wrap check runs by default, can be disabled and honors maxWidth");
 
   const exclusionRoot = path.join(project, "docs", "exclusions");
-  await writeFile(path.join(exclusionRoot, "keep.md"), "# Keep\n\nNothing here.\n");
-  await writeFile(path.join(exclusionRoot, "archive", "old.md"), "# Old\n\nNothing here.\n");
-  await writeFile(path.join(exclusionRoot, "private", "secret.md"), "# Secret\n\nNothing here.\n");
-  await writeFile(path.join(exclusionRoot, "drafts-a", "draft.md"), "# Draft\n\nNothing here.\n");
+  await writeFile(path.join(exclusionRoot, "keep.md"), "# 1. Keep\n\nNothing here.\n");
+  await writeFile(path.join(exclusionRoot, "archive", "old.md"), "# 1. Old\n\nNothing here.\n");
+  await writeFile(path.join(exclusionRoot, "private", "secret.md"), "# 1. Secret\n\nNothing here.\n");
+  await writeFile(path.join(exclusionRoot, "drafts-a", "draft.md"), "# 1. Draft\n\nNothing here.\n");
   await writeFile(
     path.join(exclusionRoot, "notes", "ignored.tmp.md"),
-    "# Ignored\n\nNothing here.\n"
+    "# 1. Ignored\n\nNothing here.\n"
   );
   await writeFile(
     path.join(exclusionRoot, "path", "to", "ignored.md"),
-    "# Ignored\n\nNothing here.\n"
+    "# 1. Ignored\n\nNothing here.\n"
   );
-  await writeFile(path.join(exclusionRoot, "path", "to", "keep.md"), "# Keep\n\nNothing here.\n");
+  await writeFile(path.join(exclusionRoot, "path", "to", "keep.md"), "# 1. Keep\n\nNothing here.\n");
   await writeFile(
     path.join(exclusionRoot, "generated", "inside.md"),
-    "# Generated\n\nNothing here.\n"
+    "# 1. Generated\n\nNothing here.\n"
   );
   await writeFile(
     configPath,
@@ -335,10 +361,10 @@ try {
   const archiveLinkRoot = path.join(project, "docs", "archive-links");
   await writeFile(
     path.join(archiveLinkRoot, "current.md"),
-    "# Current\n\nSee [old](history/old.md) and [older](archive/older.md).\n"
+    "# 1. Current\n\nSee [old](history/old.md) and [older](archive/older.md).\n"
   );
-  await writeFile(path.join(archiveLinkRoot, "history", "old.md"), "# Old\n\nNothing here.\n");
-  await writeFile(path.join(archiveLinkRoot, "archive", "older.md"), "# Older\n\nNothing here.\n");
+  await writeFile(path.join(archiveLinkRoot, "history", "old.md"), "# 1. Old\n\nNothing here.\n");
+  await writeFile(path.join(archiveLinkRoot, "archive", "older.md"), "# 1. Older\n\nNothing here.\n");
   const archiveExclude = ["history", "archive"];
   const linkTargets = (summary) => summary.ArchiveLinks.map((link) => link.Target).join(",");
 

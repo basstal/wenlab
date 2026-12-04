@@ -35,9 +35,20 @@ function parse(argv) {
   return options;
 }
 
+function sameDirectory(left, right) {
+  const a = path.resolve(left);
+  const b = path.resolve(right);
+  if (process.platform === "win32") {
+    return a.toLowerCase() === b.toLowerCase();
+  }
+  return a === b;
+}
+
 export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
   const rulesDirectory = path.join(wenlabRoot, "docs", "rules");
-  if (!(await pathExists(path.join(rulesDirectory, "通用写作规范.md"), "file"))) {
+  const l1Path = path.join(rulesDirectory, "通用写作规范.md");
+  const l3Path = path.join(rulesDirectory, "wenlab项目文档约定.md");
+  if (!(await pathExists(l1Path, "file")) || !(await pathExists(l3Path, "file"))) {
     throw new Error(
       `wenlab writing specifications not found under ${rulesDirectory}; pass -WenlabRoot.`
     );
@@ -56,6 +67,10 @@ export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
     reportRoot,
     runtime,
   });
+  const [wenlabReal, projectReal] = await Promise.all([
+    realpath(wenlabRoot),
+    realpath(discovered.docRoot),
+  ]);
   return {
     Scope: scope,
     ProjectRoot: discovered.docRoot,
@@ -64,10 +79,10 @@ export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
     ExcludePatterns: discovered.effectiveExcludes,
     ArticleTypeGuide: path.join(wenlabRoot, "docs", "文章类型路由.md"),
     Specifications: {
-      General: path.join(rulesDirectory, "通用写作规范.md"),
-      CurrentState: path.join(rulesDirectory, "当前状态文档写作规范.md"),
-      SemanticChecklist: path.join(rulesDirectory, "当前状态文档语义审校清单.md"),
+      L1: l1Path,
+      L3Project: l3Path,
     },
+    UsesWenlabProjectConvention: sameDirectory(wenlabReal, projectReal),
     MarkdownCount: discovered.files.length,
     MarkdownFiles: discovered.files,
   };

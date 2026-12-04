@@ -59,7 +59,7 @@ const { project, id } = await createTempProject("wenlab-audit-real-tools");
 try {
   await fs.mkdir(path.join(project, "docs"), { recursive: true });
   const badTerms = path.join(project, "terms-bad.md");
-  await writeFile(badTerms, "# Terms\n\nGithub NodeJS Powershell Typescript Javascript\n");
+  await writeFile(badTerms, "# 1. Terms\n\nGithub NodeJS Powershell Typescript Javascript\n");
   const badTermsResult = await invoke(
     vale,
     ["--config", path.join(configRoot, ".vale.ini"), "--output=JSON", "--", badTerms],
@@ -76,7 +76,7 @@ try {
   const goodTerms = path.join(project, "terms-good.md");
   await writeFile(
     goodTerms,
-    "# Terms\n\n台风登陆，登陆作战。产品字段名为「帐户」。GitHub、Node.js、PowerShell、TypeScript 和 JavaScript 写法正确，`powershell.exe` 是命令。\n"
+    "# 1. Terms\n\n台风登陆，登陆作战。产品字段名为「帐户」。GitHub、Node.js、PowerShell、TypeScript 和 JavaScript 写法正确，`powershell.exe` 是命令。\n"
   );
   const goodTermsResult = await invoke(
     vale,
@@ -97,7 +97,7 @@ try {
   await writeFile(
     thousandsDocument,
     [
-      "# 数值与链接",
+      "# 1. 数值与链接",
       "",
       "正文数量 1234567 应加千分位。",
       "",
@@ -136,7 +136,7 @@ try {
   await writeFile(
     linksOnlyDocument,
     [
-      "# 链接与已格式化数值",
+      "# 1. 链接与已格式化数值",
       "",
       "正文总数为 2,345,678。",
       "",
@@ -164,7 +164,7 @@ try {
   const parenAnnotation = path.join(project, "parentheses-annotation.md");
   await writeFile(
     parenAnnotation,
-    "# 括号注释\n\n中文注释放回补(现状)才成立；纯数字阈值(93 只)也属于注释。句尾注释(见上)。\n"
+    "# 1. 括号注释\n\n中文注释放回补(现状)才成立；纯数字阈值(93 只)也属于注释。句尾注释(见上)。\n"
   );
   const parenAnnotationAlerts = flattenVale(
     JSON.parse(
@@ -196,7 +196,7 @@ try {
   await writeFile(
     parenFormula,
     [
-      "# 公式与英文内容",
+      "# 1. 公式与英文内容",
       "",
       "恢复缓冲带：收盘站上 MA × (1 + b) 才回补；标识符 (MA) 与链接 [规范](docs/通用写作规范.md) 同样保留。",
       "",
@@ -227,7 +227,7 @@ try {
   await writeFile(
     pathDocument,
     [
-      "# Paths",
+      "# 1. Paths",
       "",
       "See C:\\abs\\a.md and /docs/guide.md.",
       "",
@@ -258,10 +258,10 @@ try {
   // AbsolutePaths removed from format quality: root-relative links no longer
   // fail through Vale. Their target existence is still checked by lychee.
   const rootLinkProject = path.join(project, "root-link");
-  await writeFile(path.join(rootLinkProject, "docs", "guide.md"), "# Guide\n\nText.\n");
+  await writeFile(path.join(rootLinkProject, "docs", "guide.md"), "# 1. Guide\n\nText.\n");
   await writeFile(
     path.join(rootLinkProject, "root.md"),
-    "# Root\n\nSee [guide](/docs/guide.md).\n"
+    "# 1. Root\n\nSee [guide](/docs/guide.md).\n"
   );
   const rootLinkReport = testReportPath("root-link");
   const rootLinkCode = await invokeDocsAudit({
@@ -272,7 +272,7 @@ try {
   assertEqual(rootLinkCode, 0, "Existing root-relative links pass LocalGate without Vale");
   await writeFile(
     path.join(rootLinkProject, "broken.md"),
-    "# Broken\n\nSee [absent](/docs/absent.md).\n"
+    "# 1. Broken\n\nSee [absent](/docs/absent.md).\n"
   );
   const rootLinkReport2 = testReportPath("root-link-missing");
   const rootLinkCode2 = await invokeDocsAudit({
@@ -299,9 +299,9 @@ try {
     path.join(valeCase, "a-frontmatter.md"),
     "---\nkey: [unclosed\n---\n\n# Broken\n"
   );
-  await writeFile(path.join(valeCase, "b-terms.markdown"), "# Terms\n\nGithub\n");
-  await writeFile(path.join(valeCase, "c-ok.md"), "# OK\n\nGitHub\n");
-  await writeFile(path.join(valeCase, "c-path.md"), "# Path\n\nSee C:\\abs\\a.md.\n");
+  await writeFile(path.join(valeCase, "b-terms.markdown"), "# 1. Terms\n\nGithub\n");
+  await writeFile(path.join(valeCase, "c-ok.md"), "# 1. OK\n\nGitHub\n");
+  await writeFile(path.join(valeCase, "c-path.md"), "# 1. Path\n\nSee C:\\abs\\a.md.\n");
   const valeReport = testReportPath("vale-continuation");
   const valeCode = await invokeDocsAudit({
     gate: "LocalGate",
@@ -412,6 +412,54 @@ try {
   const md026 = JSON.parse(headingResult.stdout).filter((finding) => finding.rule === "MD026");
   assertEqual(md026.length, 5, "MD026 should report five pause marks and allow ！ and ？");
   console.log("PASS: real rumdl reports structure and CJK heading punctuation");
+
+  // MD025 and MD041 stay off: untitled lead paragraphs and multiple H1 sections
+  // are allowed. Headings do not need a numeric prefix.
+  const headingRulesGood = path.join(project, "heading-rules-good.md");
+  await writeFile(
+    headingRulesGood,
+    [
+      "这是一段位于第一个标题之前的无标题导语段落。",
+      "",
+      "# 核心诉求",
+      "",
+      "正文。",
+      "",
+      "# 新建/重写规范",
+      "",
+      "## 第一项",
+      "",
+      "### 细则一",
+      "",
+      "正文。",
+      "",
+      "### 细则二",
+      "",
+      "正文。",
+      "",
+      "## 第二项",
+      "",
+      "正文。",
+      "",
+      "# 审阅/修订规范",
+      "",
+      "正文。",
+      "",
+    ].join("\n")
+  );
+  const headingGoodCode = await invokeDocsAudit({
+    gate: "LocalGate",
+    path: headingRulesGood,
+    reportDirectory: testReportPath("heading-rules-good"),
+  });
+  assertEqual(
+    headingGoodCode,
+    0,
+    "Untitled lead paragraph and multiple H1s should pass LocalGate without numeric heading prefixes"
+  );
+  console.log(
+    "PASS: untitled lead paragraphs and multiple H1s pass without numeric heading prefixes"
+  );
 
   const compound = path.join(project, "compound.md");
   await writeFile(compound, "# 复合词\n\n氧化-还原反应。\n\n启动Windows系统。\n");
@@ -612,12 +660,12 @@ try {
       2
     );
   const wrapLong = path.join(wrapCase, "long.md");
-  await writeFile(wrapLong, `# 长行\n\n${longText}\n`);
+  await writeFile(wrapLong, `# 1. 长行\n\n${longText}\n`);
   const wrapBlocks = path.join(wrapCase, "blocks.md");
   await writeFile(
     wrapBlocks,
     [
-      "# 块内容",
+      "# 1. 块内容",
       "",
       "```text",
       "code line that is extremely long and must stay intact because fenced code is embedded content that the line wrap check skips",

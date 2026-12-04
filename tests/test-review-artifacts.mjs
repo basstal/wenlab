@@ -37,8 +37,8 @@ async function checkSubmission(runDirectory, expectedCode = 0) {
 
 try {
   const directoryScope = path.join(project, "directory-scope");
-  await writeFile(path.join(directoryScope, "index.md"), "# Title\n\n-   first item\n\nText.\n");
-  await writeFile(path.join(directoryScope, "中文 子目录", "中文.md"), "# 中文\n\n正文。\n");
+  await writeFile(path.join(directoryScope, "index.md"), "# 1. Title\n\n-   first item\n\nText.\n");
+  await writeFile(path.join(directoryScope, "中文 子目录", "中文.md"), "# 1. 中文\n\n正文。\n");
 
   const directoryReports = testReportPath("directory");
   const directoryCode = await invokeDocsAudit({
@@ -97,13 +97,13 @@ try {
   assertEqual(runs.length, 2, "Repeated runs must use independent report directories");
   console.log("PASS: repeated runs do not overwrite prior review artifacts");
 
-  await writeFile(path.join(directoryScope, "index.md"), "# Title\n\n- item\n\nChanged.\n");
+  await writeFile(path.join(directoryScope, "index.md"), "# 1. Title\n\n- item\n\nChanged.\n");
   const stale = await checkSubmission(firstRun, 1);
   assert(stale.stderr.includes("原文已变化"), "Stale preview must be rejected after source edits.");
   console.log("PASS: edited source rejects a stale comparison");
 
   const singleFile = path.join(project, "single.markdown");
-  await writeFile(singleFile, "# Single\n\nText.\n");
+  await writeFile(singleFile, "# 1. Single\n\nText.\n");
   const singleReports = testReportPath("single");
   const singleCode = await invokeDocsAudit({
     gate: "LocalGate",
@@ -122,9 +122,9 @@ try {
   const archiveScope = path.join(project, "archive-scope");
   await writeFile(
     path.join(archiveScope, "current.md"),
-    "# Current\n\nSee [old](ARCHIVE/old.md).\n"
+    "# 1. Current\n\nSee [old](ARCHIVE/old.md).\n"
   );
-  await writeFile(path.join(archiveScope, "ARCHIVE", "old.md"), "# Old\n\nText.\n");
+  await writeFile(path.join(archiveScope, "ARCHIVE", "old.md"), "# 1. Old\n\nText.\n");
   await writeFile(
     path.join(archiveScope, ".wenlab", "docs-audit.json"),
     JSON.stringify({ exclude: ["archive"], archiveLinks: { directoryNames: ["archive"] } })
@@ -151,7 +151,7 @@ try {
   console.log("PASS: archive links are reported without auditing archived documents");
 
   const relativeScope = path.join(project, "relative-scope");
-  await writeFile(path.join(relativeScope, "note.md"), "# Note\n\nText.\n");
+  await writeFile(path.join(relativeScope, "note.md"), "# 1. Note\n\nText.\n");
   const relativeReports = testReportPath("relative-path");
   const relative = await run(
     process.execPath,

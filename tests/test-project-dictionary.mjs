@@ -58,7 +58,7 @@ try {
   await initGit(project);
   await writeFile(
     path.join(project, "docs", "readme.md"),
-    "# Readme\n\nThe rumdl check accepts Zyxwvutq and Qwvbnmlk.\n"
+    "# 1. Readme\n\nThe rumdl check accepts Zyxwvutq and Qwvbnmlk.\n"
   );
 
   const none = await invokeCase("none", { expectedExit: 1, expectWarning: true });
