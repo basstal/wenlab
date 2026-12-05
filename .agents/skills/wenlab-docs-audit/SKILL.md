@@ -72,8 +72,9 @@ node "<wenlab>/src/local-gate.mjs" -Path "<审计范围的绝对路径>" -Report
 3. 按路由判定该文档适用的规范，并完整读取。同一规范本次已完整阅读的，无须重复读取；不凭记忆或摘要代替原文。
    - L1：始终读取 `Specifications.L1`。
    - L2：分类表该行给出文件时读取该文件；该行为“无”则没有 L2。表外类型按「其他未列出类型」处理。
-   - L3：`UsesWenlabProjectConvention` 为 true，或任务明确声明采用 wenlab 文档约定时，读取 `Specifications.L3Project`。
+   - L3：按文章类型路由判定。`Specifications.L3Project` 为非空路径时读取该文件；为 null 时没有仓库级 L3 规范。
      任务另外给出的术语、业务约束或特殊要求只在当次作为 L3，不写入规范文件。都不命中则 L3 为无。
+     `UsesWenlabProjectConvention` 只表示被审文档在 wenlab 仓库内，不因此加载 L3 文件。
 4. 记录每篇文档的名称、文章类型，以及 L1、L2、L3 的命中结果。判定以命中规范的原文为准。
 5. 按选中的层次执行下表操作，记录问题位置、判定依据、判定证据与修订建议。
    三层同时生效。某一层已经写明的要求，不在其他层另找同义条款重复计为问题。

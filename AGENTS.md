@@ -3,7 +3,7 @@
 ## 仓库地图
 
 - `docs/` — 写作规范与审计工具说明，也是格式质量门禁的默认检查范围
-  - `docs/rules/` — 按层目录存放写作规范（`l1/`、`l2/`、`l3/`）。一篇文档加载哪些层，由文章类型路由判定
+  - `docs/rules/` — 按层目录存放写作规范（`l1/`、`l2/`）。一篇文档加载哪些层，由文章类型路由判定
     - L1 [`docs/rules/l1/通用写作规范.md`](docs/rules/l1/通用写作规范.md) — 每篇文档都适用的通用写作、修订与审校规范；L1 只有这一份
     - L2 类型规范，只写该类文档额外的约束：
       - [`docs/rules/l2/当前状态文档写作规范.md`](docs/rules/l2/当前状态文档写作规范.md) — 当前有效的事实、方案和约束
@@ -14,7 +14,7 @@
       - [`docs/rules/l2/AGENTSmd写作规范.md`](docs/rules/l2/AGENTSmd写作规范.md) — 修改本文件的依据
       - [`docs/rules/l2/SKILLmd写作规范.md`](docs/rules/l2/SKILLmd写作规范.md) — 编写与修订 SKILL.md 的依据
       - [`docs/rules/l2/READMEmd写作规范.md`](docs/rules/l2/READMEmd写作规范.md) — 编写与修订 README.md 的依据
-    - L3 [`docs/rules/l3/wenlab项目文档约定.md`](docs/rules/l3/wenlab项目文档约定.md) — 本仓库相对 L1 的额外约定，以及当次任务约束
+    - L3 不设仓库内规范文件。当次任务给出的术语、业务约束或特殊要求是否作为 L3，由文章类型路由判定
   - [`docs/文章类型路由.md`](docs/文章类型路由.md) — 判定一篇文档适用 L1、L2、L3 中的哪些规范
   - [`docs/规范维护.md`](docs/规范维护.md) — 增删规范时按失败模式决定条文归属；审阅单篇文档时不使用
   - [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md) — 格式质量门禁的参数、检查内容、退出码与报告结构

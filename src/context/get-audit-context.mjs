@@ -48,11 +48,12 @@ export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
   const rulesDirectory = path.join(wenlabRoot, "docs", "rules");
   const l1Path = path.join(rulesDirectory, "l1", "通用写作规范.md");
   const l3Path = path.join(rulesDirectory, "l3", "wenlab项目文档约定.md");
-  if (!(await pathExists(l1Path, "file")) || !(await pathExists(l3Path, "file"))) {
+  if (!(await pathExists(l1Path, "file"))) {
     throw new Error(
-      `wenlab writing specifications not found under ${rulesDirectory}; pass -WenlabRoot.`
+      `wenlab L1 writing specification not found under ${rulesDirectory}; pass -WenlabRoot.`
     );
   }
+  const l3Project = (await pathExists(l3Path, "file")) ? l3Path : null;
   const runtime = createRuntime();
   const reportRoot = path.join(repoRoot, ".tmp", "docs-audit");
   const scope = path.isAbsolute(scopePath)
@@ -80,7 +81,7 @@ export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
     ArticleTypeGuide: path.join(wenlabRoot, "docs", "文章类型路由.md"),
     Specifications: {
       L1: l1Path,
-      L3Project: l3Path,
+      L3Project: l3Project,
     },
     UsesWenlabProjectConvention: sameDirectory(wenlabReal, projectReal),
     MarkdownCount: discovered.files.length,
