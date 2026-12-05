@@ -105,9 +105,9 @@ try {
     "Audit context must point L1 at the general writing specification"
   );
   assertEqual(
-    path.basename(defaultContextJson.Specifications.L3Project),
-    "wenlab项目文档约定.md",
-    "Audit context must point L3 at the wenlab project convention"
+    defaultContextJson.Specifications.L3Project,
+    null,
+    "Audit context must not require a repository L3 specification"
   );
   assertEqual(
     defaultContextJson.UsesWenlabProjectConvention,
@@ -120,10 +120,68 @@ try {
     path.join(repoRoot, "docs", "文章类型路由.md"),
   ]);
   assertEqual(wenlabContext.code, 0, `Wenlab audit context failed: ${wenlabContext.stderr}`);
+  const wenlabContextJson = JSON.parse(wenlabContext.stdout);
   assertEqual(
-    JSON.parse(wenlabContext.stdout).UsesWenlabProjectConvention,
+    wenlabContextJson.UsesWenlabProjectConvention,
     true,
     "Documents in the wenlab repository must use the wenlab project convention"
+  );
+  assertEqual(
+    wenlabContextJson.Specifications.L3Project,
+    null,
+    "Archived project convention must not block wenlab audit context"
+  );
+  assert(
+    wenlabContextJson.MarkdownFiles.length > 0,
+    "Wenlab context must list markdown files without an L3 specification"
+  );
+  const syntheticRoot = path.join(project, "synthetic-wenlab");
+  const missingSpec = await run(process.execPath, [
+    path.join(repoRoot, "src", "context", "get-audit-context.mjs"),
+    "-Path",
+    path.join(project, "docs"),
+    "-WenlabRoot",
+    syntheticRoot,
+  ]);
+  assertEqual(missingSpec.code, 2, "Missing L1 specification should fail");
+  assert(
+    missingSpec.stderr.includes("pass -WenlabRoot"),
+    "Missing L1 should tell the caller to pass -WenlabRoot"
+  );
+  await writeFile(
+    path.join(syntheticRoot, "docs", "rules", "l1", "通用写作规范.md"),
+    "# 规范\n\n- **必须**：保留语义。\n"
+  );
+  const l1Only = await run(process.execPath, [
+    path.join(repoRoot, "src", "context", "get-audit-context.mjs"),
+    "-Path",
+    path.join(project, "docs"),
+    "-WenlabRoot",
+    syntheticRoot,
+  ]);
+  assertEqual(l1Only.code, 0, `L1 without L3 should succeed: ${l1Only.stderr}`);
+  const l1OnlyJson = JSON.parse(l1Only.stdout);
+  assertEqual(l1OnlyJson.Specifications.L3Project, null, "Missing L3 file should be null");
+  assert(
+    l1OnlyJson.MarkdownFiles.includes("docs/readme.md"),
+    "Context must still list markdown files when L3 is absent"
+  );
+  await writeFile(
+    path.join(syntheticRoot, "docs", "rules", "l3", "wenlab项目文档约定.md"),
+    "# 约定\n\n- **必须**：任务约束只在当次生效。\n"
+  );
+  const withL3 = await run(process.execPath, [
+    path.join(repoRoot, "src", "context", "get-audit-context.mjs"),
+    "-Path",
+    path.join(project, "docs"),
+    "-WenlabRoot",
+    syntheticRoot,
+  ]);
+  assertEqual(withL3.code, 0, `Existing L3 file should still load: ${withL3.stderr}`);
+  assertEqual(
+    path.basename(JSON.parse(withL3.stdout).Specifications.L3Project),
+    "wenlab项目文档约定.md",
+    "Existing L3 file should be reported"
   );
   console.log("PASS: audit context has no built-in archive exclusion");
 
