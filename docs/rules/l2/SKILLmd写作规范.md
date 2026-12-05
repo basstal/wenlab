@@ -1,18 +1,3 @@
----
-"读者": "为 Agent 宿主编写和维护 SKILL.md 的开发者与 Agent"
-"用途": "决定 SKILL.md 应写什么，以及如何写成可触发、可执行的说明"
-"内容核心范围":
-  - "面向 Agent 的单一可重复任务：frontmatter 如何触发，正文如何给出可执行指令。"
-  - "篇幅、引用层数、自由度，以及不应写入 Skill 的内容。"
-  - "description 与正文同步，并与 AGENTS.md、架构文档分工。"
-"不涉及的范围":
-  - "Skill 目录布局，以及 scripts、references、assets 等附属文件如何组织。"
-  - "各 Agent 宿主发现、安装和同步 Skill 的机制。"
-  - "具体业务 Skill 的完整代写，或某一宿主的专用教程。"
-  - "AGENTS.md 及其他仓库文档的写法。"
-"校验等级": "初步校验"
----
-
 `SKILL.md` 是 Agent Skill 的主说明文件。YAML frontmatter 负责被宿主发现和触发，Markdown 正文在激活后提供可执行指令。
 本文件是 L2 类型规范，只写本类型额外的约束。
 

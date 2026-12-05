@@ -3,18 +3,18 @@
 ## 仓库地图
 
 - `docs/` — 写作规范与审计工具说明，也是格式质量门禁的默认检查范围
-  - `docs/rules/` — 按层存放的写作规范。一篇文档加载哪些层，由文章类型路由判定
-    - L1 [`docs/rules/通用写作规范.md`](docs/rules/通用写作规范.md) — 每篇文档都适用的通用写作、修订与审校规范；L1 只有这一份
+  - `docs/rules/` — 按层目录存放写作规范（`l1/`、`l2/`、`l3/`）。一篇文档加载哪些层，由文章类型路由判定
+    - L1 [`docs/rules/l1/通用写作规范.md`](docs/rules/l1/通用写作规范.md) — 每篇文档都适用的通用写作、修订与审校规范；L1 只有这一份
     - L2 类型规范，只写该类文档额外的约束：
-      - [`docs/rules/当前状态文档写作规范.md`](docs/rules/当前状态文档写作规范.md) — 当前有效的事实、方案和约束
-      - [`docs/rules/剪藏-译文-学习笔记写作规范.md`](docs/rules/剪藏-译文-学习笔记写作规范.md) — 来源归属、原文保留与快照时效
-      - [`docs/rules/游戏攻略-游戏内容实录写作规范.md`](docs/rules/游戏攻略-游戏内容实录写作规范.md) — 版本适用、剧透标注、
+      - [`docs/rules/l2/当前状态文档写作规范.md`](docs/rules/l2/当前状态文档写作规范.md) — 当前有效的事实、方案和约束
+      - [`docs/rules/l2/剪藏-译文-学习笔记写作规范.md`](docs/rules/l2/剪藏-译文-学习笔记写作规范.md) — 来源归属、原文保留与快照时效
+      - [`docs/rules/l2/游戏攻略-游戏内容实录写作规范.md`](docs/rules/l2/游戏攻略-游戏内容实录写作规范.md) — 版本适用、剧透标注、
         可执行步骤与观察记录
-      - [`docs/rules/技术踩坑-实践记录写作规范.md`](docs/rules/技术踩坑-实践记录写作规范.md) — 踩坑、排查、运维实践、说明与留档；不含 SOP
-      - [`docs/rules/AGENTSmd写作规范.md`](docs/rules/AGENTSmd写作规范.md) — 修改本文件的依据
-      - [`docs/rules/SKILLmd写作规范.md`](docs/rules/SKILLmd写作规范.md) — 编写与修订 SKILL.md 的依据
-      - [`docs/rules/READMEmd写作规范.md`](docs/rules/READMEmd写作规范.md) — 编写与修订 README.md 的依据
-    - L3 [`docs/rules/wenlab项目文档约定.md`](docs/rules/wenlab项目文档约定.md) — 本仓库相对 L1 的额外约定，以及当次任务约束
+      - [`docs/rules/l2/技术踩坑-实践记录写作规范.md`](docs/rules/l2/技术踩坑-实践记录写作规范.md) — 踩坑、排查、运维实践、说明与留档；不含 SOP
+      - [`docs/rules/l2/AGENTSmd写作规范.md`](docs/rules/l2/AGENTSmd写作规范.md) — 修改本文件的依据
+      - [`docs/rules/l2/SKILLmd写作规范.md`](docs/rules/l2/SKILLmd写作规范.md) — 编写与修订 SKILL.md 的依据
+      - [`docs/rules/l2/READMEmd写作规范.md`](docs/rules/l2/READMEmd写作规范.md) — 编写与修订 README.md 的依据
+    - L3 [`docs/rules/l3/wenlab项目文档约定.md`](docs/rules/l3/wenlab项目文档约定.md) — 本仓库相对 L1 的额外约定，以及当次任务约束
   - [`docs/文章类型路由.md`](docs/文章类型路由.md) — 判定一篇文档适用 L1、L2、L3 中的哪些规范
   - [`docs/规范维护.md`](docs/规范维护.md) — 增删规范时按失败模式决定条文归属；审阅单篇文档时不使用
   - [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md) — 格式质量门禁的参数、检查内容、退出码与报告结构

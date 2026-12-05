@@ -1,0 +1,22 @@
+include:
+  - project: basstal/CITemplates
+    ref: main
+    file: gitlab/harness-notify-simple.yml
+
+stages:
+  - test
+  - notify
+
+variables:
+  RUNNER_TAG: "windows"
+
+test:
+  stage: test
+  tags:
+    - ${RUNNER_TAG}
+  script:
+    - npm ci --registry=https://nexus.home.arpa/repository/npm-group/ --ignore-scripts
+    - npm test
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

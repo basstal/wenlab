@@ -46,8 +46,8 @@ function sameDirectory(left, right) {
 
 export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
   const rulesDirectory = path.join(wenlabRoot, "docs", "rules");
-  const l1Path = path.join(rulesDirectory, "通用写作规范.md");
-  const l3Path = path.join(rulesDirectory, "wenlab项目文档约定.md");
+  const l1Path = path.join(rulesDirectory, "l1", "通用写作规范.md");
+  const l3Path = path.join(rulesDirectory, "l3", "wenlab项目文档约定.md");
   if (!(await pathExists(l1Path, "file")) || !(await pathExists(l3Path, "file"))) {
     throw new Error(
       `wenlab writing specifications not found under ${rulesDirectory}; pass -WenlabRoot.`
