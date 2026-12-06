@@ -10,8 +10,8 @@
     "test": "node tests/test-docs-audit.mjs && node tests/test-real-tools.mjs && node tests/test-review-artifacts.mjs && node tests/test-project-dictionary.mjs && node tests/test-project-config.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "format": "prettier --write src/**/*.mjs tests/**/*.mjs tools/**/*.mjs *.mjs",
-    "format:check": "prettier --check src/**/*.mjs tests/**/*.mjs tools/**/*.mjs *.mjs",
+    "format": "prettier --config .wenlab/.prettierrc.json --ignore-path .wenlab/.prettierignore --write src/**/*.mjs tests/**/*.mjs tools/**/*.mjs *.mjs",
+    "format:check": "prettier --config .wenlab/.prettierrc.json --ignore-path .wenlab/.prettierignore --check src/**/*.mjs tests/**/*.mjs tools/**/*.mjs *.mjs",
     "test:coverage": "node tools/test-coverage.mjs",
     "knip": "knip",
     "check": "npm run format:check && npm run lint && npm run test:coverage && npm run knip"

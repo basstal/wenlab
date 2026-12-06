@@ -312,8 +312,14 @@ try {
   const exclusionRoot = path.join(project, "docs", "exclusions");
   await writeFile(path.join(exclusionRoot, "keep.md"), "# 1. Keep\n\nNothing here.\n");
   await writeFile(path.join(exclusionRoot, "archive", "old.md"), "# 1. Old\n\nNothing here.\n");
-  await writeFile(path.join(exclusionRoot, "private", "secret.md"), "# 1. Secret\n\nNothing here.\n");
-  await writeFile(path.join(exclusionRoot, "drafts-a", "draft.md"), "# 1. Draft\n\nNothing here.\n");
+  await writeFile(
+    path.join(exclusionRoot, "private", "secret.md"),
+    "# 1. Secret\n\nNothing here.\n"
+  );
+  await writeFile(
+    path.join(exclusionRoot, "drafts-a", "draft.md"),
+    "# 1. Draft\n\nNothing here.\n"
+  );
   await writeFile(
     path.join(exclusionRoot, "notes", "ignored.tmp.md"),
     "# 1. Ignored\n\nNothing here.\n"
@@ -322,7 +328,10 @@ try {
     path.join(exclusionRoot, "path", "to", "ignored.md"),
     "# 1. Ignored\n\nNothing here.\n"
   );
-  await writeFile(path.join(exclusionRoot, "path", "to", "keep.md"), "# 1. Keep\n\nNothing here.\n");
+  await writeFile(
+    path.join(exclusionRoot, "path", "to", "keep.md"),
+    "# 1. Keep\n\nNothing here.\n"
+  );
   await writeFile(
     path.join(exclusionRoot, "generated", "inside.md"),
     "# 1. Generated\n\nNothing here.\n"
@@ -422,7 +431,10 @@ try {
     "# 1. Current\n\nSee [old](history/old.md) and [older](archive/older.md).\n"
   );
   await writeFile(path.join(archiveLinkRoot, "history", "old.md"), "# 1. Old\n\nNothing here.\n");
-  await writeFile(path.join(archiveLinkRoot, "archive", "older.md"), "# 1. Older\n\nNothing here.\n");
+  await writeFile(
+    path.join(archiveLinkRoot, "archive", "older.md"),
+    "# 1. Older\n\nNothing here.\n"
+  );
   const archiveExclude = ["history", "archive"];
   const linkTargets = (summary) => summary.ArchiveLinks.map((link) => link.Target).join(",");
 
