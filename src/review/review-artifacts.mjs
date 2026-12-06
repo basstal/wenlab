@@ -167,7 +167,8 @@ function addConfigurationSection(summary, lines, runtime) {
   }
   if (summary.ScanMode === "git") {
     lines.push(
-      "- 文件清单：范围是 Git 仓库根目录，按 Git 规则收集已跟踪及未被忽略的 Markdown，并按排除规则跳过匹配的目录和文件。"
+      "- 文件清单：范围是 Git 仓库根目录，按 Git 规则收集已跟踪及未被忽略的 Markdown，并按排除规则跳过匹配的目录和文件。",
+      "  工作区中已经删除、索引中尚未移除的文件不进入文件清单。"
     );
   } else if (summary.ScanMode === "recursive") {
     lines.push(

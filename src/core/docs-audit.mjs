@@ -605,12 +605,19 @@ async function collectGitFiles(runtime, git, docRoot, reportRoot, excludes) {
   if (result.exitCode !== 0 || result.timedOut) {
     throw new Error(`Git scan failed: ${result.stderr}`);
   }
-  return result.stdout
+  const listed = result.stdout
     .split("\0")
     .filter(Boolean)
     .filter((file) => markdownExtensions.has(path.extname(file).toLowerCase()))
     .filter((file) => !shouldSkipReport(path.join(docRoot, file), reportRoot))
     .filter((file) => !matchesExclude(file, excludes));
+  const present = [];
+  for (const file of listed) {
+    if (await pathExists(path.join(docRoot, file), "file")) {
+      present.push(file);
+    }
+  }
+  return present;
 }
 
 export async function discoverAuditScope({ scopePath, reportRoot, runtime, onRoot, beforeScan }) {

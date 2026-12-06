@@ -11,7 +11,18 @@ import {
   runProcessReal,
 } from "../src/core/audit-runtime.mjs";
 import { getLineWrapFindings } from "../src/core/line-wrap.mjs";
-import { assert, assertEqual, latestSummary, repoRoot, testReportPath } from "./test-support.mjs";
+import {
+  assert,
+  assertEqual,
+  cleanupTempProject,
+  createTempProject,
+  initGit,
+  latestSummary,
+  repoRoot,
+  run,
+  testReportPath,
+  writeFile,
+} from "./test-support.mjs";
 
 const valeAlert = {
   Check: "Wenlab.Terms",
@@ -479,4 +490,74 @@ console.log(
   }
   assert(threw, "maxWidth 0 must throw");
   console.log("PASS: linewrap rejects an invalid maxWidth");
+}
+{
+  const { project, id } = await createTempProject("wenlab-audit-deleted-index");
+  try {
+    await initGit(project);
+    await writeFile(path.join(project, ".gitignore"), "忽略.md\n");
+    await writeFile(path.join(project, "保留.md"), "# 保留\n\n正文。\n");
+    await writeFile(path.join(project, "已删除规范.md"), "# 已删除\n\n正文。\n");
+    const added = await run("git", ["-C", project, "add", "--", ".gitignore", "保留.md", "已删除规范.md"]);
+    assertEqual(added.code, 0, `git add failed: ${added.stderr}`);
+    const committed = await run("git", [
+      "-C",
+      project,
+      "-c",
+      "user.name=wenlab-test",
+      "-c",
+      "user.email=wenlab-test@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-m",
+      "seed",
+    ]);
+    assertEqual(committed.code, 0, `git commit failed: ${committed.stderr}`);
+    await fs.rm(path.join(project, "已删除规范.md"));
+    await writeFile(path.join(project, "新增.md"), "# 新增\n\n正文。\n");
+    await writeFile(path.join(project, "忽略.md"), "# 忽略\n\n正文。\n");
+
+    const discovered = await discoverAuditScope({
+      scopePath: project,
+      reportRoot: testReportPath("deleted-index-scope"),
+      runtime: createRuntime(),
+    });
+    assertEqual(discovered.scanMode, "git", "Repository root must use the Git file list");
+    assertEqual(
+      [...discovered.files].sort().join("\n"),
+      ["保留.md", "新增.md"].sort().join("\n"),
+      "Deleted index entries must stay out of the file list, and ignored files must stay excluded"
+    );
+
+    const harness = createHarness("pass");
+    const reportDirectory = testReportPath("deleted-index-gate");
+    const code = await invokeDocsAudit(
+      {
+        gate: "LocalGate",
+        path: project,
+        reportDirectory,
+      },
+      harness
+    );
+    const report = await latestSummary(path.join(reportDirectory, "LocalGate"));
+    assertEqual(code, 0, `Deleted index file must not fail the gate: ${report.diagnosis}`);
+    assertEqual(
+      [...report.summary.Files].sort().join("\n"),
+      ["保留.md", "新增.md"].sort().join("\n"),
+      "Gate file list included a deleted or ignored file"
+    );
+    assert(
+      !report.diagnosis.includes("Missing input file"),
+      "Diagnosis still reports a missing deleted file"
+    );
+    assert(
+      report.diagnosis.includes("工作区中已经删除、索引中尚未移除的文件不进入文件清单。"),
+      "Diagnosis must state that deleted index files are omitted"
+    );
+    console.log("PASS: deleted files still listed by Git are omitted from the repository scan");
+  } finally {
+    await cleanupTempProject(project, "wenlab-audit-deleted-index", id);
+  }
 }
