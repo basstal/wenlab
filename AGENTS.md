@@ -9,15 +9,11 @@
     - L2 类型规范，只写该类文档额外的约束：
       - [`docs/rules/l2/当前状态文档写作规范.md`](docs/rules/l2/当前状态文档写作规范.md) — 当前有效的事实、方案和约束
       - [`docs/rules/l2/剪藏写作规范.md`](docs/rules/l2/剪藏写作规范.md) — 出处、原文保留与剪藏时点
-      - [`docs/rules/l2/译文写作规范.md`](docs/rules/l2/译文写作规范.md) — 原文版本、译文忠实与译注分离
       - [`docs/rules/l2/学习笔记写作规范.md`](docs/rules/l2/学习笔记写作规范.md) — 依据材料，原记录与整理内容分开
       - [`docs/rules/l2/游戏攻略-游戏内容实录写作规范.md`](docs/rules/l2/游戏攻略-游戏内容实录写作规范.md) — 版本适用、剧透标注、
         可执行步骤与观察记录
       - [`docs/rules/l2/技术踩坑写作规范.md`](docs/rules/l2/技术踩坑写作规范.md) — 单次问题的现象、判断、对策和结果
-      - [`docs/rules/l2/排查记录写作规范.md`](docs/rules/l2/排查记录写作规范.md) — 只读诊断与证据分支，不把候选原因写成定论
       - [`docs/rules/l2/运维实践与实践记录写作规范.md`](docs/rules/l2/运维实践与实践记录写作规范.md) — 某次操作的目标、范围和层级边界
-      - [`docs/rules/l2/工具说明写作规范.md`](docs/rules/l2/工具说明写作规范.md) — 机制、可观察行为，以及官方功能与民间说法分开
-      - [`docs/rules/l2/参数留档与状态快照写作规范.md`](docs/rules/l2/参数留档与状态快照写作规范.md) — 某一时刻的数值、差异和复核入口
       - [`docs/rules/l2/AGENTSmd写作规范.md`](docs/rules/l2/AGENTSmd写作规范.md) — 修改本文件的依据
       - [`docs/rules/l2/SKILLmd写作规范.md`](docs/rules/l2/SKILLmd写作规范.md) — 编写与修订 SKILL.md 的依据
       - [`docs/rules/l2/READMEmd写作规范.md`](docs/rules/l2/READMEmd写作规范.md) — 编写与修订 README.md 的依据
