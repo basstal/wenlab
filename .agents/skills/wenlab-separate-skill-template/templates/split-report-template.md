@@ -2,7 +2,7 @@
 
 **Source**: [SOURCE_PATH]
 
-**Result**: [已分离 / 已拆分 / 无法拆分]
+**Result**: [已分离 / 已拆分]
 
 **Skill**: [SKILL_PATH]
 
@@ -30,9 +30,12 @@
 <!--
   ACTION REQUIRED: 每个下一步一行。
   源文件没有下一步时，用「- 无」替换下面的示例行。
+  下面一行是填完后的样例，填写后不得保留样例。
+  源流程会自动继续时，在行末写 send: true。用户自行决定是否继续时，不要写 send。
+  来源只写「沿用原文」或「由描述推导」。
 -->
 
-- **[LABEL]** → `[AGENT]`：`[PROMPT]`（send: [true 或省略]；[沿用原文 / 由描述推导]）
+- **Build Technical Plan** → `speckit.plan`：`Create a plan for the spec.`；send: true；沿用原文
 
 ## 仍留在流程中 *(mandatory)*
 

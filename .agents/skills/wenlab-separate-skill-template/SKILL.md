@@ -57,9 +57,9 @@ description: >-
 
 一份产出文档对应一个模板。文件名使用 `<artifact>-template.md`，`<artifact>` 取自源 skill 的产出名称。
 
-**普通 skill**（目录里有 `SKILL.md`）：模板写到该目录的 `templates/<artifact>-template.md`。正文改为直接读取这个文件。
+目录里有 `SKILL.md` 时，按普通 skill 处理：模板写到该目录的 `templates/<artifact>-template.md`。正文改为直接读取这个文件。
 
-**Spec Kit 命令**（文件已在 `templates/commands/` 下，且仓库存在 `scripts/python/resolve_template.py`）：
+文件已在 `templates/commands/` 下，且仓库存在 `scripts/python/resolve_template.py` 时，按 Spec Kit 命令处理：
 模板写到该仓库的 `templates/<artifact>-template.md`，并在 frontmatter 写入：
 
 ```yaml
@@ -88,7 +88,7 @@ scripts:
 
 ## 改写后的正文
 
-保留原有 frontmatter 键（`name`、`description`、`disable-model-invocation` 等）。
+保留原有 frontmatter 键，例如 `name`、`description` 和 `disable-model-invocation`。
 只增加或收拢 `handoffs`，Spec Kit 命令再按上一节补 `scripts`。不改写 description 的措辞，不翻译源文件语言。
 
 正文保留源流程，并写入下面三步。三步与源文件使用同一种语言。

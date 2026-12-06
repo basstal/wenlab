@@ -1,5 +1,4 @@
 `SKILL.md` 是 Agent Skill 的主说明文件。YAML frontmatter 负责被宿主发现和触发，Markdown 正文在激活后提供可执行指令。
-本文件是 L2 类型规范，只写本类型额外的约束。
 
 这里的 frontmatter 指 Agent Skills 的 `name`、`description` 等字段。
 

@@ -19,6 +19,7 @@ rumdl				# 基于 Rust 的 Markdown 检查与格式化工具
 rustc				# Rust 语言编译器
 SKILLmd				# 本仓库 SKILL.md 写作规范文件名主体，对应 AGENTSmd 命名方式
 speckit				# Spec Kit 命令示例里的 agent 标识，写作 speckit.plan
+todolist			# 文章类型路由中的文档类型名，指待办清单
 READMEmd			# 本仓库 README.md 写作规范文件名主体，对应 AGENTSmd 命名方式
 Turbopack			# 用于 JavaScript 和 TypeScript 的增量打包工具
 Vale				# 基于规则检查文档写作风格与术语的工具
