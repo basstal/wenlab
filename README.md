@@ -71,4 +71,5 @@ Agent 做这次试用时只阅读文档，不会修改这些文档。审阅结�
 
 ## 许可证
 
-本项目原创代码和文档采用 [MIT 协议](LICENSE)。第三方工具与材料保留各自的许可证，见 [第三方许可说明](THIRD-PARTY-NOTICES)。
+本项目原创代码和文档采用 [LICENSE](LICENSE) 中的 MIT 协议。
+第三方工具与材料保留各自的许可证，见 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)。

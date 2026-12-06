@@ -125,7 +125,8 @@ npm test
 
 ## 规则与约束
 
-文中规范用词参考 RFC 2119 语义分级，各关键词的约束边界如下：
+文中规范用词参考 RFC 2119《Key words for use in RFCs to Indicate Requirement Levels》
+的语义分级（[原文](https://www.rfc-editor.org/rfc/rfc2119)）。各关键词的约束边界如下：
 
 | 规范用词 | 语义定义                                        |
 | -------- | ----------------------------------------------- |
