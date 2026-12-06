@@ -31,7 +31,7 @@ Then ask the changelog skill to add these notes. Prompt: "Add these release note
 
 ## 拆分后的 SKILL.md
 
-正文只留下流程，并按模板填写。下一步收进 `handoffs`。
+正文只保留执行流程，并说明何时引用模板、用来产出哪一份文档。Agent 执行时按这些说明引用模板并填写，得到产出文档。正文里的下一步如果是另一个流程的引用或分支，收进 `handoffs`。
 
 ```markdown
 ---
@@ -54,7 +54,7 @@ handoffs:
 
 ## Validation
 
-- No remaining unexplained bracket placeholders.
+- No remaining unexplained bracket placeholders, except slots the source workflow allows to remain; keep the source workflow's wording for them.
 - Heading levels match the template.
 - Mandatory sections are present.
 ```

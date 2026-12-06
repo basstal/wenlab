@@ -29,8 +29,8 @@
 - `.agents/skills/` — 存放供 Agent 宿主加载的 Agent Skills，本仓库不提供安装步骤
   - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对文件、目录或 Git 项目做格式、内容、编辑质量审阅
   - `.agents/skills/wenlab-docs-diagnose/SKILL.md` — 针对缺陷描述核对文档并查找适用条文；未覆盖时提出规范建议
-  - `.agents/skills/wenlab-docs-write/SKILL.md` — 新建文档时从上下文判定类型，按路由加载规范并辅助写作与自检
-  - `.agents/skills/wenlab-separate-skill-template/SKILL.md` — 把 skill 或 command 的固定产出拆到独立模板，
+  - `.agents/skills/wenlab-docs-write/SKILL.md` — 新建或修订文档时从上下文判定类型，按路由加载规范并辅助写作与自检
+  - `.agents/skills/wenlab-separate-skill-template/SKILL.md` — 把 skill 的固定产出拆到独立模板，
     handoff 只留在 frontmatter
 - `GOAL.md` — 当前仓库目标清单
 - `src/` — Markdown 审计工具：格式质量门禁入口与各功能模块

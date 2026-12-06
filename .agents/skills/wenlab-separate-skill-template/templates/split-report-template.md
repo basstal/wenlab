@@ -8,6 +8,8 @@
 
 **Template**: [TEMPLATE_PATH]
 
+**Handoffs 位置**: [写有 handoffs 的文件及其 frontmatter；没有下一步时写「无」]
+
 **Output**: [填写后的产出写到哪里]
 
 **Note**: 本报告由 `wenlab-separate-skill-template` 填写。模板文件保持不变。
@@ -31,15 +33,17 @@
   ACTION REQUIRED: 每个下一步一行。
   源文件没有下一步时，用「- 无」替换下面的示例行。
   下面一行是填完后的样例，填写后不得保留样例。
+  该样例的 prompt 保留省略号，并不完整，不能当作已核对的原文。
   源流程会自动继续时，在行末写 send: true。用户自行决定是否继续时，不要写 send。
   来源只写「沿用原文」或「由描述推导」。
 -->
 
-- **Build Technical Plan** → `speckit.plan`：`Create a plan for the spec.`；send: true；沿用原文
+- **Build Technical Plan** → `speckit.plan`：`Create a plan for the spec. I am building with...`；
+  send: true；沿用原文
 
 ## 仍留在流程中 *(mandatory)*
 
-- [仍由 skill 或 command 执行的规则、门槛或校验]
+- [仍由 skill 执行的规则、门槛或校验]
 
 ## 未决项
 

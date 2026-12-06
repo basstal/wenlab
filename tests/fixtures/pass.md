@@ -1,3 +1,3 @@
 # Audit
 
-This documentation uses GitHub.
+This file is a passing sample for format checks.
