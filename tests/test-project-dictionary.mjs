@@ -13,6 +13,22 @@ import {
   writeFile,
 } from "./test-support.mjs";
 
+function samePath(left, right) {
+  const actual = path.resolve(left);
+  const expected = path.resolve(right);
+  if (process.platform === "win32") {
+    return actual.toLowerCase() === expected.toLowerCase();
+  }
+  return actual === expected;
+}
+
+function includesPath(text, fragment) {
+  if (process.platform === "win32") {
+    return text.toLowerCase().includes(fragment.toLowerCase());
+  }
+  return text.includes(fragment);
+}
+
 const { project, id } = await createTempProject("wenlab-audit-dictionary");
 const output = path.join(repoRoot, ".tmp", "docs-audit", "node-tests", "dictionary", id);
 const toolDictionary = path.join(repoRoot, ".wenlab", "dictionary.txt");
@@ -81,7 +97,7 @@ try {
     expectWarning: false,
   });
   assert(
-    projectCase.diagnosis.includes(`项目词典：\`${projectDictionary}\``),
+    includesPath(projectCase.diagnosis, `项目词典：\`${projectDictionary}\``),
     "Diagnosis does not show the project dictionary."
   );
   console.log("PASS: .wenlab/dictionary.txt is used with the wenlab dictionary");
@@ -96,14 +112,15 @@ try {
     expectWarning: false,
     dictionary: "config/words.txt",
   });
-  assertEqual(
-    both.summary.Dictionary.Extra,
-    path.resolve(extraDictionary),
-    "Relative -Dictionary did not resolve against the project root."
+  assert(
+    samePath(both.summary.Dictionary.Extra, extraDictionary),
+    "Relative -Dictionary did not resolve against the project root: " +
+      `expected ${path.resolve(extraDictionary)}, ` +
+      `received ${both.summary.Dictionary.Extra}`
   );
   assert(
-    both.diagnosis.includes(`-Dictionary '\`${path.resolve(extraDictionary)}\``) ||
-      both.diagnosis.includes(`-Dictionary '${path.resolve(extraDictionary)}'`),
+    includesPath(both.diagnosis, `-Dictionary '\`${path.resolve(extraDictionary)}\``) ||
+      includesPath(both.diagnosis, `-Dictionary '${path.resolve(extraDictionary)}'`),
     "Rerun command omits -Dictionary."
   );
   assertEqual(
