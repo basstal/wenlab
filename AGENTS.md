@@ -27,7 +27,7 @@
   - `.wenlab/dictionary.txt` — CSpell 词典，审阅任何项目时都作为兜底词典加载
   - `.wenlab/docs-audit.json` — 项目级审计配置，字段见 [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md#项目级配置)
 - `.agents/skills/` — 存放供 Agent 宿主加载的 Agent Skills，本仓库不提供安装步骤
-  - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对文件、目录或 Git 项目做格式、内容、编辑质量审阅
+  - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对文件、目录或 Git 项目做格式质量与内容质量审阅
   - `.agents/skills/wenlab-docs-diagnose/SKILL.md` — 针对缺陷描述核对文档并查找适用条文；未覆盖时提出规范建议
   - `.agents/skills/wenlab-docs-write/SKILL.md` — 新建或修订文档时从上下文判定类型，按路由加载规范并辅助写作与自检
   - `.agents/skills/wenlab-separate-skill-template/SKILL.md` — 把 skill 的固定产出拆到独立模板，
@@ -61,7 +61,7 @@ node ./src/local-gate.mjs -Path .
 ```
 
 退出码 0 才算通过；1 表示文档质量问题，2 表示缺工具、版本不符，或配置、执行、报告故障，3 表示只有需要人工复核的外部链接结果。
-格式质量门禁通过不代表语义审校完成，仍需按写作规范通读；内容质量与编辑质量的审校可使用 `.agents/skills/wenlab-docs-audit/` Skill。
+格式质量门禁通过不代表语义审校完成，仍需按写作规范通读；内容质量的审校可使用 `.agents/skills/wenlab-docs-audit/` Skill。
 `remote-gate.mjs` 会访问文档中的外部网址，只在发布前、定期 CI 或用户要求时运行。
 
 ### 修改审计编排或门禁入口后
