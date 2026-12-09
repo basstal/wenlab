@@ -19,7 +19,6 @@
       - [`docs/rules/l2/READMEmd写作规范.md`](docs/rules/l2/READMEmd写作规范.md) — 编写与修订 README.md 的依据
     - L3 不设仓库内规范文件。当次任务给出的术语、业务约束或特殊要求是否作为 L3，由文章类型路由判定
   - [`docs/文章类型路由.md`](docs/文章类型路由.md) — 判定一篇文档适用 L1、L2、L3 中的哪些规范
-  - [`docs/规范维护.md`](docs/规范维护.md) — 增删规范时按失败模式决定条文归属；审阅单篇文档时不使用
   - [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md) — 格式质量门禁的参数、检查内容、退出码与报告结构
   - [`docs/面向公网的依赖安装说明.md`](docs/面向公网的依赖安装说明.md) — 安装 npm 依赖、核对本机预置工具的版本
   - `docs/archive/` — 已归档的历史文档，不代表当前规范，由 `.wenlab/docs-audit.json` 排除在格式质量门禁之外
@@ -30,6 +29,7 @@
   - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对文件、目录或 Git 项目做格式质量与内容质量审阅
   - `.agents/skills/wenlab-docs-diagnose/SKILL.md` — 针对缺陷描述核对文档并查找适用条文；未覆盖时提出规范建议
   - `.agents/skills/wenlab-docs-write/SKILL.md` — 新建或修订文档时从上下文判定类型，按路由加载规范并辅助写作与自检
+  - `.agents/skills/wenlab-norm-doc/SKILL.md` — 新建、修订或审阅单篇规范文档
   - `.agents/skills/wenlab-separate-skill-template/SKILL.md` — 把 skill 的固定产出拆到独立模板，
     handoff 只留在 frontmatter
 - `GOAL.md` — 当前仓库目标清单
@@ -136,5 +136,4 @@ npm test
 | **可以** | 可选行为（对应 MAY）                            |
 
 - **必须**：一次性脚本与临时文件输出到 `.tmp/` 下，不要写到 `src/`、`tests/` 或其他目录。
-- **必须**：修改写作规范、文章类型路由或规范维护文档时，按 [`docs/规范维护.md`](docs/规范维护.md) 执行。
 - **应当**：修改审计脚本时，只改与当前任务直接相关的代码，不顺带重构、改名或引入新依赖。
