@@ -5,12 +5,6 @@ wenlab 是一套中文文档写作规范，以及配套的格式质量和内容�
 - **按类型写作**：作者和 Agent 按文档类型起草和修订文档。
 - **审阅文档质量**：检查格式质量和内容质量。
 
-## 运行环境准备
-
-wenlab-docs-audit 与 wenlab-docs-write Skill 需要完整的 wenlab 仓库；文件格式检查还需要相应运行环境。
-
-使用前，请准备完整仓库，并按 [面向公网的依赖安装说明](docs/面向公网的依赖安装说明.md) 核对运行环境。
-
 ## 文档入口
 
 写作时先看 [文章类型路由](docs/文章类型路由.md)，再按路由阅读 [docs/rules/](docs/rules/) 中的规范正文。
@@ -18,13 +12,19 @@ wenlab-docs-audit 与 wenlab-docs-write Skill 需要完整的 wenlab 仓库；�
 
 ## 最小试用
 
+### 运行环境准备
+
+wenlab-docs-audit 与 wenlab-docs-write Skill 需要完整的 wenlab 仓库；文件格式检查还需要相应运行环境。
+
+使用前，请准备完整仓库，并按 [面向公网的依赖安装说明](docs/面向公网的依赖安装说明.md) 核对运行环境。
+
 ### 新建文档
 
 在 Agent 宿主中选择 [wenlab-docs-write Skill](.agents/skills/wenlab-docs-write/SKILL.md)，
 并输入主题、目标读者、用途和目标位置，例如“为当前项目新建面向维护者的部署说明，写入 docs/部署说明.md”。
 Agent 会从上下文判定文档类型，加载适用的写作规范，完成编写与自检。
 
-### 审阅并修订文档
+### 审阅文档
 
 在 Agent 宿主中打开待审阅的项目，选择
 [wenlab-docs-audit Skill](.agents/skills/wenlab-docs-audit/SKILL.md)，并输入“审阅当前项目内的文档”。
@@ -61,9 +61,6 @@ Agent 做这次试用时只阅读文档，不会修改这些文档。审阅结�
   - `lineWrap.enabled`、`lineWrap.maxWidth`：开关段落行拆行检查并设置最大宽度，默认 100。
   - `archiveLinks.enabled`、`archiveLinks.directoryNames`：开关归档链接检查，并指定归档目录名。
     未配置 `directoryNames` 时不识别任何归档目录，也不扫描归档链接。
-
-命令参数可调整范围（`-Path`）、报告位置（`-ReportDirectory`）、超时（`-TimeoutSeconds`），或附加词典（`-Dictionary`）。
-加 `-Profiler` 可查看耗时。
 
 各检查工具的基础配置放在本仓库 [.wenlab/](.wenlab/)。
 
