@@ -1,10 +1,14 @@
 # Skill 模板拆分：[SKILL NAME]
 
-**Source**: [SOURCE_PATH]
-
-**Result**: [已分离 / 已拆分]
+<!--
+  Skill 填写被拆分的源 SKILL 文件。
+  格式为该 `SKILL.md` 的路径，不要写 skill 名称。
+  已分离与已拆分都填这一条路径。
+-->
 
 **Skill**: [SKILL_PATH]
+
+**Result**: [已分离 / 已拆分]
 
 **Template**: [TEMPLATE_PATH]
 
@@ -16,7 +20,7 @@
 
 ## 判定 *(mandatory)*
 
-[用一两句说明源文件原先如何把流程、产出和 handoff 混在一起，或为何已经符合三块契约]
+[用一两句说明源 SKILL 文件原先如何把流程、产出和 handoff 混在一起，或为何已经符合三块契约]
 
 ## 产出模板 *(mandatory)*
 
@@ -31,7 +35,7 @@
 
 <!--
   ACTION REQUIRED: 每个下一步一行。
-  源文件没有下一步时，用「- 无」替换下面的示例行。
+  源 SKILL 文件没有下一步时，用「- 无」替换下面的示例行。
   下面一行是填完后的样例，填写后不得保留样例。
   该样例的 prompt 保留省略号，并不完整，不能当作已核对的原文。
   源流程会自动继续时，在行末写 send: true。用户自行决定是否继续时，不要写 send。
