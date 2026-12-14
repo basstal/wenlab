@@ -4,11 +4,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discoverAuditScope } from "../core/docs-audit.mjs";
 import { createRuntime, pathExists, repoRoot } from "../core/audit-runtime.mjs";
+import { evaluateProjectL3, findNearestExistingParent } from "./project-l3.mjs";
 
 function parse(argv) {
-  const options = { Path: null, WenlabRoot: repoRoot, Help: false };
+  const options = { Path: null, DocumentPath: null, WenlabRoot: repoRoot, Help: false };
   const names = new Map([
     ["path", "Path"],
+    ["documentpath", "DocumentPath"],
+    ["document-path", "DocumentPath"],
     ["wenlabroot", "WenlabRoot"],
     ["wenlab-root", "WenlabRoot"],
     ["help", "Help"],
@@ -44,16 +47,60 @@ function sameDirectory(left, right) {
   return a === b;
 }
 
-export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
+function toProjectL3Entry(entry) {
+  return {
+    Path: entry.path,
+    DocumentPath: entry.documentPath,
+    ProjectRoot: entry.projectRoot,
+    ConfigPath: entry.configPath,
+    Status: entry.status,
+    SpecificationPath: entry.specificationPath,
+    Diagnostic: entry.diagnostic,
+  };
+}
+
+async function buildSingleDocumentContext({ documentPath, wenlabRoot, l1Path }) {
+  const resolved = path.isAbsolute(documentPath)
+    ? path.resolve(documentPath)
+    : path.resolve(process.cwd(), documentPath);
+  const contextRoot = await findNearestExistingParent(resolved);
+  const entries = await evaluateProjectL3({
+    documentPaths: [resolved],
+    contextRoot,
+    git: "git",
+  });
+  const entry = entries[0];
+  const targetRoot = entry.projectRoot ?? contextRoot;
+  const [wenlabReal, projectReal] = await Promise.all([realpath(wenlabRoot), realpath(targetRoot)]);
+  return {
+    Scope: resolved,
+    DocumentPath: resolved,
+    ProjectRoot: entry.projectRoot,
+    InGit: entry.projectRoot !== null,
+    FileListRule: "file",
+    ExcludePatterns: [],
+    ArticleTypeGuide: path.join(wenlabRoot, "docs", "文章类型路由.md"),
+    Specifications: {
+      L1: l1Path,
+    },
+    UsesWenlabProjectConvention: sameDirectory(wenlabReal, projectReal),
+    MarkdownCount: 1,
+    MarkdownFiles: [entry.path],
+    ProjectL3: [toProjectL3Entry(entry)],
+  };
+}
+
+export async function getAuditContext({ scopePath, documentPath, wenlabRoot = repoRoot }) {
   const rulesDirectory = path.join(wenlabRoot, "docs", "rules");
   const l1Path = path.join(rulesDirectory, "l1", "通用写作规范.md");
-  const l3Path = path.join(rulesDirectory, "l3", "wenlab项目文档约定.md");
   if (!(await pathExists(l1Path, "file"))) {
     throw new Error(
       `wenlab L1 writing specification not found under ${rulesDirectory}; pass -WenlabRoot.`
     );
   }
-  const l3Project = (await pathExists(l3Path, "file")) ? l3Path : null;
+  if (documentPath) {
+    return await buildSingleDocumentContext({ documentPath, wenlabRoot, l1Path });
+  }
   const runtime = createRuntime();
   const reportRoot = path.join(repoRoot, ".tmp", "docs-audit");
   const scope = path.isAbsolute(scopePath)
@@ -72,6 +119,11 @@ export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
     realpath(wenlabRoot),
     realpath(discovered.docRoot),
   ]);
+  const projectL3 = await evaluateProjectL3({
+    documentPaths: discovered.files.map((file) => path.join(discovered.docRoot, file)),
+    contextRoot: discovered.docRoot,
+    git: "git",
+  });
   return {
     Scope: scope,
     ProjectRoot: discovered.docRoot,
@@ -81,24 +133,29 @@ export async function getAuditContext({ scopePath, wenlabRoot = repoRoot }) {
     ArticleTypeGuide: path.join(wenlabRoot, "docs", "文章类型路由.md"),
     Specifications: {
       L1: l1Path,
-      L3Project: l3Project,
     },
     UsesWenlabProjectConvention: sameDirectory(wenlabReal, projectReal),
     MarkdownCount: discovered.files.length,
     MarkdownFiles: discovered.files,
+    ProjectL3: projectL3.map(toProjectL3Entry),
   };
 }
 
 async function main() {
   const options = parse(process.argv.slice(2));
-  if (options.Help || !options.Path) {
+  if (options.Help || (!options.Path && !options.DocumentPath)) {
     console.log(
-      "Usage: node get-audit-context.mjs -Path <file-or-directory> [-WenlabRoot <directory>]"
+      "Usage: node get-audit-context.mjs (-Path <file-or-directory> | -DocumentPath <markdown-file>) [-WenlabRoot <directory>]"
     );
     return options.Help ? 0 : 2;
   }
+  if (options.Path && options.DocumentPath) {
+    console.error("[ERROR] -Path and -DocumentPath are mutually exclusive.");
+    return 2;
+  }
   const result = await getAuditContext({
-    scopePath: options.Path,
+    scopePath: options.Path ?? undefined,
+    documentPath: options.DocumentPath ?? undefined,
     wenlabRoot: path.resolve(options.WenlabRoot),
   });
   console.log(JSON.stringify(result, null, 2));

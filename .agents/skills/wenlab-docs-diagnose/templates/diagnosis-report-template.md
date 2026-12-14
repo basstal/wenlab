@@ -13,7 +13,7 @@ Note：由 wenlab-docs-diagnose 填写；只诊断缺陷描述指向的问题。
 ## 已有依据
 
 <!-- 严重度、位置、判定依据、判定证据与修订建议的完整写法见
-../../../../template/template.md。填写位置时保留 file:/// 绝对路径 Markdown 链接并去掉反引号，
+../../../../templates/template.md。填写位置时保留 file:/// 绝对路径 Markdown 链接并去掉反引号，
 其余样例占位符填写后删除。 -->
 
 1. [P0 或 P1] — [问题简述]

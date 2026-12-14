@@ -496,7 +496,7 @@ try {
       ...cspell.prefix,
       "lint",
       "--config",
-      path.join(configRoot, "cspell.json"),
+      path.join(configRoot, "cspell.yaml"),
       "--no-progress",
       "--no-summary",
       "--file-list",
@@ -515,7 +515,7 @@ try {
   await writeFile(badFormat, "# Test\n\n-   text\n");
   const checkRequest = path.join(project, "check-request.json");
   await writeJson(checkRequest, {
-    Config: path.join(configRoot, ".prettierrc.json"),
+    Config: path.join(configRoot, ".prettierrc.yaml"),
     IgnorePath: path.join(configRoot, ".prettierignore"),
     Files: [{ File: "format.md", Source: badFormat }],
   });

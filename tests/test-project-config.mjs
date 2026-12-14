@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getAuditFileNameProblems, invokeDocsAudit } from "../src/core/docs-audit.mjs";
+import { stringify } from "yaml";
 import {
   assert,
   assertEqual,
@@ -15,7 +16,7 @@ import {
 
 const { project, id } = await createTempProject("wenlab-audit-config");
 const output = path.join(repoRoot, ".tmp", "docs-audit", "node-tests", "config", id);
-const configPath = path.join(project, ".wenlab", "docs-audit.json");
+const configPath = path.join(project, ".wenlab", "docs-audit.yaml");
 
 async function invokeCase(name, scope = path.join(project, "docs")) {
   const code = await invokeDocsAudit({
@@ -80,7 +81,7 @@ try {
     none.summary.Files.includes("docs/archive/old.md"),
     "archive must be audited when exclude does not list it"
   );
-  console.log("PASS: without .wenlab/docs-audit.json the default rules apply");
+  console.log("PASS: without .wenlab/docs-audit.yaml the default rules apply");
   console.log("PASS: archive is audited unless the project exclude list names it");
 
   const defaultContext = await run(process.execPath, [
@@ -104,11 +105,42 @@ try {
     "通用写作规范.md",
     "Audit context must point L1 at the general writing specification"
   );
-  assertEqual(
-    defaultContextJson.Specifications.L3Project,
-    null,
-    "Audit context must not require a repository L3 specification"
+  assert(
+    !Object.hasOwn(defaultContextJson.Specifications, "L3Project"),
+    "The fixed Specifications.L3Project field must be removed from the audit context"
   );
+  assert(
+    Array.isArray(defaultContextJson.ProjectL3) &&
+      defaultContextJson.ProjectL3.length === defaultContextJson.MarkdownFiles.length,
+    "Audit context must report one project L3 result per reviewed document"
+  );
+  for (let index = 0; index < defaultContextJson.MarkdownFiles.length; index += 1) {
+    const file = defaultContextJson.MarkdownFiles[index];
+    const entry = defaultContextJson.ProjectL3[index];
+    assertEqual(entry.Path, file, "Project L3 path must match the review list path");
+    assertEqual(
+      entry.DocumentPath.toLowerCase(),
+      path.join(project, file).toLowerCase(),
+      "Project L3 must associate the absolute document path with the review list"
+    );
+    assertEqual(
+      entry.ProjectRoot.toLowerCase(),
+      path.resolve(project).toLowerCase(),
+      "ProjectRoot must be the document's Git work tree root"
+    );
+    assertEqual(
+      entry.ConfigPath.toLowerCase(),
+      path.join(project, ".wenlab", "l3.yaml").toLowerCase(),
+      "ConfigPath must name the L3 config lookup path"
+    );
+    assertEqual(
+      entry.Status,
+      "not-configured",
+      "A repository without .wenlab/l3.yaml must leave its documents not configured"
+    );
+    assertEqual(entry.SpecificationPath, null, "No specification applies when not configured");
+    assertEqual(entry.Diagnostic, null, "Not configured must not carry a diagnostic");
+  }
   assertEqual(
     defaultContextJson.UsesWenlabProjectConvention,
     false,
@@ -127,9 +159,18 @@ try {
     "Documents in the wenlab repository must use the wenlab project convention"
   );
   assertEqual(
-    wenlabContextJson.Specifications.L3Project,
-    null,
-    "Archived project convention must not block wenlab audit context"
+    wenlabContextJson.ProjectL3[0]?.Status,
+    "not-configured",
+    "The wenlab repository currently has no L3 pointer, so its documents are not configured"
+  );
+  assert(
+    !Object.hasOwn(wenlabContextJson.Specifications, "L3Project"),
+    "Wenlab audit context must not carry the removed L3Project field"
+  );
+  assertEqual(
+    wenlabContextJson.ProjectL3[0]?.DocumentPath.toLowerCase(),
+    path.join(repoRoot, "docs", "文章类型路由.md").toLowerCase(),
+    "A file-scoped context must associate the single document absolute path"
   );
   assert(
     wenlabContextJson.MarkdownFiles.length > 0,
@@ -161,36 +202,586 @@ try {
   ]);
   assertEqual(l1Only.code, 0, `L1 without L3 should succeed: ${l1Only.stderr}`);
   const l1OnlyJson = JSON.parse(l1Only.stdout);
-  assertEqual(l1OnlyJson.Specifications.L3Project, null, "Missing L3 file should be null");
+  assert(
+    !Object.hasOwn(l1OnlyJson.Specifications, "L3Project"),
+    "An L1-only context must not leave the removed L3Project field"
+  );
+  assert(
+    Array.isArray(l1OnlyJson.ProjectL3) &&
+      l1OnlyJson.ProjectL3.length === l1OnlyJson.MarkdownFiles.length,
+    "L1-only context must still report one project L3 result per document"
+  );
   assert(
     l1OnlyJson.MarkdownFiles.includes("docs/readme.md"),
-    "Context must still list markdown files when L3 is absent"
-  );
-  await writeFile(
-    path.join(syntheticRoot, "docs", "rules", "l3", "wenlab项目文档约定.md"),
-    "# 约定\n\n- **必须**：任务约束只在当次生效。\n"
-  );
-  const withL3 = await run(process.execPath, [
-    path.join(repoRoot, "src", "context", "get-audit-context.mjs"),
-    "-Path",
-    path.join(project, "docs"),
-    "-WenlabRoot",
-    syntheticRoot,
-  ]);
-  assertEqual(withL3.code, 0, `Existing L3 file should still load: ${withL3.stderr}`);
-  assertEqual(
-    path.basename(JSON.parse(withL3.stdout).Specifications.L3Project),
-    "wenlab项目文档约定.md",
-    "Existing L3 file should be reported"
+    "Context must still list markdown files when no L3 pointer exists"
   );
   console.log("PASS: audit context has no built-in archive exclusion");
+
+  // ---- Project L3 context regression (T010) ----
+
+  const contextCli = path.join(repoRoot, "src", "context", "get-audit-context.mjs");
+  const runContext = async (args) => await run(process.execPath, [contextCli, ...args]);
+  const findByPath = (json, relative) => json.ProjectL3.find((entry) => entry.Path === relative);
+  const writeL3 = (root, data) =>
+    writeFile(
+      path.join(root, ".wenlab", "l3.yaml"),
+      typeof data === "string" ? data : stringify(data)
+    );
+
+  // Two repositories with the same relative paths but independent L3 pointers.
+  const { project: l3A, id: l3AId } = await createTempProject("wenlab-l3-project-a");
+  const { project: l3B, id: l3BId } = await createTempProject("wenlab-l3-project-b");
+  try {
+    for (const root of [l3A, l3B]) {
+      await fs.mkdir(path.join(root, "docs", "posts"), { recursive: true });
+      await initGit(root);
+      await writeFile(path.join(root, "docs", "posts", "example.md"), "# 1. Example\n\nNone.\n");
+      await writeFile(path.join(root, "docs", "other.md"), "# 1. Other\n\nNone.\n");
+      await writeFile(path.join(root, "docs", "writing-rules.md"), "# 写作规范\n\nNone.\n");
+      await writeL3(root, {
+        specification: "docs/writing-rules.md",
+        include: ["docs/posts/**/*.md"],
+      });
+    }
+    const isolationA = JSON.parse((await runContext(["-Path", path.join(l3A, "docs")])).stdout);
+    const isolationB = JSON.parse((await runContext(["-Path", path.join(l3B, "docs")])).stdout);
+    const aExample = findByPath(isolationA, "docs/posts/example.md");
+    const bExample = findByPath(isolationB, "docs/posts/example.md");
+    assertEqual(aExample.Status, "matched", "A matching document must report matched");
+    assertEqual(
+      aExample.SpecificationPath.toLowerCase(),
+      path.join(l3A, "docs", "writing-rules.md").toLowerCase(),
+      "Repository A documents must use repository A's specification"
+    );
+    assertEqual(
+      bExample.SpecificationPath.toLowerCase(),
+      path.join(l3B, "docs", "writing-rules.md").toLowerCase(),
+      "Repository B documents must use repository B's specification"
+    );
+    assert(
+      aExample.SpecificationPath !== bExample.SpecificationPath,
+      "Two repositories must not share a specification path"
+    );
+    assertEqual(
+      findByPath(isolationA, "docs/other.md").Status,
+      "unmatched",
+      "A non-matching document must be unmatched"
+    );
+    assertEqual(
+      findByPath(isolationA, "docs/writing-rules.md").Status,
+      "unmatched",
+      "The specification itself is unmatched unless a pattern names it"
+    );
+    assertEqual(
+      aExample.DocumentPath.toLowerCase(),
+      path.join(l3A, "docs", "posts", "example.md").toLowerCase(),
+      "Cross-repository review must associate the reviewed document's absolute path"
+    );
+    console.log(
+      "PASS: project L3 is isolated per repository and honours the matched/unmatched split"
+    );
+
+    // Several overlapping patterns must still yield one result per document.
+    await writeL3(l3B, {
+      specification: "docs/writing-rules.md",
+      include: ["docs/posts/**/*.md", "docs/**/example.md", "docs/**/posts/*.md"],
+    });
+    const multiHit = JSON.parse((await runContext(["-Path", path.join(l3B, "docs")])).stdout);
+    assertEqual(
+      multiHit.ProjectL3.filter((entry) => entry.Path === "docs/posts/example.md").length,
+      1,
+      "A document must be reported exactly once even when several patterns match"
+    );
+    assertEqual(
+      findByPath(multiHit, "docs/posts/example.md").Status,
+      "matched",
+      "A multi-pattern hit must remain matched"
+    );
+    assertEqual(
+      findByPath(multiHit, "docs/posts/example.md").SpecificationPath.toLowerCase(),
+      path.join(l3B, "docs", "writing-rules.md").toLowerCase(),
+      "A multi-pattern hit must still reference the single specification"
+    );
+    console.log("PASS: overlapping patterns report one match and one specification per document");
+
+    // A planned document whose parent directories do not exist yet.
+    const plannedNew = path.join(l3B, "docs", "posts", "new", "page.md");
+    const singleNew = JSON.parse((await runContext(["-DocumentPath", plannedNew])).stdout);
+    assertEqual(singleNew.ProjectL3.length, 1, "A single-document entry must have one result");
+    const newEntry = singleNew.ProjectL3[0];
+    assertEqual(
+      newEntry.Status,
+      "matched",
+      "A planned file under a matching pattern must be matched"
+    );
+    assertEqual(
+      newEntry.DocumentPath.toLowerCase(),
+      plannedNew.toLowerCase(),
+      "The planned file's absolute path must be reported"
+    );
+    assertEqual(
+      newEntry.Path,
+      "docs/posts/new/page.md",
+      "The planned file must use a repository-relative path"
+    );
+    assertEqual(
+      newEntry.ProjectRoot.toLowerCase(),
+      path.resolve(l3B).toLowerCase(),
+      "A planned file must resolve to the Git work tree found from its nearest existing parent"
+    );
+    assertEqual(
+      newEntry.SpecificationPath.toLowerCase(),
+      path.join(l3B, "docs", "writing-rules.md").toLowerCase(),
+      "A planned file must reference the specification from the very start"
+    );
+    assertEqual(
+      singleNew.MarkdownFiles.join(","),
+      "docs/posts/new/page.md",
+      "A single-document entry lists its planned path"
+    );
+    console.log(
+      "PASS: -DocumentPath routes a not-yet-created file to the planned repository context"
+    );
+
+    const plannedOther = path.join(l3B, "docs", "other-new.md");
+    const singleOther = JSON.parse((await runContext(["-DocumentPath", plannedOther])).stdout);
+    assertEqual(
+      singleOther.ProjectL3[0].Status,
+      "unmatched",
+      "A planned file outside every pattern must be unmatched"
+    );
+    const bothFlags = await runContext([
+      "-Path",
+      path.join(l3B, "docs"),
+      "-DocumentPath",
+      plannedNew,
+    ]);
+    assertEqual(bothFlags.code, 2, "-Path and -DocumentPath must be mutually exclusive");
+    assert(
+      bothFlags.stderr.includes("mutually exclusive"),
+      "Mutually exclusive options must be called out"
+    );
+    console.log(
+      "PASS: -Path and -DocumentPath are mutually exclusive and unmatched plans stay unmatched"
+    );
+
+    // Pattern matching rules: case-insensitive * and full-segment **, dot-prefixed hidden segments.
+    const hiddenChecks = [
+      {
+        patterns: ["docs/POSTS/*.MD"],
+        target: "docs/posts/example.md",
+        status: "matched",
+        expect: "case-insensitive matching",
+      },
+      {
+        patterns: ["docs/posts/*.md"],
+        target: "docs/posts/.draft.md",
+        status: "unmatched",
+        expect: "a bare * must not match a hidden file",
+      },
+      {
+        patterns: ["docs/posts/.*.md"],
+        target: "docs/posts/.draft.md",
+        status: "matched",
+        expect: "an explicit dot must match a hidden file",
+      },
+      {
+        patterns: ["docs/**/*.md"],
+        target: "docs/visible/note.md",
+        status: "matched",
+        expect: "** must cross ordinary directories",
+      },
+      {
+        patterns: ["docs/**/*.md"],
+        target: "docs/.hidden-dir/note.md",
+        status: "unmatched",
+        expect: "** must not cross a hidden directory without an explicit dot",
+      },
+      {
+        patterns: ["docs/**/.*/note.md"],
+        target: "docs/.hidden-dir/note.md",
+        status: "matched",
+        expect: "an explicit dotted segment must reach a hidden directory",
+      },
+    ];
+    for (const probe of hiddenChecks) {
+      await writeL3(l3B, { specification: "docs/writing-rules.md", include: probe.patterns });
+      const probeJson = JSON.parse(
+        (await runContext(["-DocumentPath", path.join(l3B, probe.target)])).stdout
+      );
+      assertEqual(probeJson.ProjectL3[0].Status, probe.status, probe.expect);
+    }
+    console.log("PASS: * and ** are case-insensitive and hidden segments need an explicit dot");
+
+    // An empty mapping counts as not configured.
+    await writeL3(l3B, "{}");
+    const emptyL3 = JSON.parse((await runContext(["-Path", path.join(l3B, "docs")])).stdout);
+    assertEqual(
+      emptyL3.ProjectL3.length,
+      emptyL3.MarkdownFiles.length,
+      "An empty L3 mapping still reports one result per document"
+    );
+    for (const entry of emptyL3.ProjectL3) {
+      assertEqual(entry.Status, "not-configured", "An empty L3 mapping must be not configured");
+      assertEqual(
+        entry.SpecificationPath,
+        null,
+        "No specification applies for an empty L3 mapping"
+      );
+      assertEqual(entry.Diagnostic, null, "Not configured from an empty mapping has no diagnostic");
+    }
+    console.log("PASS: an empty .wenlab/l3.yaml mapping leaves every document not configured");
+
+    // Invalid pointers must mark every document of the repository as error.
+    const invalidPointerConfigs = [
+      { name: "unknown-key", source: { unexpected: true } },
+      { name: "spec-not-string", source: { specification: 42, include: ["docs/**/*.md"] } },
+      {
+        name: "include-not-array",
+        source: { specification: "docs/writing-rules.md", include: "docs" },
+      },
+      { name: "include-empty", source: { specification: "docs/writing-rules.md", include: [] } },
+      { name: "missing-include", source: { specification: "docs/writing-rules.md" } },
+      { name: "missing-specification", source: { include: ["docs/**/*.md"] } },
+      {
+        name: "spec-absolute",
+        source: { specification: "/docs/writing-rules.md", include: ["docs/**/*.md"] },
+      },
+      {
+        name: "spec-drive",
+        source: { specification: "C:/docs/writing-rules.md", include: ["docs/**/*.md"] },
+      },
+      {
+        name: "spec-parent-jump",
+        source: { specification: "../docs/writing-rules.md", include: ["docs/**/*.md"] },
+      },
+      {
+        name: "spec-empty-segment",
+        source: { specification: "docs//writing-rules.md", include: ["docs/**/*.md"] },
+      },
+      {
+        name: "spec-glob",
+        source: { specification: "docs/writing-rules?.md", include: ["docs/**/*.md"] },
+      },
+      {
+        name: "include-absolute",
+        source: { specification: "docs/writing-rules.md", include: ["/docs/**/*.md"] },
+      },
+      {
+        name: "include-parent-jump",
+        source: { specification: "docs/writing-rules.md", include: ["docs/../*.md"] },
+      },
+      {
+        name: "include-empty-segment",
+        source: { specification: "docs/writing-rules.md", include: ["docs//*.md"] },
+      },
+      {
+        name: "include-embedded-doublestar",
+        source: { specification: "docs/writing-rules.md", include: ["docs/a**.md"] },
+      },
+      {
+        name: "include-question",
+        source: { specification: "docs/writing-rules.md", include: ["docs/a?b.md"] },
+      },
+      {
+        name: "include-brackets",
+        source: { specification: "docs/writing-rules.md", include: ["docs/[ab].md"] },
+      },
+      {
+        name: "include-braces",
+        source: { specification: "docs/writing-rules.md", include: ["docs/{a,b}.md"] },
+      },
+      {
+        name: "include-non-string",
+        source: { specification: "docs/writing-rules.md", include: [5] },
+      },
+      {
+        name: "yaml-multi-document",
+        source: "---\nspecification: docs/writing-rules.md\n---\ninclude:\n  - docs/**/*.md\n",
+      },
+    ];
+    for (const invalido of invalidPointerConfigs) {
+      await writeL3(l3B, invalido.source);
+      const invalidJson = JSON.parse((await runContext(["-Path", path.join(l3B, "docs")])).stdout);
+      assertEqual(
+        invalidJson.ProjectL3.length,
+        invalidJson.MarkdownFiles.length,
+        `Invalid L3 pointer ${invalido.name} must still report one result per document`
+      );
+      for (const entry of invalidJson.ProjectL3) {
+        assertEqual(
+          entry.Status,
+          "error",
+          `Invalid L3 pointer ${invalido.name} must mark every affected document as error`
+        );
+        assert(entry.Diagnostic, `Invalid L3 pointer ${invalido.name} must carry a diagnostic`);
+        assertEqual(
+          entry.ConfigPath.toLowerCase(),
+          path.join(l3B, ".wenlab", "l3.yaml").toLowerCase(),
+          `Invalid L3 pointer ${invalido.name} must name the config lookup path`
+        );
+        assert(
+          entry.Diagnostic.Reason,
+          `Invalid L3 pointer ${invalido.name} must explain the reason`
+        );
+      }
+    }
+    console.log("PASS: invalid L3 pointers report per-document errors with diagnostics");
+
+    // A readable specification is only required for matched documents.
+    await writeL3(l3B, {
+      specification: "docs/does-not-exist.md",
+      include: ["docs/posts/**/*.md"],
+    });
+    const missingSpecStatus = JSON.parse(
+      (await runContext(["-Path", path.join(l3B, "docs")])).stdout
+    );
+    const missingSpecHit = findByPath(missingSpecStatus, "docs/posts/example.md");
+    assertEqual(
+      missingSpecHit.Status,
+      "error",
+      "A matched document needs its specification to be readable"
+    );
+    assertEqual(
+      missingSpecHit.Diagnostic.Field,
+      "specification",
+      "A missing specification must be diagnosed by field"
+    );
+    assert(
+      missingSpecHit.Diagnostic.Reason.includes("does not exist"),
+      "A missing specification must say the file does not exist"
+    );
+    assertEqual(
+      findByPath(missingSpecStatus, "docs/other.md").Status,
+      "unmatched",
+      "Unmatched documents must stay unmatched even when the specification is missing"
+    );
+    console.log("PASS: a missing specification affects only matched documents");
+
+    // A specification that resolves outside the repository via a junction is out of bounds.
+    const outsideContents = path.join(output, "l3-junction-outside");
+    await fs.mkdir(outsideContents, { recursive: true });
+    await writeFile(path.join(outsideContents, "spec.md"), "# 规范\n\nNone.\n");
+    await fs.symlink(
+      outsideContents,
+      path.join(l3B, "specs"),
+      process.platform === "win32" ? "junction" : "dir"
+    );
+    try {
+      await writeL3(l3B, {
+        specification: "specs/spec.md",
+        include: ["docs/posts/**/*.md"],
+      });
+      const outOfBounds = JSON.parse((await runContext(["-Path", path.join(l3B, "docs")])).stdout);
+      assertEqual(
+        findByPath(outOfBounds, "docs/posts/example.md").Status,
+        "error",
+        "A specification resolving outside the repository must be an error"
+      );
+      assert(
+        findByPath(outOfBounds, "docs/posts/example.md").Diagnostic.Reason.includes("outside"),
+        "An out-of-bounds specification must state the boundary problem"
+      );
+      assertEqual(
+        findByPath(outOfBounds, "docs/writing-rules.md").Status,
+        "unmatched",
+        "Unmatched documents stay unmatched when the matched specification is out of bounds"
+      );
+    } finally {
+      await fs.unlink(path.join(l3B, "specs"));
+    }
+    console.log(
+      "PASS: a specification escaping the repository through a junction is out of bounds"
+    );
+  } finally {
+    await cleanupTempProject(l3A, "wenlab-l3-project-a", l3AId);
+    await cleanupTempProject(l3B, "wenlab-l3-project-b", l3BId);
+  }
+
+  // A nested Git work tree inside a recursive scope uses its own pointer.
+  const { project: outerRepo, id: outerId } = await createTempProject("wenlab-l3-outer");
+  try {
+    await fs.mkdir(path.join(outerRepo, "docs", "blog"), { recursive: true });
+    await initGit(outerRepo);
+    await initGit(path.join(outerRepo, "docs", "blog"));
+    await writeFile(path.join(outerRepo, "docs", "top.md"), "# 1. Top\n\nNone.\n");
+    await writeFile(path.join(outerRepo, "docs", "blog", "post.md"), "# 1. Post\n\nNone.\n");
+    await writeFile(path.join(outerRepo, "docs", "spec-outer.md"), "# 规范\n\nNone.\n");
+    await writeFile(path.join(outerRepo, "docs", "blog", "spec-inner.md"), "# 规范\n\nNone.\n");
+    await writeL3(outerRepo, {
+      specification: "docs/spec-outer.md",
+      include: ["docs/**/*.md"],
+    });
+    await writeL3(path.join(outerRepo, "docs", "blog"), {
+      specification: "spec-inner.md",
+      include: ["**/*.md"],
+    });
+    const nested = JSON.parse((await runContext(["-Path", path.join(outerRepo, "docs")])).stdout);
+    assert(
+      nested.MarkdownFiles.includes("docs/blog/post.md"),
+      "A recursive scope must enumerate the nested work tree files"
+    );
+    const outerTop = findByPath(nested, "docs/top.md");
+    assertEqual(outerTop.Status, "matched", "An outer document must match the outer pointer");
+    assertEqual(
+      outerTop.ProjectRoot.toLowerCase(),
+      path.resolve(outerRepo).toLowerCase(),
+      "An outer document must use the outer work tree root"
+    );
+    assertEqual(
+      outerTop.SpecificationPath.toLowerCase(),
+      path.join(outerRepo, "docs", "spec-outer.md").toLowerCase(),
+      "An outer document must use the outer specification"
+    );
+    const findDoc = (json, absolute) =>
+      json.ProjectL3.find((entry) => entry.DocumentPath.toLowerCase() === absolute.toLowerCase());
+    const innerPost = findDoc(nested, path.join(outerRepo, "docs", "blog", "post.md"));
+    assertEqual(
+      innerPost.Path,
+      "post.md",
+      "A nested work tree document must use a path relative to its own work tree"
+    );
+    assertEqual(
+      innerPost.Status,
+      "matched",
+      "A nested work tree document must match its own pointer"
+    );
+    assertEqual(
+      innerPost.ProjectRoot.toLowerCase(),
+      path.resolve(outerRepo, "docs", "blog").toLowerCase(),
+      "A nested work tree document must use the nested work tree root"
+    );
+    assertEqual(
+      innerPost.SpecificationPath.toLowerCase(),
+      path.join(outerRepo, "docs", "blog", "spec-inner.md").toLowerCase(),
+      "A nested work tree document must use the nested specification"
+    );
+    assertEqual(
+      innerPost.DocumentPath.toLowerCase(),
+      path.join(outerRepo, "docs", "blog", "post.md").toLowerCase(),
+      "A nested work tree document must keep its absolute review-list path"
+    );
+    console.log("PASS: a nested work tree inside a recursive scope uses its own L3 pointer");
+  } finally {
+    await cleanupTempProject(outerRepo, "wenlab-l3-outer", outerId);
+  }
+
+  // A repository whose .wenlab directory is a junction to an outside directory.
+  const { project: junctionRepo, id: junctionId } = await createTempProject(
+    "wenlab-l3-config-junction"
+  );
+  const junctionContents = path.join(output, "l3-config-junction-outside");
+  try {
+    await fs.mkdir(path.join(junctionRepo, "docs"), { recursive: true });
+    await initGit(junctionRepo);
+    await writeFile(path.join(junctionRepo, "docs", "note.md"), "# 1. Note\n\nNone.\n");
+    await fs.mkdir(junctionContents, { recursive: true });
+    await writeFile(
+      path.join(junctionContents, "l3.yaml"),
+      stringify({ specification: "docs/note.md", include: ["docs/**/*.md"] })
+    );
+    await fs.symlink(
+      junctionContents,
+      path.join(junctionRepo, ".wenlab"),
+      process.platform === "win32" ? "junction" : "dir"
+    );
+    const junctionJson = JSON.parse(
+      (await runContext(["-Path", path.join(junctionRepo, "docs")])).stdout
+    );
+    assertEqual(
+      junctionJson.ProjectL3[0].Status,
+      "error",
+      "A configuration resolving outside the repository must be an error"
+    );
+    assertEqual(
+      junctionJson.ProjectL3[0].Diagnostic.Path.toLowerCase(),
+      path.join(junctionRepo, ".wenlab", "l3.yaml").toLowerCase(),
+      "The configuration diagnostic must name the lookup path"
+    );
+    assertEqual(
+      junctionJson.ProjectL3[0].Diagnostic.Field,
+      "config",
+      "A configuration boundary problem must be diagnosed as a config error"
+    );
+    console.log("PASS: an L3 config escaping the repository through a junction is out of bounds");
+  } finally {
+    await cleanupTempProject(junctionRepo, "wenlab-l3-config-junction", junctionId);
+  }
+
+  // Without a Git work tree there is no L3 configuration source.
+  const { project: plainRepo, id: plainId } = await createTempProject("wenlab-l3-plain");
+  try {
+    await fs.mkdir(path.join(plainRepo, "notes"), { recursive: true });
+    const plainDoc = path.join(plainRepo, "notes", "draft.md");
+    const plainJson = JSON.parse((await runContext(["-DocumentPath", plainDoc])).stdout);
+    assertEqual(
+      plainJson.ProjectL3[0].Status,
+      "not-configured",
+      "No Git work tree means no L3 configuration"
+    );
+    assertEqual(
+      plainJson.ProjectL3[0].ProjectRoot,
+      null,
+      "No Git work tree must report a null project root"
+    );
+    assertEqual(
+      plainJson.ProjectL3[0].ConfigPath,
+      null,
+      "No Git work tree must report a null config path"
+    );
+    assertEqual(
+      plainJson.ProjectL3[0].Path,
+      "draft.md",
+      "No Git work tree must use the context root for Path"
+    );
+  } finally {
+    await cleanupTempProject(plainRepo, "wenlab-l3-plain", plainId);
+  }
+  console.log("PASS: project L3 context regression scenarios");
+
+  await writeFile(configPath, "{}\n");
+  const emptyYaml = await invokeCase("empty-yaml");
+  assertEqual(emptyYaml.code, 1, "An empty YAML config must keep the default rules");
+  assert(emptyYaml.summary.ProjectConfig.Found, "An empty YAML file must be reported as found.");
+  assertEqual(emptyYaml.summary.ProjectConfig.Exclude.length, 0, "Exclude default must apply.");
+  assertEqual(
+    emptyYaml.summary.ProjectConfig.RumdlDisable.length,
+    0,
+    "rumdl.disable default must apply."
+  );
+  assertEqual(
+    emptyYaml.summary.ProjectConfig.LycheeExclude.length,
+    0,
+    "lychee.exclude default must apply."
+  );
+  assertEqual(
+    emptyYaml.summary.ProjectConfig.ValeDisable.length,
+    0,
+    "vale.disable default must apply."
+  );
+  assertEqual(
+    emptyYaml.summary.ProjectConfig.FileNames,
+    true,
+    "fileNames.enabled default must apply."
+  );
+  assertEqual(
+    emptyYaml.summary.ProjectConfig.LineWrap.MaxWidth,
+    100,
+    "lineWrap.maxWidth default must apply."
+  );
+  assertEqual(
+    emptyYaml.summary.ProjectConfig.ArchiveLinks.DirectoryNames.length,
+    0,
+    "archiveLinks.directoryNames default must apply."
+  );
+  console.log("PASS: an empty YAML config keeps the defaults and is still reported as found");
 
   const overrides = {
     rumdl: { disable: ["MD036"] },
     lychee: { exclude: ["/src/"] },
     vale: { disable: ["Wenlab.Quotes"] },
   };
-  await writeFile(configPath, JSON.stringify(overrides));
+  await writeFile(configPath, stringify(overrides));
   const configured = await invokeCase("configured");
   assertEqual(configured.code, 0, "Overrides should allow the sample project");
   assert(configured.summary.ProjectConfig.Found, "Project config should be reported as found.");
@@ -205,7 +796,7 @@ try {
   assert(configured.diagnosis.includes("MD036"), "Diagnosis omits the MD036 override.");
   assert(configured.diagnosis.includes("/src/"), "Diagnosis omits the lychee exclusion.");
   assert(configured.diagnosis.includes("Wenlab.Quotes"), "Diagnosis omits the Vale override.");
-  console.log("PASS: .wenlab/docs-audit.json applies rumdl, lychee and Vale overrides");
+  console.log("PASS: .wenlab/docs-audit.yaml applies rumdl, lychee and Vale overrides");
 
   const badNames = [
     "docs/中文 名.md",
@@ -232,7 +823,7 @@ try {
     for (const name of badNames) {
       assert(named.diagnosis.includes(name), `Diagnosis omits ${name}.`);
     }
-    await writeFile(configPath, JSON.stringify({ ...overrides, fileNames: { enabled: false } }));
+    await writeFile(configPath, stringify({ ...overrides, fileNames: { enabled: false } }));
     const off = await invokeCase("filenames-off");
     assertEqual(off.code, 0, "Disabling file name checks should pass the sample");
     assert(
@@ -257,7 +848,7 @@ try {
     );
   await writeFile(longLineDoc, `# 1. 长行样例\n\n${longParagraph}\n`);
   try {
-    await writeFile(configPath, JSON.stringify({ ...overrides }));
+    await writeFile(configPath, stringify({ ...overrides }));
     const overflow = await invokeCase("linewrap-overflow");
     assertEqual(overflow.code, 1, "Over-long paragraph line should fail the Gate");
     const wrapResult = overflow.summary.Results.find((result) => result.Tool === "linewrap");
@@ -273,7 +864,7 @@ try {
       "Diagnosis should include the wrapped suggestion."
     );
 
-    await writeFile(configPath, JSON.stringify({ ...overrides, lineWrap: { enabled: false } }));
+    await writeFile(configPath, stringify({ ...overrides, lineWrap: { enabled: false } }));
     const disabled = await invokeCase("linewrap-disabled");
     assertEqual(disabled.code, 0, "Disabling lineWrap should pass the sample");
     assert(
@@ -285,7 +876,7 @@ try {
       "Diagnosis should show the line wrap check disabled."
     );
 
-    await writeFile(configPath, JSON.stringify({ ...overrides, lineWrap: { maxWidth: 200 } }));
+    await writeFile(configPath, stringify({ ...overrides, lineWrap: { maxWidth: 200 } }));
     const widened = await invokeCase("linewrap-widened");
     assertEqual(widened.code, 0, "A larger maxWidth should pass the sample");
     assertEqual(
@@ -294,7 +885,7 @@ try {
       "linewrap should pass with maxWidth 200"
     );
 
-    await writeFile(configPath, JSON.stringify({ ...overrides, lineWrap: { maxWidth: 60 } }));
+    await writeFile(configPath, stringify({ ...overrides, lineWrap: { maxWidth: 60 } }));
     const narrowed = await invokeCase("linewrap-narrowed");
     assertEqual(narrowed.code, 1, "A smaller maxWidth should fail the sample");
     const narrowResult = narrowed.summary.Results.find((result) => result.Tool === "linewrap");
@@ -338,7 +929,7 @@ try {
   );
   await writeFile(
     configPath,
-    JSON.stringify({
+    stringify({
       exclude: [
         "archive",
         "private",
@@ -438,7 +1029,7 @@ try {
   const archiveExclude = ["history", "archive"];
   const linkTargets = (summary) => summary.ArchiveLinks.map((link) => link.Target).join(",");
 
-  await writeFile(configPath, JSON.stringify({ exclude: archiveExclude }));
+  await writeFile(configPath, stringify({ exclude: archiveExclude }));
   const unnamedArchive = await invokeCase("archive-links-unnamed", archiveLinkRoot);
   assertEqual(unnamedArchive.code, 0, "Unnamed archive link sample should pass");
   assert(
@@ -455,7 +1046,7 @@ try {
 
   await writeFile(
     configPath,
-    JSON.stringify({ exclude: archiveExclude, archiveLinks: { directoryNames: ["History"] } })
+    stringify({ exclude: archiveExclude, archiveLinks: { directoryNames: ["History"] } })
   );
   const namedArchive = await invokeCase("archive-links-named", archiveLinkRoot);
   assertEqual(namedArchive.code, 0, "Named archive link sample should pass");
@@ -476,7 +1067,7 @@ try {
 
   await writeFile(
     configPath,
-    JSON.stringify({
+    stringify({
       exclude: archiveExclude,
       archiveLinks: { enabled: false, directoryNames: ["history"] },
     })
@@ -502,28 +1093,32 @@ try {
   await fs.rm(archiveLinkRoot, { recursive: true, force: true });
 
   const invalidConfigs = [
-    '{ "rumdl": { "disable": ["NOPE"] } }',
-    '{ "prettier": {} }',
-    '{ "lychee": { "exclude": ["("] } }',
-    "{ not json",
-    '{ "vale": { "disable": ["Wenlab.Nope"] } }',
-    '{ "vale": { "disable": ["MD036"] } }',
-    '{ "fileNames": { "enabled": "yes" } }',
-    '{ "fileNames": { "other": true } }',
-    '{ "archiveLinks": { "enabled": "yes" } }',
-    '{ "archiveLinks": { "other": true } }',
-    '{ "archiveLinks": { "directoryNames": "archive" } }',
-    '{ "archiveLinks": { "directoryNames": [] } }',
-    '{ "archiveLinks": { "directoryNames": ["docs/archive"] } }',
-    '{ "archiveLinks": { "directoryNames": [".."] } }',
-    '{ "lineWrap": { "enabled": "yes" } }',
-    '{ "lineWrap": { "maxWidth": 0 } }',
-    '{ "lineWrap": { "maxWidth": "100" } }',
-    '{ "lineWrap": { "other": true } }',
-    '{ "exclude": "archive" }',
-    '{ "exclude": [""] }',
-    '{ "exclude": ["C:/outside"] }',
-    '{ "exclude": ["docs/../outside"] }',
+    "rumdl:\n  disable:\n    - NOPE",
+    "prettier: {}",
+    "lychee:\n  exclude:\n    - (",
+    "exclude: [docs",
+    "vale:\n  disable:\n    - Wenlab.Nope",
+    "vale:\n  disable:\n    - MD036",
+    'fileNames:\n  enabled: "yes"',
+    "fileNames:\n  other: true",
+    'archiveLinks:\n  enabled: "yes"',
+    "archiveLinks:\n  other: true",
+    "archiveLinks:\n  directoryNames: archive",
+    "archiveLinks:\n  directoryNames: []",
+    "archiveLinks:\n  directoryNames:\n    - docs/archive",
+    "archiveLinks:\n  directoryNames:\n    - ..",
+    'lineWrap:\n  enabled: "yes"',
+    "lineWrap:\n  maxWidth: 0",
+    'lineWrap:\n  maxWidth: "100"',
+    "lineWrap:\n  other: true",
+    "exclude: archive",
+    "exclude:\n  - ''",
+    "exclude:\n  - C:/outside",
+    "exclude:\n  - docs/../outside",
+    "exclude:\n  - docs\nexclude:\n  - specs",
+    "exclude: !wenlab\n  - docs",
+    "exclude:\n  - &name docs\n  - *name",
+    "---\nexclude:\n  - docs\n---\nexclude:\n  - specs\n",
   ];
   for (let index = 0; index < invalidConfigs.length; index += 1) {
     await writeFile(configPath, invalidConfigs[index]);
@@ -535,7 +1130,66 @@ try {
       `Invalid config message is missing: ${invalidConfigs[index]}`
     );
   }
-  console.log("PASS: invalid .wenlab/docs-audit.json values return ERROR");
+  console.log("PASS: invalid .wenlab/docs-audit.yaml values return ERROR");
+
+  const { project: legacyProject, id: legacyId } = await createTempProject("wenlab-legacy-config");
+  const legacyJsonConfig = path.join(legacyProject, ".wenlab", "docs-audit.json");
+  const legacyYamlConfig = path.join(legacyProject, ".wenlab", "docs-audit.yaml");
+  try {
+    await fs.mkdir(path.join(legacyProject, "docs"), { recursive: true });
+    await fs.mkdir(path.join(legacyProject, ".wenlab"), { recursive: true });
+    await initGit(legacyProject);
+    await writeFile(
+      path.join(legacyProject, "docs", "readme.md"),
+      "# 1. Readme\n\n**Overview**\n\nSee [the code](../src/app.cs).\n"
+    );
+
+    await writeFile(legacyJsonConfig, JSON.stringify({ exclude: ["docs"] }));
+    const legacyOnly = await invokeCase("legacy-json-only", path.join(legacyProject, "docs"));
+    assertEqual(legacyOnly.code, 1, "A lone legacy JSON config must not change the default rules");
+    assert(
+      !legacyOnly.summary.ProjectConfig.Found,
+      "A lone legacy JSON config must not be reported as found."
+    );
+    assert(
+      legacyOnly.summary.Files.some((file) => file === "docs/readme.md"),
+      "The legacy JSON exclude list must not filter the sample project."
+    );
+    console.log("PASS: a lone legacy JSON config is ignored and the default rules apply");
+
+    await writeFile(legacyJsonConfig, "{ not json");
+    const legacyInvalid = await invokeCase("legacy-json-invalid", path.join(legacyProject, "docs"));
+    assertEqual(
+      legacyInvalid.code,
+      1,
+      "Invalid legacy JSON content must not change the audit result"
+    );
+    assert(
+      !legacyInvalid.summary.ProjectConfig.Found,
+      "Invalid legacy JSON content must not be reported as found."
+    );
+    console.log("PASS: invalid legacy JSON content is ignored");
+
+    await writeFile(
+      legacyYamlConfig,
+      stringify({
+        rumdl: { disable: ["MD036"] },
+        lychee: { exclude: ["/src/"] },
+        vale: { disable: ["Wenlab.Quotes"] },
+      })
+    );
+    const legacyBoth = await invokeCase("legacy-json-and-yaml", path.join(legacyProject, "docs"));
+    assertEqual(legacyBoth.code, 0, "The YAML config should take effect beside legacy JSON");
+    assert(legacyBoth.summary.ProjectConfig.Found, "The YAML config should be reported as found.");
+    assert(
+      legacyBoth.summary.ProjectConfig.RumdlDisable.includes("MD036"),
+      "The YAML override beside legacy JSON was lost."
+    );
+    assertEqual(legacyBoth.code, 0, "Invalid legacy JSON content must not affect the YAML result");
+    console.log("PASS: YAML takes effect beside an invalid legacy JSON file");
+  } finally {
+    await cleanupTempProject(legacyProject, "wenlab-legacy-config", legacyId);
+  }
 } finally {
   await cleanupTempProject(project, "wenlab-audit-config", id);
 }

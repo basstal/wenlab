@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
+import { stringify } from "yaml";
 import {
   appendLog,
   createRuntime,
@@ -14,6 +15,13 @@ import {
   toPosixRelative,
   writeJson,
 } from "./audit-runtime.mjs";
+import {
+  assertInsideWorktree,
+  effectiveRoot,
+  locateWorktreeRoot,
+  sameResolvedPath,
+} from "./git-worktree.mjs";
+import { ConfigReadError, ConfigSyntaxError, readYamlConfig } from "./read-yaml-config.mjs";
 import { getAutoCorrectFindings, getCSpellFindings } from "./findings.mjs";
 import { getLineWrapFindings, LINE_WRAP_DEFAULT_MAX_WIDTH } from "./line-wrap.mjs";
 import { createReviewArtifacts, writeAuditDiagnosis } from "../review/review-artifacts.mjs";
@@ -123,9 +131,17 @@ async function readProjectAuditConfig(configPath, runtimeConfigRoot) {
 
   let data;
   try {
-    data = await readJson(configPath);
-  } catch {
-    throw new Error(`Invalid project audit config ${configPath}: not valid JSON.`);
+    data = await readYamlConfig(configPath);
+  } catch (failure) {
+    if (failure instanceof ConfigReadError || failure instanceof ConfigSyntaxError) {
+      throw new Error(`Invalid project audit config ${configPath}: ${failure.reason}`, {
+        cause: failure,
+      });
+    }
+    throw failure;
+  }
+  if (data === null) {
+    throw new Error(`Invalid project audit config ${configPath}: the file could not be read.`);
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new Error(`Invalid project audit config ${configPath}: the top level must be an object.`);
@@ -525,26 +541,6 @@ async function runValeAudit({
   return collected;
 }
 
-async function discoverGitRoot(runtime, scopeDirectory) {
-  const git = await runtime.resolveExecutable("git");
-  const result = await runtime.runProfiled({
-    command: git,
-    args: ["-C", scopeDirectory, "rev-parse", "--show-toplevel"],
-    timeoutSeconds: 30,
-    cwd: runtime.root,
-    tool: "orchestrator",
-    phase: "git-root",
-  });
-  const inGit = result.exitCode === 0 && !result.timedOut && Boolean(result.stdout.trim());
-  return {
-    git,
-    inGit,
-    docRoot: inGit
-      ? path.resolve(result.stdout.trim().split(/\r?\n/)[0])
-      : path.resolve(scopeDirectory),
-  };
-}
-
 function shouldSkipReport(file, reportRoot) {
   return isPathInside(reportRoot, file);
 }
@@ -629,35 +625,22 @@ export async function discoverAuditScope({ scopePath, reportRoot, runtime, onRoo
   }
   const scopeIsDirectory = await pathExists(scope, "directory");
   const scopeDirectory = scopeIsDirectory ? scope : path.dirname(scope);
-  const gitInfo = await discoverGitRoot(runtime, scopeDirectory);
-  const docRoot = gitInfo.docRoot;
-  const relativeScope = path.relative(docRoot, scope);
-  if (
-    relativeScope === ".." ||
-    relativeScope.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relativeScope)
-  ) {
-    throw new Error(`Path is outside its Git work tree: ${scope}`);
-  }
+  const gitInfo = await locateWorktreeRoot(scopeDirectory, {
+    git: await runtime.resolveExecutable("git"),
+    runProcess: (call) => runtime.runProfiled({ ...call, tool: "orchestrator", phase: "git-root" }),
+    cwd: runtime.root,
+  });
+  const docRoot = effectiveRoot(scopeDirectory, gitInfo);
+  const inGit = gitInfo.inGit;
+  assertInsideWorktree(scope, docRoot);
   const scanMode =
-    gitInfo.inGit &&
-    scopeIsDirectory &&
-    path
-      .resolve(scope)
-      .replace(/[\\/]+$/, "")
-      .toLowerCase() ===
-      path
-        .resolve(docRoot)
-        .replace(/[\\/]+$/, "")
-        .toLowerCase()
-      ? "git"
-      : "recursive";
+    inGit && scopeIsDirectory && sameResolvedPath(scope, docRoot) ? "git" : "recursive";
   if (onRoot) {
-    await onRoot({ scope, scopeIsDirectory, docRoot, inGit: gitInfo.inGit, scanMode });
+    await onRoot({ scope, scopeIsDirectory, docRoot, inGit, scanMode });
   }
   const settingsDirectory = path.join(docRoot, ".wenlab");
   const projectConfig = await readProjectAuditConfig(
-    path.join(settingsDirectory, "docs-audit.json"),
+    path.join(settingsDirectory, "docs-audit.yaml"),
     runtime.configRoot
   );
   const effectiveExcludes = getEffectiveExcludes(projectConfig);
@@ -1016,7 +999,7 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
         } else if (check === "cspell") {
           tool = await runtime.getNpmTool(check, "10.3.6");
           prefix = tool.prefix;
-          config = path.join(runtime.configRoot, "cspell.json");
+          config = path.join(runtime.configRoot, "cspell.yaml");
           const definitions = [];
           if (dictionaryInfo.ProjectFound && !dictionaryInfo.ProjectIsBase) {
             definitions.push({ name: "project", path: dictionaryInfo.Project, addWords: true });
@@ -1025,19 +1008,23 @@ export async function invokeDocsAudit(options = {}, overrides = {}) {
             definitions.push({ name: "extra", path: dictionaryInfo.Extra });
           }
           if (definitions.length) {
-            config = path.join(run, "cspell-config.json");
-            await writeJson(config, {
-              version: "0.2",
-              import: [path.join(runtime.configRoot, "cspell.json")],
-              dictionaryDefinitions: definitions,
-              dictionaries: definitions.map((definition) => definition.name),
-            });
+            config = path.join(run, "cspell-config.yaml");
+            await fs.writeFile(
+              config,
+              `${stringify({
+                version: "0.2",
+                import: [path.join(runtime.configRoot, "cspell.yaml")],
+                dictionaryDefinitions: definitions,
+                dictionaries: definitions.map((definition) => definition.name),
+              })}\n`,
+              "utf8"
+            );
           }
           args = ["lint", "--config", config, "--no-progress", "--no-summary"];
         } else if (check === "prettier") {
           tool = await runtime.getNpmTool(check, "3.9.9");
           prefix = tool.prefix;
-          config = path.join(runtime.configRoot, ".prettierrc.json");
+          config = path.join(runtime.configRoot, ".prettierrc.yaml");
           args = [
             "--check",
             "--config",

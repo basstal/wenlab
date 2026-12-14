@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { pathExists, readJson, sha256File, writeJson } from "../core/audit-runtime.mjs";
+import { pathExists, sha256File, writeJson } from "../core/audit-runtime.mjs";
+import { readYamlConfig } from "../core/read-yaml-config.mjs";
 import { getAutoCorrectFindings, getCSpellFindings } from "../core/findings.mjs";
 
 function toAuditCodeSpan(text) {
@@ -54,7 +55,7 @@ export async function createReviewArtifacts(summary, run, scope, timeoutSeconds,
   const requestPath = path.join(run, "prettier-preview-request.json");
   await writeJson(requestPath, {
     PreviewRoot: preview,
-    Config: path.join(runtime.configRoot, ".prettierrc.json"),
+    Config: path.join(runtime.configRoot, ".prettierrc.yaml"),
     IgnorePath: path.join(runtime.configRoot, ".prettierignore"),
     Files: plan,
   });
@@ -123,7 +124,11 @@ export async function createReviewArtifacts(summary, run, scope, timeoutSeconds,
       });
     }
   }
-  const beyondCompare = await readJson(path.join(runtime.configRoot, "beyond-compare.json"));
+  const beyondCompareConfig = path.join(runtime.configRoot, "beyond-compare.yaml");
+  const beyondCompare = await readYamlConfig(beyondCompareConfig);
+  if (!beyondCompare) {
+    throw new Error(`Missing Beyond Compare config: ${beyondCompareConfig}`);
+  }
   const nameFilters = (await pathExists(scope, "file")) ? path.basename(scope) : "*.md";
   const manifest = {
     Version: 1,

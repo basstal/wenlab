@@ -1,0 +1,7 @@
+exclude:
+  - archive
+  - specs
+archiveLinks:
+  enabled: true
+  directoryNames:
+    - archive

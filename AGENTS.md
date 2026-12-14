@@ -21,10 +21,12 @@
   - [`docs/文章类型路由.md`](docs/文章类型路由.md) — 判定一篇文档适用 L1、L2、L3 中的哪些规范
   - [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md) — 格式质量门禁的参数、检查内容、退出码与报告结构
   - [`docs/面向公网的依赖安装说明.md`](docs/面向公网的依赖安装说明.md) — 安装 npm 依赖、核对本机预置工具的版本
-  - `docs/archive/` — 已归档的历史文档，不代表当前规范，由 `.wenlab/docs-audit.json` 排除在格式质量门禁之外
+  - `docs/archive/` — 已归档的历史文档，不代表当前规范，由 `.wenlab/docs-audit.yaml` 排除在格式质量门禁之外
 - `.wenlab/` — 各检查工具与审阅包的基础配置，审阅任何项目时都从这里读取；同时也是 wenlab 仓库自身的项目级审计配置。其他项目的配置放在各自根目录的 `.wenlab/` 下
   - `.wenlab/dictionary.txt` — CSpell 词典，审阅任何项目时都作为兜底词典加载
-  - `.wenlab/docs-audit.json` — 项目级审计配置，字段见 [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md#项目级配置)
+  - `.wenlab/docs-audit.yaml` — 项目级审计配置，字段见 [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md#项目级配置)
+  - `.wenlab/l3.yaml` — 项目级 L3 指针，字段示例见 [`templates/init/l3.yaml`](templates/init/l3.yaml)，
+    合用规则见 [`docs/文章类型路由.md`](docs/文章类型路由.md#项目-l3-与当次约束的合用)
 - `.agents/skills/` — 存放供 Agent 宿主加载的 Agent Skills，本仓库不提供安装步骤
   - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对文件、目录或 Git 项目做格式质量与内容质量审阅
   - `.agents/skills/wenlab-docs-diagnose/SKILL.md` — 针对缺陷描述核对文档并查找适用条文；未覆盖时提出规范建议
@@ -35,13 +37,15 @@
 - `GOAL.md` — 当前仓库目标清单
 - `src/` — Markdown 审计工具：格式质量门禁入口与各功能模块
   - `src/local-gate.mjs`、`remote-gate.mjs` — 本地格式质量门禁与远程格式质量门禁的入口
+  - `src/init.mjs` — 在目标仓库初始化 `.wenlab/` 模板：`l3.yaml`、`docs-audit.yaml` 与 `dictionary.txt`，
+    已有文件逐字节保留。模板在 `templates/init/` 下
   - `src/cli/` — 命令行参数解析与门禁调用
   - `src/core/` — 审计编排、运行时与诊断解析，编排入口为 `docs-audit.mjs`
   - `src/formatting/` — Prettier 检查、修复预览、共用配置与斜体插件
   - `src/review/` — 诊断报告、审阅包与 Beyond Compare 比对
   - `src/environment/check-dependencies.mjs` — 检测 Node.js、Git、npm 依赖和本机原生工具
-  - `src/context/get-audit-context.mjs` — 为 Skill 获取审计范围、文档清单和写作规范路径
-- `tests/` — 编排契约、真实工具、审阅包、词典与项目配置测试
+  - `src/context/get-audit-context.mjs` — 为 Skill 获取审计范围、文档清单、写作规范路径和项目 L3 逐篇结果
+- `tests/` — 编排契约、真实工具、审阅包、词典、项目配置与初始化测试
 - `bin/` — 本机原生检查工具，优先于 PATH 查找
 - `package.json`、`package-lock.json` — npm 依赖声明与锁文件，在仓库根目录安装依赖
 - `.tmp/` — 临时文件、一次性脚本，以及格式质量门禁与测试的报告输出
@@ -67,7 +71,7 @@ node ./src/local-gate.mjs -Path .
 ### 修改审计编排或门禁入口后
 
 修改 `docs-audit.mjs` 或格式质量门禁入口时，运行全套回归。
-`npm test` 依次运行编排契约、真实工具、审阅包、词典和项目配置五个测试。
+`npm test` 依次运行编排契约、真实工具、审阅包、词典、项目配置和初始化六个测试。
 
 ```text
 npm test
@@ -75,10 +79,18 @@ npm test
 
 ### 修改项目审计配置或审计上下文后
 
-修改 `.wenlab/docs-audit.json` 或 `src/context/get-audit-context.mjs` 时运行：
+修改 `.wenlab/docs-audit.yaml`、`.wenlab/l3.yaml` 或 `src/context/get-audit-context.mjs` 时运行：
 
 ```text
 node ./tests/test-project-config.mjs
+```
+
+### 修改初始化命令后
+
+修改 `src/init.mjs` 或 `templates/init/` 时运行：
+
+```text
+node ./tests/test-init.mjs
 ```
 
 ### 修改拼写词典后

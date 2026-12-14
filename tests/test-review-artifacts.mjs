@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { invokeDocsAudit } from "../src/core/docs-audit.mjs";
+import { readYamlConfig } from "../src/core/read-yaml-config.mjs";
 import {
   assert,
   assertEqual,
@@ -70,6 +71,25 @@ try {
   const manifest = JSON.parse(await fs.readFile(path.join(firstRun, "comparison.json"), "utf8"));
   assertEqual(manifest.NameFilters, "*.md", "Directory comparison filter");
   assertEqual(manifest.Files.length, 2, "Comparison manifest file count");
+  const beyondCompareConfig = path.join(repoRoot, ".wenlab", "beyond-compare.yaml");
+  const beyondCompareJson = path.join(repoRoot, ".wenlab", "beyond-compare.json");
+  const configuredExecutable = (await readYamlConfig(beyondCompareConfig))?.executable;
+  assert(
+    typeof configuredExecutable === "string" && configuredExecutable.length > 0,
+    "Audit config fixture beyond-compare.yaml must define an executable"
+  );
+  assertEqual(
+    manifest.BeyondCompareExecutable,
+    configuredExecutable,
+    "Review manifest must carry the executable from beyond-compare.yaml"
+  );
+  assert(
+    !(await fs.stat(beyondCompareJson).then(
+      () => true,
+      () => false
+    )),
+    "Legacy .wenlab/beyond-compare.json must be removed"
+  );
   assert(
     await fs.stat(path.join(firstRun, "open-comparison.mjs")).then(
       () => true,
@@ -126,8 +146,8 @@ try {
   );
   await writeFile(path.join(archiveScope, "ARCHIVE", "old.md"), "# 1. Old\n\nText.\n");
   await writeFile(
-    path.join(archiveScope, ".wenlab", "docs-audit.json"),
-    JSON.stringify({ exclude: ["archive"], archiveLinks: { directoryNames: ["archive"] } })
+    path.join(archiveScope, ".wenlab", "docs-audit.yaml"),
+    "exclude:\n  - archive\narchiveLinks:\n  enabled: true\n  directoryNames:\n    - archive\n"
   );
   const archiveReports = testReportPath("archive-links");
   const archiveCode = await invokeDocsAudit({

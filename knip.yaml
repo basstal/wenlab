@@ -1,0 +1,25 @@
+"$schema": "https://unpkg.com/knip@6/schema.json"
+entry:
+  - "src/local-gate.mjs"
+  - "src/remote-gate.mjs"
+  - "src/init.mjs"
+  - "src/context/get-audit-context.mjs"
+  - "src/environment/check-dependencies.mjs"
+  - "src/formatting/check-markdown.mjs"
+  - "src/formatting/format-previews.mjs"
+  - "src/formatting/prettier-plugin-asterisk-emphasis.mjs"
+  - "src/review/open-comparison.mjs"
+  - "tests/test-*.mjs"
+  - "tools/*.mjs"
+project:
+  - "src/**/*.mjs"
+  - "tests/**/*.mjs"
+  - "tools/**/*.mjs"
+  - "*.mjs"
+ignoreIssues:
+  # project-l3.mjs 的公共导出供后续文档 Skill 接入（T015–T017），
+  # 在 Skill 引入消费者前暂时无视该文件的未使用导出。
+  "src/context/project-l3.mjs":
+    - exports
+ignoreDependencies:
+  - "cspell"

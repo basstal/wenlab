@@ -21,6 +21,7 @@ const testFiles = [
   "test-review-artifacts.mjs",
   "test-project-dictionary.mjs",
   "test-project-config.mjs",
+  "test-init.mjs",
 ].map((file) => path.join(here, file));
 
 const args = [

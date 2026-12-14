@@ -498,7 +498,15 @@ console.log(
     await writeFile(path.join(project, ".gitignore"), "忽略.md\n");
     await writeFile(path.join(project, "保留.md"), "# 保留\n\n正文。\n");
     await writeFile(path.join(project, "已删除规范.md"), "# 已删除\n\n正文。\n");
-    const added = await run("git", ["-C", project, "add", "--", ".gitignore", "保留.md", "已删除规范.md"]);
+    const added = await run("git", [
+      "-C",
+      project,
+      "add",
+      "--",
+      ".gitignore",
+      "保留.md",
+      "已删除规范.md",
+    ]);
     assertEqual(added.code, 0, `git add failed: ${added.stderr}`);
     const committed = await run("git", [
       "-C",
