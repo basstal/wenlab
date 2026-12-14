@@ -32,7 +32,7 @@
 
 **Rationale**: 本机已验证该版本的文档解析接口和错误行为，可保持已锁定制品。
 在读取阶段区分真正缺失和无法访问，避免将配置错误当作未配置。
-初始化通过打包的注释模板说明字段，项目审计模板保留默认规则。
+初始化通过 `.wenlab/` 内带注释的源文件说明字段；本仓库活动配置与对外模板合一维护。
 
 **Alternatives considered**: 手写解析器难以覆盖 YAML 类型和语法边界。
 直接依赖其他包安装时碰巧带入的解析器会使运行环境依赖间接依赖布局。
@@ -51,49 +51,48 @@
 **Alternatives considered**: 将一个 L3 文件挂在整个范围上下文上无法表达未命中和嵌套仓库。
 从 wenlab 安装位置加载 L3 会把工具仓库约定带入其他项目。
 
-## 初始化与已有文件保护
+## 初始化源模板：使用本仓库 `.wenlab/`
 
-**Decision**: 从当前 Git 工作树定位仓库根。使用 Node.js 内置文件操作创建固定的模板清单，
-对文件使用独占创建或独占复制，并核对目标目录解析后的路径是否位于目标仓库。
-直接运行 `init` 时以报告列出已创建、已保留和失败项。
-初始化源模板放在仓库根 `templates/init/`，由 `src/init.mjs` 相对定位读取。
+**Decision**: `src/init.mjs` 从 wenlab 工具仓库根目录的 `.wenlab/` 读取固定产物清单
+（`l3.yaml`、`docs-audit.yaml`、`dictionary.txt`），独占复制到目标仓库同名路径。
+将现有 `templates/init/` 中的字段与用法注释写回本仓库 `.wenlab/` 对应文件后，删除 `templates/init/`。
+复制前必须确认每个源文件在 `.wenlab/` 中以普通文件存在且可读；任一缺失或不可读时，
+初始化失败，明确报告缺失路径，并要求先在本仓库 `.wenlab/` 对应位置提供模板。
+后续若增加初始化产物，同样以 `.wenlab/<文件名>` 为唯一源，遵守同一缺失报错规则。
+本仓库 `.wenlab/` 中未列入产物清单的其他工具配置（如 Prettier、Vale、rumdl）不随 init 复制。
 
-**Rationale**: 初始化可独立于安装依赖运行。写入端使用工具自带的中性模板，
-避免把 wenlab 自己的目录排除或作者本机的 Beyond Compare 路径带入目标项目。
-已有文件保留逐字节原样，部分创建失败后可重跑。
+直接运行 `init` 时以报告列出已创建、已保留和失败项。目标侧已有文件逐字节保留。
 
-**Alternatives considered**: 复制当前工具仓库的 `.wenlab/` 会带入仓库专用设置。
-先检查再普通写入会在并发初始化时留下覆盖窗口。
-
-## 仓库级模板目录布局
-
-**Decision**: `src/` 只保留可执行源码与模块。仓库级静态模板统一放在根目录 `templates/`：
-将现有 `template/` 改名为 `templates/`，并把原 `src/templates/init/` 迁入 `templates/init/`；
-原 `template/template.md` 变为 `templates/template.md`。`src/init.mjs` 通过
-`path.join(here, "..", "templates", "init")` 读取初始化模板。文档 Skill 中指向问题条目格式的
-相对路径改为仓库根 `templates/template.md`。
-
-不并入仓库根 `templates/` 的目录：
-
-| 保留位置 | 原因 |
-| -------- | ---- |
-| `.agents/skills/*/templates/` | Skill 固定产出模板，按 skill 目录相对加载（separate-skill-template 约定） |
-| `.specify/templates/` | Spec Kit 基础设施与解析栈，不属于 wenlab 业务模板 |
-
-**Rationale**: 把可执行代码与静态模板资产分开，避免 `src/` 混入非源码文件；
-沿用已有根目录 `template/` 作为归宿并统一复数命名 `templates/`，与常见仓库约定一致。
-Skill / Spec Kit 模板有各自解析约定，强行合并会破坏相对路径与工具链。
+**Rationale**: 单一事实来源，避免「中性模板目录」与「本仓库真实配置」双轨漂移；
+注释写回后，维护者只改 `.wenlab/` 即可同时更新本仓行为与对外模板。
+源缺失硬失败防止 silent 空产物或回退到已删除的 `templates/init/`。
 
 **Alternatives considered**:
-- 继续放在 `src/templates/`：与「src 只保留源码」冲突，且 init 模板与源码生命周期不同。
-- 新建并列的 `template/` 与 `src/templates/` 双目录：命名重复，引用易漂移。
-- 把 Skill 内模板也搬到仓库根：破坏 skill 自包含与 relative 引用约定。
+- 继续使用 `templates/init/` 中性模板：与本次明确要求冲突，且已观察到注释与活动配置分裂。
+- 复制整个 `.wenlab/` 目录树：会带入 Beyond Compare 可执行路径等本机专用配置，超出 init 产物清单。
+- 源缺失时静默跳过该项：目标仓库会缺文件，Skill 与门禁行为不一致。
+
+**取舍说明**: 目标仓库将获得与 wenlab 本仓库当前活动内容一致的审计排除、词典词条等。
+这是刻意选择；若需更「空」的默认值，应先改本仓库 `.wenlab/` 中对应文件，再发布/运行 init。
+
+## 仓库级其他模板
+
+**Decision**: 内容质量问题条目格式继续放在 `templates/template.md`，不迁入 `.wenlab/`，也不参与 init。
+`.agents/skills/*/templates/` 与 `.specify/templates/` 仍留在各自目录。
+
+**Rationale**: 问题条目格式是 Skill 报告模板，不是目标仓库 `.wenlab/` 运行配置；
+Skill / Spec Kit 模板有各自解析约定，强行并入 `.wenlab/` 会破坏相对路径与工具链。
+
+**Alternatives considered**:
+- 把 `templates/template.md` 也放进 `.wenlab/`：混淆「目标项目配置」与「工具报告格式」。
+- 恢复 `src/templates/`：与「src 只保留源码」冲突。
 
 ## Skill 内执行 init 与文档边界
 
 **Decision**: 所有会读取目标仓库 `.wenlab` 项目配置的文档 Skill（至少 write / audit / diagnose）
 在发现所需初始化产物缺失时，直接调用同一 `src/init.mjs`（或等价入口），无需事先征得用户同意。
-Skill 本职输出不必罗列 init 创建/保留项。init 失败则停止依赖该配置的本职步骤，报告原因与路径，禁止静默降级。
+Skill 本职输出不必罗列 init 创建/保留项。init 失败（含源模板缺失）则停止依赖该配置的本职步骤，
+报告原因与路径，禁止静默降级。
 面向使用者的入口（至少 `README.md` 与 `docs/格式质量门禁说明.md`）禁止介绍手动运行 init；
 `AGENTS.md`、验证指南与测试可保留命令位置与回归方式。
 

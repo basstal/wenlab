@@ -25,7 +25,7 @@
 - `.wenlab/` — 各检查工具与审阅包的基础配置，审阅任何项目时都从这里读取；同时也是 wenlab 仓库自身的项目级审计配置。其他项目的配置放在各自根目录的 `.wenlab/` 下
   - `.wenlab/dictionary.txt` — CSpell 词典，审阅任何项目时都作为兜底词典加载
   - `.wenlab/docs-audit.yaml` — 项目级审计配置，字段见 [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md#项目级配置)
-  - `.wenlab/l3.yaml` — 项目级 L3 指针，字段示例见 [`templates/init/l3.yaml`](templates/init/l3.yaml)，
+  - `.wenlab/l3.yaml` — 项目级 L3 指针，字段示例见 [`.wenlab/l3.yaml`](.wenlab/l3.yaml)，
     合用规则见 [`docs/文章类型路由.md`](docs/文章类型路由.md#项目-l3-与当次约束的合用)
 - `.agents/skills/` — 存放供 Agent 宿主加载的 Agent Skills，本仓库不提供安装步骤
   - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对文件、目录或 Git 项目做格式质量与内容质量审阅
@@ -37,8 +37,8 @@
 - `GOAL.md` — 当前仓库目标清单
 - `src/` — Markdown 审计工具：格式质量门禁入口与各功能模块
   - `src/local-gate.mjs`、`remote-gate.mjs` — 本地格式质量门禁与远程格式质量门禁的入口
-  - `src/init.mjs` — 在目标仓库初始化 `.wenlab/` 模板：`l3.yaml`、`docs-audit.yaml` 与 `dictionary.txt`，
-    已有文件逐字节保留。模板在 `templates/init/` 下
+  - `src/init.mjs` — 在目标仓库初始化 `.wenlab/` 模板时，从本仓库 `.wenlab/l3.yaml`、
+    `.wenlab/docs-audit.yaml` 与 `.wenlab/dictionary.txt` 复制，已有目标文件逐字节保留
   - `src/cli/` — 命令行参数解析与门禁调用
   - `src/core/` — 审计编排、运行时与诊断解析，编排入口为 `docs-audit.mjs`
   - `src/formatting/` — Prettier 检查、修复预览、共用配置与斜体插件
@@ -87,7 +87,7 @@ node ./tests/test-project-config.mjs
 
 ### 修改初始化命令后
 
-修改 `src/init.mjs` 或 `templates/init/` 时运行：
+修改 `src/init.mjs`、`.wenlab/l3.yaml`、`.wenlab/docs-audit.yaml` 或 `.wenlab/dictionary.txt` 时运行：
 
 ```text
 node ./tests/test-init.mjs

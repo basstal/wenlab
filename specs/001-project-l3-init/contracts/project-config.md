@@ -44,20 +44,26 @@ YAML 使用 UTF-8、单文档映射和普通标量或列表。
 重复键、未知键、标签、别名、多个文档及无效类型作为配置错误处理。
 仓库自有的文件读取区分缺失文件、无效配置和读取失败。
 
-## 仓库级模板路径
+## 初始化源模板路径
 
-wenlab 工具仓库内，初始化与共享条目格式的源模板固定为：
+wenlab 工具仓库内，初始化源模板与本仓库运行配置为同一组文件：
 
 ```text
-<wenlab>/templates/init/l3.yaml
-<wenlab>/templates/init/docs-audit.yaml
-<wenlab>/templates/init/dictionary.txt
-<wenlab>/templates/template.md
+<wenlab>/.wenlab/l3.yaml
+<wenlab>/.wenlab/docs-audit.yaml
+<wenlab>/.wenlab/dictionary.txt
 ```
 
-`src/init.mjs` 必须从 `<wenlab>/templates/init/` 读取初始化源文件，禁止再从 `src/templates/` 读取。
-文档 Skill 引用问题条目格式时使用 `<wenlab>/templates/template.md`（相对 skill 目录换算路径）。
-`.agents/skills/*/templates/` 与 `.specify/templates/` 不属于本契约的仓库级模板清单。
+`src/init.mjs` 必须从 `<wenlab>/.wenlab/` 读取上述源文件，禁止从 `templates/init/` 或 `src/templates/` 读取。
+复制前必须确认每个源路径存在且为普通可读文件；缺失时退出码非零，输出须标明
+「初始化未完成」、缺失的 `.wenlab/<文件名>` 路径，并要求先在本仓库对应位置提供模板。
+后续新增 init 产物时，同样以 `<wenlab>/.wenlab/<文件名>` 为唯一源，遵守同一缺失报错规则。
+
+非 init 产物：文档 Skill 引用问题条目格式时使用 `<wenlab>/templates/template.md`。
+`.agents/skills/*/templates/` 与 `.specify/templates/` 不属于本契约的 init 源清单。
+
+源文件须含足以指导填写的注释（由原 `templates/init/` 注释写回），并允许携带本仓库当前活动配置内容；
+目标仓库新建文件时获得与源文件逐字节一致的副本。
 
 ## 初始化命令
 
@@ -67,13 +73,12 @@ node <wenlab>/src/init.mjs
 
 从目标 Git 工作树的任意目录运行，使用 Git 返回的工作树根目录。
 创建缺失的 `.wenlab/l3.yaml`、`.wenlab/docs-audit.yaml` 与 `.wenlab/dictionary.txt`。
-源内容来自上一节的 `templates/init/`。
-审计模板使用默认规则，词表可直接按每行一个词填写。
-内置模板注释解释字段、取值与示例，并说明如何验证配置是否生效。
+源内容来自上一节的 `<wenlab>/.wenlab/`。
+内置注释解释字段、取值与示例，并说明如何验证配置是否生效。
 
 已存在的目标文件保持原样。旧 JSON 也保留原样，存在旧 JSON 时仍补齐缺失的 YAML 模板。
-成功退出码为 0，输出创建项和保留项。目标位置冲突、Git 工作树无法定位或写入失败时退出码非零，
-并报告失败路径、原因和已完成项目。退出后可重跑补齐缺项。
+成功退出码为 0，输出创建项和保留项。目标位置冲突、Git 工作树无法定位、源模板缺失或写入失败时退出码非零，
+并报告失败路径、原因和已完成项目。退出后可重跑补齐缺项（源模板须先补齐）。
 
 **文档边界**: 面向使用者的入口（至少 `README.md` 与 `docs/格式质量门禁说明.md`）
 禁止介绍如何手动运行本命令。`AGENTS.md`、本契约、验证指南与测试可以保留命令位置与回归方式。
@@ -89,7 +94,7 @@ node <wenlab>/src/init.mjs
 | 调用方式 | 在目标仓库工作树内执行同一 `src/init.mjs`（工作目录可为仓库内任意目录）。 |
 | 用户确认 | 无需事先征得同意。                                                   |
 | 成功后续 | 继续本职流程。本职输出不必罗列 init 创建或保留了哪些文件。           |
-| 失败后续 | 停止依赖该配置的本职步骤；报告失败原因与涉及路径；标明初始化未完成。 |
+| 失败后续 | 停止依赖该配置的本职步骤；报告失败原因与涉及路径（含源模板缺失）；标明初始化未完成。 |
 | 禁止     | 静默按「已配置」或「已降级为未配置」继续依赖该配置的步骤。           |
 
 直接运行初始化命令时，仍按上一节列出创建与保留项（供验收与回归）。

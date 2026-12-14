@@ -8,13 +8,17 @@ import { locateWorktreeRoot } from "./core/git-worktree.mjs";
 const PRODUCT_NAMES = ["l3.yaml", "docs-audit.yaml", "dictionary.txt"];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const templateDirectory = path.join(here, "..", "templates", "init");
+// Init 唯一源模板为本仓库 `.wenlab/`，不再读取 `templates/init/`。
+const templateDirectory = path.join(here, "..", ".wenlab");
 
 /**
  * Place one initialization product under `.wenlab`.
  *
  * Existing regular files are preserved byte-for-byte; a directory occupying a
  * product path is reported as a failure of that item so a later run can retry.
+ * Before copying, the single source in this repo's `.wenlab/` must exist as a
+ * regular readable file; otherwise that item fails without creating anything
+ * and a later run can retry once the template is provided at that path.
  * Returns `{ status: "created" | "preserved" | "failed", label, reason? }`.
  */
 function placeProduct(settingsDirectory, name) {
@@ -32,6 +36,35 @@ function placeProduct(settingsDirectory, name) {
     }
   }
   const source = path.join(templateDirectory, name);
+  let sourceStats;
+  try {
+    sourceStats = fs.statSync(source);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return {
+        status: "failed",
+        label,
+        reason: `${label} 源缺失：请先在 .wenlab/ 对应路径提供模板`,
+      };
+    }
+    return { status: "failed", label, reason: `${label} 源无法检查: ${error.message}` };
+  }
+  if (!sourceStats.isFile()) {
+    return {
+      status: "failed",
+      label,
+      reason: `${label} 源不是普通文件：请先在 .wenlab/ 对应路径提供模板`,
+    };
+  }
+  try {
+    fs.accessSync(source, fs.constants.R_OK);
+  } catch {
+    return {
+      status: "failed",
+      label,
+      reason: `${label} 源不可读：请先在 .wenlab/ 对应路径提供模板`,
+    };
+  }
   try {
     // Exclusive copy: never overwrite a file created concurrently.
     fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);

@@ -287,6 +287,61 @@ try {
   console.log(
     `PASS: init writes through an external directory ${linkType} and re-runs are byte-stable`
   );
+
+  // 源模板为 wenlab 仓库 .wenlab/：新建产物必须与本仓库 .wenlab/ 同名源文件逐字节一致。
+  const sourced = await makeProject("wenlab-init-wenlab-source");
+  await initGit(sourced);
+  await assertProductsCreated(sourced, await runInit(sourced));
+  for (const rel of initProducts) {
+    const name = rel.split("/").at(-1);
+    const sourceHash = await fileHash(path.join(repoRoot, ".wenlab", name));
+    assert(sourceHash, `wenlab .wenlab/${name} must exist and be readable as the init source`);
+    assertEqual(
+      await fileHash(path.join(sourced, ...rel.split("/"))),
+      sourceHash,
+      `init-created ${rel} must be byte-identical to the wenlab .wenlab/${name} source`
+    );
+  }
+  console.log("PASS: init-created products are byte-identical to the wenlab .wenlab/ sources");
+
+  // 源缺失硬失败：临时复制工具仓库的 src/、.wenlab/ 与 templates/，删掉 .wenlab/l3.yaml 后，
+  // 用复制出的 init 初始化新仓库；必须非零退出、点名缺失源并要求先提供模板，且不得回退 templates/init/。
+  const toolCopy = await makeProject("wenlab-init-tool-mini");
+  await fs.cp(path.join(repoRoot, "src"), path.join(toolCopy, "src"), { recursive: true });
+  await fs.cp(path.join(repoRoot, "templates"), path.join(toolCopy, "templates"), {
+    recursive: true,
+  });
+  await fs.cp(path.join(repoRoot, ".wenlab"), path.join(toolCopy, ".wenlab"), { recursive: true });
+  await fs.rm(path.join(toolCopy, ".wenlab", "l3.yaml"), { force: true });
+  const missingSource = await makeProject("wenlab-init-missing-source");
+  await initGit(missingSource);
+  const missingResult = await run(process.execPath, [path.join(toolCopy, "src", "init.mjs")], {
+    cwd: missingSource,
+  });
+  const missingOutput = outputText(missingResult);
+  assert(
+    missingResult.code !== 0,
+    "init must exit non-zero when the .wenlab/l3.yaml source is missing"
+  );
+  assert(
+    mentions(missingOutput, "初始化未完成"),
+    "init output must state that initialization is incomplete"
+  );
+  assert(
+    mentions(missingOutput, ".wenlab/l3.yaml"),
+    "init output must name the missing .wenlab/l3.yaml source path"
+  );
+  assert(
+    mentions(missingOutput, "提供"),
+    "init output must require providing the missing template first"
+  );
+  assert(
+    !(await fileExists(path.join(missingSource, ".wenlab", "l3.yaml"))),
+    "init must not fall back to templates/init/ when the .wenlab source is missing"
+  );
+  console.log(
+    "PASS: a missing .wenlab/ source hard-fails init without falling back to templates/init/"
+  );
 } finally {
   for (const { project, prefix, id } of createdProjects) {
     await cleanupTempProject(project, prefix, id);
