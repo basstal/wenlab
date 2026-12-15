@@ -100,10 +100,15 @@ try {
     0,
     "Audit context must not add a default exclusion"
   );
+  assert(
+    Array.isArray(defaultContextJson.Specifications.L1) &&
+      defaultContextJson.Specifications.L1.length === 0,
+    "Without -ArticleType the audit context must report an empty L1 array"
+  );
   assertEqual(
-    path.basename(defaultContextJson.Specifications.L1),
-    "通用写作规范.md",
-    "Audit context must point L1 at the general writing specification"
+    defaultContextJson.Specifications.L2,
+    null,
+    "Without -ArticleType the audit context must report a null L2"
   );
   assert(
     !Object.hasOwn(defaultContextJson.Specifications, "L3Project"),
@@ -177,42 +182,74 @@ try {
     "Wenlab context must list markdown files without an L3 specification"
   );
   const syntheticRoot = path.join(project, "synthetic-wenlab");
-  const missingSpec = await run(process.execPath, [
+  const missingRoute = await run(process.execPath, [
     path.join(repoRoot, "src", "context", "get-audit-context.mjs"),
     "-Path",
     path.join(project, "docs"),
     "-WenlabRoot",
     syntheticRoot,
   ]);
-  assertEqual(missingSpec.code, 2, "Missing L1 specification should fail");
+  assertEqual(
+    missingRoute.code,
+    2,
+    "A -WenlabRoot without docs/文章类型路由.md should fail closed"
+  );
   assert(
-    missingSpec.stderr.includes("pass -WenlabRoot"),
-    "Missing L1 should tell the caller to pass -WenlabRoot"
+    missingRoute.stderr.includes("pass -WenlabRoot"),
+    "A missing article type route must tell the caller to pass -WenlabRoot"
+  );
+  await writeFile(
+    path.join(syntheticRoot, "docs", "文章类型路由.md"),
+    [
+      "# 文章类型路由",
+      "",
+      "# L1",
+      "",
+      "| 文章类型 | L1 规范 |",
+      "| --- | --- |",
+      "| README.md | [通用写作规范](rules/l1/通用写作规范.md) |",
+      "",
+      "# L2",
+      "",
+      "| 文章类型 | L2 规范 |",
+      "| --- | --- |",
+      "| README.md | 无 |",
+      "",
+    ].join("\n")
   );
   await writeFile(
     path.join(syntheticRoot, "docs", "rules", "l1", "通用写作规范.md"),
     "# 规范\n\n- **必须**：保留语义。\n"
   );
-  const l1Only = await run(process.execPath, [
+  const noType = await run(process.execPath, [
     path.join(repoRoot, "src", "context", "get-audit-context.mjs"),
     "-Path",
     path.join(project, "docs"),
     "-WenlabRoot",
     syntheticRoot,
   ]);
-  assertEqual(l1Only.code, 0, `L1 without L3 should succeed: ${l1Only.stderr}`);
-  const l1OnlyJson = JSON.parse(l1Only.stdout);
+  assertEqual(
+    noType.code,
+    0,
+    `A synthetic -WenlabRoot without -ArticleType should succeed: ${noType.stderr}`
+  );
+  const noTypeJson = JSON.parse(noType.stdout);
   assert(
-    !Object.hasOwn(l1OnlyJson.Specifications, "L3Project"),
+    Array.isArray(noTypeJson.Specifications.L1) && noTypeJson.Specifications.L1.length === 0,
+    "Without -ArticleType the audit context must report an empty L1 array"
+  );
+  assertEqual(noTypeJson.Specifications.L2, null, "Without -ArticleType L2 must be null");
+  assert(
+    !Object.hasOwn(noTypeJson.Specifications, "L3Project"),
     "An L1-only context must not leave the removed L3Project field"
   );
   assert(
-    Array.isArray(l1OnlyJson.ProjectL3) &&
-      l1OnlyJson.ProjectL3.length === l1OnlyJson.MarkdownFiles.length,
+    Array.isArray(noTypeJson.ProjectL3) &&
+      noTypeJson.ProjectL3.length === noTypeJson.MarkdownFiles.length,
     "L1-only context must still report one project L3 result per document"
   );
   assert(
-    l1OnlyJson.MarkdownFiles.includes("docs/readme.md"),
+    noTypeJson.MarkdownFiles.includes("docs/readme.md"),
     "Context must still list markdown files when no L3 pointer exists"
   );
   console.log("PASS: audit context has no built-in archive exclusion");
@@ -738,6 +775,306 @@ try {
     await cleanupTempProject(plainRepo, "wenlab-l3-plain", plainId);
   }
   console.log("PASS: project L3 context regression scenarios");
+
+  // ---- Multi-L1 routing context regression (T002) ----
+  // Synthetic wenlab roots live under the routeProject temp directory and are
+  // removed by the inner finally; they never touch src/ or docs/.
+
+  const multiL1Rules = "# 规范\n\n- **必须**：保留语义。\n";
+  const { project: routeProject, id: routeId } = await createTempProject("wenlab-multi-l1-routes");
+  try {
+    const writeRouteDoc = (root, route) =>
+      writeFile(path.join(root, "docs", "文章类型路由.md"), route);
+    const routeContext = (root, args) => runContext(["-WenlabRoot", root, ...args]);
+    const expectedAbs = (root, ...segments) => path.join(root, "docs", ...segments).toLowerCase();
+
+    // Scenario A: a fully valid route with multi-L1, single-L1, zero-L1 and
+    // L1-only rows so each -ArticleType lookup can succeed.
+    const scenarioA = path.join(routeProject, "scenario-a");
+    const scenarioADocs = path.join(scenarioA, "docs");
+    await writeFile(
+      path.join(scenarioADocs, "rules", "l1", "通用写作规范.md"),
+      multiL1Rules
+    );
+    await writeFile(
+      path.join(scenarioADocs, "rules", "l1", "当前有效文档写作规范.md"),
+      multiL1Rules
+    );
+    await writeFile(
+      path.join(scenarioADocs, "rules", "l2", "READMEmd写作规范.md"),
+      multiL1Rules
+    );
+    await writeFile(
+      path.join(scenarioADocs, "rules", "l2", "剪藏写作规范.md"),
+      multiL1Rules
+    );
+    await writeFile(path.join(scenarioA, "样例.md"), "# 1. 样例\n\nNone.\n");
+    await writeFile(path.join(scenarioA, "剪藏样例.md"), "# 1. 剪藏样例\n\nNone.\n");
+    await writeRouteDoc(
+      scenarioA,
+      [
+        "# 文章类型路由",
+        "",
+        "# L1",
+        "",
+        "| 文章类型 | L1 规范 |",
+        "| --- | --- |",
+        "| README.md | [通用写作规范](rules/l1/通用写作规范.md)<br>[当前有效文档写作规范](rules/l1/当前有效文档写作规范.md) |",
+        "| 剪藏 | [通用写作规范](rules/l1/通用写作规范.md) |",
+        "| SKILL.md、Agent Skill | 无 |",
+        "| 项目计划、项目设计文档 | 无 |",
+        "| 投资分析 | [通用写作规范](rules/l1/通用写作规范.md) |",
+        "",
+        "# L2",
+        "",
+        "| 文章类型 | L2 规范 |",
+        "| --- | --- |",
+        "| README.md | [README.md 写作规范](rules/l2/READMEmd写作规范.md) |",
+        "| 剪藏 | [剪藏写作规范](rules/l2/剪藏写作规范.md) |",
+        "| SKILL.md、Agent Skill | 无 |",
+        "| 项目计划、项目设计文档 | 无 |",
+        "| 投资分析 | 无 |",
+        "",
+      ].join("\n")
+    );
+
+    const readme = await routeContext(scenarioA, [
+      "-Path",
+      scenarioADocs,
+      "-ArticleType",
+      "README.md",
+    ]);
+    assertEqual(readme.code, 0, `README multi-L1 context failed: ${readme.stderr}`);
+    const readmeJson = JSON.parse(readme.stdout);
+    assert(
+      Array.isArray(readmeJson.Specifications.L1) && readmeJson.Specifications.L1.length === 2,
+      "README.md must resolve to a two-element L1 array"
+    );
+    assertEqual(
+      readmeJson.Specifications.L1.map((entry) => entry.toLowerCase()).join("|"),
+      [
+        expectedAbs(scenarioA, "rules", "l1", "通用写作规范.md"),
+        expectedAbs(scenarioA, "rules", "l1", "当前有效文档写作规范.md"),
+      ].join("|"),
+      "L1 array must preserve the top-to-bottom route declaration order"
+    );
+    assertEqual(
+      readmeJson.Specifications.L2.toLowerCase(),
+      expectedAbs(scenarioA, "rules", "l2", "READMEmd写作规范.md"),
+      "README.md must resolve its L2 specification"
+    );
+    console.log(
+      "PASS: a two-link L1 cell resolves to an ordered absolute path array with its L2"
+    );
+
+    const clip = await routeContext(scenarioA, [
+      "-DocumentPath",
+      path.join(scenarioA, "剪藏样例.md"),
+      "-ArticleType",
+      "剪藏",
+    ]);
+    assertEqual(clip.code, 0, `剪藏 single-L1 context failed: ${clip.stderr}`);
+    const clipJson = JSON.parse(clip.stdout);
+    assertEqual(
+      clipJson.Specifications.L1.map((entry) => entry.toLowerCase()).join("|"),
+      expectedAbs(scenarioA, "rules", "l1", "通用写作规范.md"),
+      "剪藏 must resolve to a single-element L1 array holding the general specification"
+    );
+    assertEqual(
+      clipJson.Specifications.L2.toLowerCase(),
+      expectedAbs(scenarioA, "rules", "l2", "剪藏写作规范.md"),
+      "剪藏 must resolve its L2 specification"
+    );
+    console.log("PASS: a single-link L1 cell resolves to a one-element array via -DocumentPath");
+
+    for (const typeName of ["项目计划、项目设计文档", "项目计划", "Agent Skill"]) {
+      const noneCase = await routeContext(scenarioA, [
+        "-DocumentPath",
+        path.join(scenarioA, "样例.md"),
+        "-ArticleType",
+        typeName,
+      ]);
+      assertEqual(noneCase.code, 0, `${typeName} zero-L1 context failed: ${noneCase.stderr}`);
+      const noneJson = JSON.parse(noneCase.stdout);
+      assert(
+        Array.isArray(noneJson.Specifications.L1) && noneJson.Specifications.L1.length === 0,
+        `${typeName} must resolve to an empty L1 array`
+      );
+      assertEqual(noneJson.Specifications.L2, null, `${typeName} must resolve to a null L2`);
+    }
+    console.log("PASS: zero-L1 article types match by full row and by 顿号-separated alias");
+
+    const l1OnlyCase = await routeContext(scenarioA, [
+      "-Path",
+      scenarioADocs,
+      "-ArticleType",
+      "投资分析",
+    ]);
+    assertEqual(l1OnlyCase.code, 0, `投资分析 L1-only context failed: ${l1OnlyCase.stderr}`);
+    const l1OnlyJson = JSON.parse(l1OnlyCase.stdout);
+    assertEqual(
+      l1OnlyJson.Specifications.L1.map((entry) => entry.toLowerCase()).join("|"),
+      expectedAbs(scenarioA, "rules", "l1", "通用写作规范.md"),
+      "投资分析 must resolve its single L1 when the route has no L2"
+    );
+    assertEqual(
+      l1OnlyJson.Specifications.L2,
+      null,
+      "投资分析 must report a null L2 when the route declares none"
+    );
+    console.log("PASS: a route with L1 but no L2 resolves L1 and reports a null L2");
+
+    const unknown = await routeContext(scenarioA, [
+      "-DocumentPath",
+      path.join(scenarioA, "样例.md"),
+      "-ArticleType",
+      "不存在的类型",
+    ]);
+    assertEqual(unknown.code, 2, "An unknown -ArticleType must fail closed");
+    assert(
+      unknown.stderr.includes("不存在的类型"),
+      "An unknown -ArticleType error must name the unknown type"
+    );
+    console.log("PASS: an unknown -ArticleType exits non-zero and names the unknown type");
+
+    // Invalid L1 cells must fail closed per FR-001 instead of falling back.
+    const invalidCells = [
+      {
+        id: "comma-ideographic",
+        name: "顿号串联",
+        type: "技术踩坑",
+        cell: "[a](rules/l1/a.md)、[b](rules/l1/b.md)",
+      },
+      {
+        id: "comma-ascii",
+        name: "逗号串联",
+        type: "运维实践与实践记录",
+        cell: "[a](rules/l1/a.md), [b](rules/l1/b.md)",
+      },
+      {
+        id: "list-prefix",
+        name: "无序列表符号",
+        type: "游戏攻略、游戏内容实录",
+        cell: "- [a](rules/l1/a.md)",
+      },
+      {
+        id: "none-mixed",
+        name: "「无」与链接混写",
+        type: "工具说明",
+        cell: "无<br>[a](rules/l1/a.md)",
+      },
+      {
+        id: "plain-text",
+        name: "纯文本",
+        type: "参数留档与状态快照",
+        cell: "通用写作规范",
+      },
+    ];
+    for (const invalid of invalidCells) {
+      const root = path.join(routeProject, `scenario-invalid-${invalid.id}`);
+      await writeFile(path.join(root, "docs", "rules", "l1", "a.md"), multiL1Rules);
+      await writeFile(path.join(root, "docs", "rules", "l1", "b.md"), multiL1Rules);
+      await writeFile(path.join(root, "样例.md"), "# 1. 样例\n\nNone.\n");
+      await writeRouteDoc(
+        root,
+        [
+          "# 文章类型路由",
+          "",
+          "# L1",
+          "",
+          "| 文章类型 | L1 规范 |",
+          "| --- | --- |",
+          `| ${invalid.type} | ${invalid.cell} |`,
+          "",
+          "# L2",
+          "",
+          "| 文章类型 | L2 规范 |",
+          "| --- | --- |",
+          `| ${invalid.type} | 无 |`,
+          "",
+        ].join("\n")
+      );
+      const invalidCase = await routeContext(root, [
+        "-DocumentPath",
+        path.join(root, "样例.md"),
+        "-ArticleType",
+        invalid.type,
+      ]);
+      assertEqual(invalidCase.code, 2, `${invalid.name} L1 cell must fail closed`);
+      assert(
+        invalidCase.stderr.includes(invalid.type),
+        `${invalid.name} L1 cell error must name the article type`
+      );
+      console.log(`PASS: an invalid L1 cell (${invalid.name}) exits non-zero without fallback`);
+    }
+
+    // Unreadable or missing specification targets must fail closed with type and reason.
+    const missingTargets = [
+      {
+        id: "missing-l1",
+        name: "missing L1 target",
+        type: "译文",
+        l1: "[译文写作规范](rules/l1/不存在的规范.md)",
+        l2: "无",
+        needGeneral: false,
+      },
+      {
+        id: "missing-l2",
+        name: "missing L2 target",
+        type: "排查记录",
+        l1: "[通用写作规范](rules/l1/通用写作规范.md)",
+        l2: "[网格写作规范](rules/l2/不存在的规范.md)",
+        needGeneral: true,
+      },
+    ];
+    for (const missing of missingTargets) {
+      const root = path.join(routeProject, `scenario-missing-${missing.id}`);
+      if (missing.needGeneral) {
+        await writeFile(
+          path.join(root, "docs", "rules", "l1", "通用写作规范.md"),
+          multiL1Rules
+        );
+      }
+      await writeFile(path.join(root, "样例.md"), "# 1. 样例\n\nNone.\n");
+      await writeRouteDoc(
+        root,
+        [
+          "# 文章类型路由",
+          "",
+          "# L1",
+          "",
+          "| 文章类型 | L1 规范 |",
+          "| --- | --- |",
+          `| ${missing.type} | ${missing.l1} |`,
+          "",
+          "# L2",
+          "",
+          "| 文章类型 | L2 规范 |",
+          "| --- | --- |",
+          `| ${missing.type} | ${missing.l2} |`,
+          "",
+        ].join("\n")
+      );
+      const missingCase = await routeContext(root, [
+        "-DocumentPath",
+        path.join(root, "样例.md"),
+        "-ArticleType",
+        missing.type,
+      ]);
+      assertEqual(missingCase.code, 2, `${missing.name} must fail closed`);
+      assert(
+        missingCase.stderr.includes(missing.type),
+        `${missing.name} error must name the article type`
+      );
+      assert(
+        /does not exist|not found|不存在|缺失|不可读/i.test(missingCase.stderr),
+        `${missing.name} error must explain the failure reason`
+      );
+      console.log(`PASS: a ${missing.name} fails non-zero with the type and reason`);
+    }
+  } finally {
+    await cleanupTempProject(routeProject, "wenlab-multi-l1-routes", routeId);
+  }
 
   await writeFile(configPath, "{}\n");
   const emptyYaml = await invokeCase("empty-yaml");

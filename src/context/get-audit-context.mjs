@@ -5,13 +5,22 @@ import { fileURLToPath } from "node:url";
 import { discoverAuditScope } from "../core/docs-audit.mjs";
 import { createRuntime, pathExists, repoRoot } from "../core/audit-runtime.mjs";
 import { evaluateProjectL3, findNearestExistingParent } from "./project-l3.mjs";
+import { resolveArticleTypeSpecifications } from "./article-type-routes.mjs";
 
 function parse(argv) {
-  const options = { Path: null, DocumentPath: null, WenlabRoot: repoRoot, Help: false };
+  const options = {
+    Path: null,
+    DocumentPath: null,
+    ArticleType: null,
+    WenlabRoot: repoRoot,
+    Help: false,
+  };
   const names = new Map([
     ["path", "Path"],
     ["documentpath", "DocumentPath"],
     ["document-path", "DocumentPath"],
+    ["articletype", "ArticleType"],
+    ["article-type", "ArticleType"],
     ["wenlabroot", "WenlabRoot"],
     ["wenlab-root", "WenlabRoot"],
     ["help", "Help"],
@@ -59,7 +68,7 @@ function toProjectL3Entry(entry) {
   };
 }
 
-async function buildSingleDocumentContext({ documentPath, wenlabRoot, l1Path }) {
+async function buildSingleDocumentContext({ documentPath, wenlabRoot, specifications }) {
   const resolved = path.isAbsolute(documentPath)
     ? path.resolve(documentPath)
     : path.resolve(process.cwd(), documentPath);
@@ -80,9 +89,7 @@ async function buildSingleDocumentContext({ documentPath, wenlabRoot, l1Path }) 
     FileListRule: "file",
     ExcludePatterns: [],
     ArticleTypeGuide: path.join(wenlabRoot, "docs", "文章类型路由.md"),
-    Specifications: {
-      L1: l1Path,
-    },
+    Specifications: specifications,
     UsesWenlabProjectConvention: sameDirectory(wenlabReal, projectReal),
     MarkdownCount: 1,
     MarkdownFiles: [entry.path],
@@ -90,16 +97,46 @@ async function buildSingleDocumentContext({ documentPath, wenlabRoot, l1Path }) 
   };
 }
 
-export async function getAuditContext({ scopePath, documentPath, wenlabRoot = repoRoot }) {
-  const rulesDirectory = path.join(wenlabRoot, "docs", "rules");
-  const l1Path = path.join(rulesDirectory, "l1", "通用写作规范.md");
-  if (!(await pathExists(l1Path, "file"))) {
+/**
+ * 解析上下文规格（Specifications）契约。
+ *
+ * 未提供 `articleType` 时返回 `{ L1: [], L2: null }`，不再硬编码单篇《通用写作规范》。
+ * 提供 `articleType`（去首尾空白后必须非空）时调用文章类型路由解析器，把结果写入
+ * `L1`（有序绝对路径数组）与 `L2`（绝对路径或 `null`）。路由文件缺失、类型未知、
+ * 单元格非法或目标规范缺失/不可读时，抛出的错误必须包含文章类型与原因（由
+ * `resolveArticleTypeSpecifications` 保证），由上层以非零退出码输出到 stderr。
+ *
+ * @param {string} articleTypeGuide ArticleTypeGuide 绝对路径。
+ * @param {string|undefined|null} articleType 用户提供的文章类型；`null`/`undefined` 视为未提供。
+ * @returns {Promise<{L1: string[], L2: string|null}>}
+ */
+async function resolveSpecifications(articleTypeGuide, articleType) {
+  if (articleType === undefined || articleType === null) {
+    return { L1: [], L2: null };
+  }
+  if (typeof articleType !== "string" || articleType.trim().length === 0) {
     throw new Error(
-      `wenlab L1 writing specification not found under ${rulesDirectory}; pass -WenlabRoot.`
+      `-ArticleType 不能为空（收到「${String(articleType)}」）：请提供 docs/文章类型路由.md 中登记的文章类型或其顿号分隔别名。`
     );
   }
+  const resolved = await resolveArticleTypeSpecifications({
+    routeFilePath: articleTypeGuide,
+    articleType: articleType.trim(),
+    verifyReadable: true,
+  });
+  return { L1: [...resolved.l1Paths], L2: resolved.l2Path };
+}
+
+export async function getAuditContext({ scopePath, documentPath, articleType, wenlabRoot = repoRoot }) {
+  const articleTypeGuide = path.join(wenlabRoot, "docs", "文章类型路由.md");
+  if (!(await pathExists(articleTypeGuide, "file"))) {
+    throw new Error(
+      `article type route file (docs/文章类型路由.md) not found under ${wenlabRoot}; pass -WenlabRoot.`
+    );
+  }
+  const specifications = await resolveSpecifications(articleTypeGuide, articleType);
   if (documentPath) {
-    return await buildSingleDocumentContext({ documentPath, wenlabRoot, l1Path });
+    return await buildSingleDocumentContext({ documentPath, wenlabRoot, specifications });
   }
   const runtime = createRuntime();
   const reportRoot = path.join(repoRoot, ".tmp", "docs-audit");
@@ -131,9 +168,7 @@ export async function getAuditContext({ scopePath, documentPath, wenlabRoot = re
     FileListRule: isFile ? "file" : discovered.scanMode,
     ExcludePatterns: discovered.effectiveExcludes,
     ArticleTypeGuide: path.join(wenlabRoot, "docs", "文章类型路由.md"),
-    Specifications: {
-      L1: l1Path,
-    },
+    Specifications: specifications,
     UsesWenlabProjectConvention: sameDirectory(wenlabReal, projectReal),
     MarkdownCount: discovered.files.length,
     MarkdownFiles: discovered.files,
@@ -145,7 +180,7 @@ async function main() {
   const options = parse(process.argv.slice(2));
   if (options.Help || (!options.Path && !options.DocumentPath)) {
     console.log(
-      "Usage: node get-audit-context.mjs (-Path <file-or-directory> | -DocumentPath <markdown-file>) [-WenlabRoot <directory>]"
+      "Usage: node get-audit-context.mjs (-Path <file-or-directory> | -DocumentPath <markdown-file>) [-ArticleType <article-type>] [-WenlabRoot <directory>]"
     );
     return options.Help ? 0 : 2;
   }
@@ -156,6 +191,7 @@ async function main() {
   const result = await getAuditContext({
     scopePath: options.Path ?? undefined,
     documentPath: options.DocumentPath ?? undefined,
+    articleType: options.ArticleType ?? undefined,
     wenlabRoot: path.resolve(options.WenlabRoot),
   });
   console.log(JSON.stringify(result, null, 2));

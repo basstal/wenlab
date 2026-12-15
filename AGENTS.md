@@ -3,9 +3,12 @@
 ## 仓库地图
 
 - `docs/` — 写作规范与审计工具说明，也是格式质量门禁的默认检查范围
-  - `docs/rules/` — 按层目录存放写作规范，分 `l1/`、`l2/` 两部分。一篇文档加载哪些层，由文章类型路由判定
-    - L1 按文章类型从[文章类型路由](docs/文章类型路由.md)的 L1 列表选用。现有文件：
-      - [`docs/rules/l1/通用写作规范.md`](docs/rules/l1/通用写作规范.md) — 跨类型的写作、修订与审校要求
+  - `docs/rules/` — 按层目录存放写作规范，分 `l1/`、`l2/` 两部分。
+    每类文档按[文章类型路由](docs/文章类型路由.md)引用零到多篇 L1 及至多一篇 L2；该路由是多 L1 引用与加载顺序的权威入口
+    - L1 现有文件（第一期共两篇，按文章类型从[文章类型路由](docs/文章类型路由.md)的 L1 列表选用）：
+      - [`docs/rules/l1/通用写作规范.md`](docs/rules/l1/通用写作规范.md) — 跨类型默认基座 L1，基础表达、语义与审校要求
+      - [`docs/rules/l1/当前有效文档写作规范.md`](docs/rules/l1/当前有效文档写作规范.md) — 面向当前有效类文档的子集 L1（当前有效/不写史、
+        去元叙述、去结构归属说明、事实源不重复）
     - L2 类型规范，只写该类文档额外的约束：
       - [`docs/rules/l2/当前状态文档写作规范.md`](docs/rules/l2/当前状态文档写作规范.md) — 当前有效的事实、方案和约束
       - [`docs/rules/l2/剪藏写作规范.md`](docs/rules/l2/剪藏写作规范.md) — 出处、原文保留与剪藏时点
@@ -45,6 +48,8 @@
   - `src/review/` — 诊断报告、审阅包与 Beyond Compare 比对
   - `src/environment/check-dependencies.mjs` — 检测 Node.js、Git、npm 依赖和本机原生工具
   - `src/context/get-audit-context.mjs` — 为 Skill 获取审计范围、文档清单、写作规范路径和项目 L3 逐篇结果
+  - `src/context/article-type-routes.mjs` — 从[文章类型路由](docs/文章类型路由.md)解析各文章类型的 L1、L2 引用，
+    返回零到多篇 L1 的路径与加载顺序
 - `tests/` — 编排契约、真实工具、审阅包、词典、项目配置与初始化测试
 - `bin/` — 本机原生检查工具，优先于 PATH 查找
 - `package.json`、`package-lock.json` — npm 依赖声明与锁文件，在仓库根目录安装依赖
@@ -79,7 +84,8 @@ npm test
 
 ### 修改项目审计配置或审计上下文后
 
-修改 `.wenlab/docs-audit.yaml`、`.wenlab/l3.yaml` 或 `src/context/get-audit-context.mjs` 时运行：
+修改 `.wenlab/docs-audit.yaml`、`.wenlab/l3.yaml`、
+`src/context/get-audit-context.mjs` 或 `src/context/article-type-routes.mjs`（路由解析或上下文多 L1 契约）时运行：
 
 ```text
 node ./tests/test-project-config.mjs
