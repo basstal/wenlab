@@ -7,8 +7,8 @@
     每类文档按[文章类型路由](docs/文章类型路由.md)引用零到多篇 L1 及至多一篇 L2；该路由是多 L1 引用与加载顺序的权威入口
     - L1 现有文件（按文章类型从[文章类型路由](docs/文章类型路由.md)的 L1 列表选用）：
       - [`docs/rules/l1/通用写作规范.md`](docs/rules/l1/通用写作规范.md) — 跨类型默认基座 L1，基础表达、语义与审校要求
-      - [`docs/rules/l1/当前有效文档写作规范.md`](docs/rules/l1/当前有效文档写作规范.md) — 面向当前有效类文档的子集 L1（当前有效/不写史、
-        去元叙述、去结构归属说明、事实源不重复）
+      - [`docs/rules/l1/当前有效文档写作规范.md`](docs/rules/l1/当前有效文档写作规范.md) — 面向当前有效类文档的子集 L1（事实与证据边界、
+        当前有效/不写史、去元叙述、去结构归属说明、事实源不重复）
     - L2 类型规范，只写该类文档额外的约束：
       - [`docs/rules/l2/当前状态文档写作规范.md`](docs/rules/l2/当前状态文档写作规范.md) — 当前有效的事实、方案和约束
       - [`docs/rules/l2/剪藏写作规范.md`](docs/rules/l2/剪藏写作规范.md) — 出处、原文保留与剪藏时点
@@ -20,16 +20,17 @@
       - [`docs/rules/l2/AGENTSmd写作规范.md`](docs/rules/l2/AGENTSmd写作规范.md) — 修改本文件的依据
       - [`docs/rules/l2/SKILLmd写作规范.md`](docs/rules/l2/SKILLmd写作规范.md) — 编写与修订 SKILL.md 的依据
       - [`docs/rules/l2/READMEmd写作规范.md`](docs/rules/l2/READMEmd写作规范.md) — 编写与修订 README.md 的依据
-    - L3 不设仓库内规范文件。当次任务给出的术语、业务约束或特殊要求是否作为 L3，由文章类型路由判定
-  - [`docs/文章类型路由.md`](docs/文章类型路由.md) — 判定一篇文档适用 L1、L2、L3 中的哪些规范
+    - L3 不设仓库内规范文件。项目 L3 由目标仓库 `.wenlab/l3.yaml` 登记；当次任务约束由当次任务给出
+  - [`docs/文章类型路由.md`](docs/文章类型路由.md) — 按文章类型给出应启用的 L1、L2 规范文档；本身不是审阅规范
+  - [`docs/规范候选条文审查要点.md`](docs/规范候选条文审查要点.md) — 审查拟新增或拟修订规范条文的层级、去重与可判定性
   - [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md) — 格式质量门禁的参数、检查内容、退出码与报告结构
   - [`docs/面向公网的依赖安装说明.md`](docs/面向公网的依赖安装说明.md) — 安装 npm 依赖、核对本机预置工具的版本
   - `docs/archive/` — 已归档的历史文档，不代表当前规范，由 `.wenlab/docs-audit.yaml` 排除在格式质量门禁之外
 - `.wenlab/` — 各检查工具与审阅包的基础配置，审阅任何项目时都从这里读取；同时也是 wenlab 仓库自身的项目级审计配置。其他项目的配置放在各自根目录的 `.wenlab/` 下
   - `.wenlab/dictionary.txt` — CSpell 词典，审阅任何项目时都作为兜底词典加载
   - `.wenlab/docs-audit.yaml` — 项目级审计配置，字段见 [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md#项目级配置)
-  - `.wenlab/l3.yaml` — 项目级 L3 指针，字段示例见 [`.wenlab/l3.yaml`](.wenlab/l3.yaml)，
-    合用规则见 [`docs/文章类型路由.md`](docs/文章类型路由.md#项目-l3-与当次约束的合用)
+  - `.wenlab/l3.yaml` — 项目级 L3 指针，字段示例见 [`.wenlab/l3.yaml`](.wenlab/l3.yaml)；
+    与 L1、L2 及当次任务约束的并行与冲突处理见文档类 Skill
 - `.agents/skills/` — 存放供 Agent 宿主加载的 Agent Skills，本仓库不提供安装步骤
   - `.agents/skills/wenlab-docs-audit/SKILL.md` — 对文件、目录或 Git 项目做格式质量与内容质量审阅
   - `.agents/skills/wenlab-docs-diagnose/SKILL.md` — 针对缺陷描述核对文档并查找适用条文；未覆盖时提出规范建议
@@ -55,7 +56,7 @@
 
 ## 验证
 
-以下每个标题是一个使用场景。命令都在仓库根目录执行。
+命令都在仓库根目录执行。
 
 ### 修改文档后
 
