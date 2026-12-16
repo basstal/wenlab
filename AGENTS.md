@@ -25,6 +25,7 @@
   - [`docs/规范候选条文审查要点.md`](docs/规范候选条文审查要点.md) — 审查拟新增或拟修订规范条文的层级、去重与可判定性
   - [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md) — 格式质量门禁的参数、检查内容、退出码与报告结构
   - [`docs/面向公网的依赖安装说明.md`](docs/面向公网的依赖安装说明.md) — 安装 npm 依赖、核对本机预置工具的版本
+  - [`docs/专项验证指南.md`](docs/专项验证指南.md) — 按子系统变更触发的验证命令
   - `docs/archive/` — 已归档的历史文档，不代表当前规范，由 `.wenlab/docs-audit.yaml` 排除在格式质量门禁之外
 - `.wenlab/` — 各检查工具与审阅包的基础配置，审阅任何项目时都从这里读取；同时也是 wenlab 仓库自身的项目级审计配置。其他项目的配置放在各自根目录的 `.wenlab/` 下
   - `.wenlab/dictionary.txt` — CSpell 词典，审阅任何项目时都作为兜底词典加载
@@ -38,7 +39,7 @@
   - `.agents/skills/wenlab-norm-doc/SKILL.md` — 新建、修订或审阅单篇规范文档
 - `GOAL.md` — 当前仓库目标清单
 - `src/` — Markdown 审计工具：格式质量门禁入口与各功能模块
-  - `src/local-gate.mjs`、`remote-gate.mjs` — 本地格式质量门禁与远程格式质量门禁的入口
+  - `src/local-gate.mjs`、`src/remote-gate.mjs` — 本地格式质量门禁与远程格式质量门禁的入口
   - `src/init.mjs` — 在目标仓库初始化 `.wenlab/` 模板时，从本仓库 `.wenlab/l3.yaml`、
     `.wenlab/docs-audit.yaml` 与 `.wenlab/dictionary.txt` 复制，已有目标文件逐字节保留
   - `src/cli/` — 命令行参数解析与门禁调用
@@ -56,7 +57,7 @@
 
 ## 验证
 
-命令都在仓库根目录执行。
+命令都在仓库根目录执行。本仓库无独立构建命令；测试与验证见下列入口。
 
 ### 修改文档后
 
@@ -70,7 +71,7 @@ node ./src/local-gate.mjs -Path .
 
 退出码 0 才算通过；1 表示文档质量问题，2 表示缺工具、版本不符，或配置、执行、报告故障，3 表示只有需要人工复核的外部链接结果。
 格式质量门禁通过不代表语义审校完成，仍需按写作规范通读；内容质量的审校可使用 `.agents/skills/wenlab-docs-audit/` Skill。
-`remote-gate.mjs` 会访问文档中的外部网址，只在发布前、定期 CI 或用户要求时运行。
+`src/remote-gate.mjs` 会访问文档中的外部网址，只在发布前、定期 CI 或用户要求时运行。
 
 ### 修改审计编排或门禁入口后
 
@@ -81,64 +82,7 @@ node ./src/local-gate.mjs -Path .
 npm test
 ```
 
-### 修改项目审计配置或审计上下文后
-
-修改 `.wenlab/docs-audit.yaml`、`.wenlab/l3.yaml`、
-`src/context/get-audit-context.mjs` 或 `src/context/article-type-routes.mjs`（路由解析或上下文多 L1 契约）时运行：
-
-```text
-node ./tests/test-project-config.mjs
-```
-
-### 修改初始化命令后
-
-修改 `src/init.mjs`、`.wenlab/l3.yaml`、`.wenlab/docs-audit.yaml` 或 `.wenlab/dictionary.txt` 时运行：
-
-```text
-node ./tests/test-init.mjs
-```
-
-### 修改拼写词典后
-
-修改 `.wenlab/dictionary.txt` 时运行：
-
-```text
-node ./tests/test-project-dictionary.mjs
-```
-
-### 修改依赖声明或依赖检查后
-
-修改 `package.json`、`package-lock.json` 或 `src/environment/check-dependencies.mjs` 时，先核对依赖，再运行真实工具测试：
-
-```text
-node ./src/environment/check-dependencies.mjs
-node ./tests/test-real-tools.mjs
-```
-
-### 修改审阅包或比对脚本后
-
-只修改 `src/review/review-artifacts.mjs` 或 `src/review/open-comparison.mjs` 时运行：
-
-```text
-node ./tests/test-review-artifacts.mjs
-```
-
-### 修改其他审计脚本或工具配置后
-
-修改 `src/` 下的其他 `.mjs` 脚本，或 `.wenlab/` 下的其他工具配置时运行：
-
-```text
-node ./tests/test-real-tools.mjs
-node ./tests/test-review-artifacts.mjs
-```
-
-### 修复审计脚本的缺陷后
-
-先在 `tests/` 中找到或补充能复现问题的场景，并确认该测试失败。修复后重新运行同一个测试，再运行全套回归：
-
-```text
-npm test
-```
+按子系统变更触发的验证命令见 [`docs/专项验证指南.md`](docs/专项验证指南.md)。
 
 ## 规则与约束
 
