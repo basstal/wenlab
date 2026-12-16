@@ -5,7 +5,7 @@
 - `docs/` — 写作规范与审计工具说明，也是格式质量门禁的默认检查范围
   - `docs/rules/` — 按层目录存放写作规范，分 `l1/`、`l2/` 两部分。
     每类文档按[文章类型路由](docs/文章类型路由.md)引用零到多篇 L1 及至多一篇 L2；该路由是多 L1 引用与加载顺序的权威入口
-    - L1 现有文件（第一期共两篇，按文章类型从[文章类型路由](docs/文章类型路由.md)的 L1 列表选用）：
+    - L1 现有文件（按文章类型从[文章类型路由](docs/文章类型路由.md)的 L1 列表选用）：
       - [`docs/rules/l1/通用写作规范.md`](docs/rules/l1/通用写作规范.md) — 跨类型默认基座 L1，基础表达、语义与审校要求
       - [`docs/rules/l1/当前有效文档写作规范.md`](docs/rules/l1/当前有效文档写作规范.md) — 面向当前有效类文档的子集 L1（当前有效/不写史、
         去元叙述、去结构归属说明、事实源不重复）
@@ -35,8 +35,6 @@
   - `.agents/skills/wenlab-docs-diagnose/SKILL.md` — 针对缺陷描述核对文档并查找适用条文；未覆盖时提出规范建议
   - `.agents/skills/wenlab-docs-write/SKILL.md` — 新建或修订文档时从上下文判定类型，按路由加载规范并辅助写作与自检
   - `.agents/skills/wenlab-norm-doc/SKILL.md` — 新建、修订或审阅单篇规范文档
-  - `.agents/skills/wenlab-separate-skill-template/SKILL.md` — 把 skill 的固定产出拆到独立模板，
-    handoff 只留在 frontmatter
 - `GOAL.md` — 当前仓库目标清单
 - `src/` — Markdown 审计工具：格式质量门禁入口与各功能模块
   - `src/local-gate.mjs`、`remote-gate.mjs` — 本地格式质量门禁与远程格式质量门禁的入口

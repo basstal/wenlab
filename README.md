@@ -50,29 +50,19 @@ Agent 做这次试用时只阅读文档，不会修改这些文档。审阅结�
 
 ## 可调配置
 
-在被检查项目的 `.wenlab/` 下配置：
+在被检查项目的 `.wenlab/` 下放置：
 
-- `dictionary.txt`：添加项目专有名词，供拼写检查使用。
-- `docs-audit.yaml`：按项目调整检查规则和范围。
-  - `exclude`：排除目录名、相对路径或通配符模式，支持 `*` 和 `**`。只在配置列出条目时生效，不内置默认排除项。
-  - `rumdl.disable`、`vale.disable`：关闭指定规则。
-  - `lychee.exclude`：排除不检查的链接。
-  - `fileNames.enabled`：开关文件名检查。
-  - `lineWrap.enabled`、`lineWrap.maxWidth`：开关段落行拆行检查并设置最大宽度，默认 100。
-  - `archiveLinks.enabled`、`archiveLinks.directoryNames`：开关归档链接检查，并指定归档目录名。
-    未配置 `directoryNames` 时不识别任何归档目录，也不扫描归档链接。
-- `l3.yaml`：登记项目级 L3 规范指针。命中 `include` 的文档应用该规范，未命中或未配置时沿用原有
-  L1/L2 路由，合用规则见[文章类型路由](docs/文章类型路由.md#项目-l3-与当次约束的合用)。
+- `dictionary.txt`：项目词典
+- `docs-audit.yaml`：检查规则与排除范围
+- `l3.yaml`：项目级 L3 规范指针
 
 首次接入时，在 Agent 宿主中选择 [wenlab-docs-write Skill](.agents/skills/wenlab-docs-write/SKILL.md)、
 [wenlab-docs-audit Skill](.agents/skills/wenlab-docs-audit/SKILL.md) 或
 [wenlab-docs-diagnose Skill](.agents/skills/wenlab-docs-diagnose/SKILL.md) 处理文档任务，
-这些 Skill 都会读取 `.wenlab` 配置，在缺少 `l3.yaml`、`docs-audit.yaml` 或 `dictionary.txt` 时直接执行初始化，
-无需使用者事先确认。
+这些 Skill 都会读取 `.wenlab` 配置，在缺少上述文件时直接执行初始化，无需使用者事先确认。
 
 各检查工具的基础配置放在本仓库 [.wenlab/](.wenlab/)。
-
-配置格式、规则说明和完整参数见 [格式质量门禁说明](docs/格式质量门禁说明.md)。
+完整配置项与参数见 [格式质量门禁说明](docs/格式质量门禁说明.md)；项目 L3 合用规则见[文章类型路由](docs/文章类型路由.md#项目-l3-与当次约束的合用)。
 
 ## 许可证
 

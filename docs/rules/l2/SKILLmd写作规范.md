@@ -16,23 +16,24 @@
 ## Frontmatter
 
 - **必须**：`SKILL.md` 以 YAML frontmatter 开头，后面紧接 Markdown 正文，并满足下表。
+  字段约束以 [Agent Skills 规范](https://agentskills.io/specification)为准。
 
-| 字段            | 是否必需 | 约束与用途                                                               |
-| --------------- | -------- | ------------------------------------------------------------------------ |
-| `name`          | 是       | 1～64 字符；仅小写字母、数字、连字符；不以连字符开头或结尾；无连续连字符 |
-| `description`   | 是       | 1～1024 字符；内容要求见 [`description`](#description)                   |
-| `license`       | 否       | 许可证名，或指向随附许可证文件                                           |
-| `compatibility` | 否       | 最多 500 字符；仅在有明确环境依赖时写                                    |
-| `metadata`      | 否       | 字符串到字符串的键值；自定义键应当带命名空间，避免冲突                   |
+| 字段            | 是否必需 | 约束与用途                                                                                 |
+| --------------- | -------- | ------------------------------------------------------------------------------------------ |
+| `name`          | 是       | 1～64 字符；仅小写字母、数字、连字符；不以连字符开头或结尾；无连续连字符；必须与父目录同名 |
+| `description`   | 是       | 1～1024 字符；内容要求见 [`description`](#description)                                     |
+| `license`       | 否       | 许可证名，或指向随附许可证文件                                                             |
+| `compatibility` | 否       | 最多 500 字符；仅在有明确环境依赖时写                                                      |
+| `metadata`      | 否       | 字符串到字符串的键值；自定义键应当带命名空间，避免冲突                                     |
 
 - **应当**：Skill 名称具体明确，采用动名词或领域短语，例如 `processing-pdfs`、`wenlab-docs-audit`。
   不要使用 `helper`、`utils`、`tools` 这类没有任务含义的名称。
-- **可以**：在确认目标宿主能够识别的前提下，使用下表中的常见扩展字段。
+- **可以**：在确认目标宿主能够识别的前提下，使用下表中的宿主扩展字段。
 
-| 字段                       | 用途                                                          |
-| -------------------------- | ------------------------------------------------------------- |
-| `paths`                    | 按 glob 限定仅在匹配文件上下文中暴露；旧字段 `globs` 仅作兼容 |
-| `disable-model-invocation` | 为 `true` 时仅在用户显式调用时加载，不按上下文自动触发        |
+| 字段                       | 宿主                                                                                                    | 用途                                                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paths`                    | [Cursor](https://cursor.com/docs/context/skills)、[Claude Code](https://code.claude.com/docs/en/skills) | 按 glob 限定仅在匹配文件上下文中暴露；Cursor 仍接受旧字段 `globs` 作兼容，新 Skill 应使用 `paths`（见 [Cursor Agent skills](https://cursor.com/docs/context/skills)） |
+| `disable-model-invocation` | [Cursor](https://cursor.com/docs/context/skills)、[Claude Code](https://code.claude.com/docs/en/skills) | 为 `true` 时仅在用户显式调用时加载，不按上下文自动触发                                                                                                                |
 
 ## `description`
 
@@ -49,6 +50,11 @@
 - **必须**：外部材料已有独立路由时，Skill 引用路由入口，不重复维护路由内容，
   并写明输入上下文、执行时机和结果用途。
 - **禁止**：把详细架构说明或另一份完整规范全文粘贴进 `SKILL.md`。
+- **禁止**：引用另一个 Skill 的 `SKILL.md`、其正文中的章节或条文，或该 Skill 目录下的其他文档，
+  作为本 Skill 的外部材料、步骤依据或流程入口。
+- **必须**：多个 Skill 需要共用同一份说明时，把该说明放到独立于任一 Skill 目录的共享目录或项目目录，
+  再由各 Skill 引用该处；禁止把共用说明留在某一个 Skill 目录内再被其他 Skill 引用。
+- **可以**：仅用另一个 Skill 的名称提示改用该任务，不链接其 `SKILL.md`、正文锚点或目录内文档。
 - **应当**：正文控制在 500 行以内。
 - **应当**：涉及多个领域分支且没有独立路由时，在正文放路由表，把各领域的细节放到外部材料，避免无关领域占满上下文。
 
@@ -74,3 +80,10 @@
 
 - **必须**：流程、命令或触发范围变化时，同步改 `description` 和正文，并写成完整的新表述。
 - **禁止**：修订时用追加的纠正句维持旧步骤。
+
+# 参考来源
+
+- [Agent Skills Overview](https://agentskills.io/home)
+- [Agent Skills Specification](https://agentskills.io/specification)
+- [Cursor Agent skills](https://cursor.com/docs/context/skills)
+- [Claude Code Skills](https://code.claude.com/docs/en/skills)
