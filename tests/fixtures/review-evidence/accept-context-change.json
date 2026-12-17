@@ -1,0 +1,35 @@
+{
+  "schemaNote": "T008 受控接收契约测试的 change 接收上下文模板。candidate.digest 由测试运行时注入候选快照文件的实际 sha256（空值只是模板占位）。",
+  "kind": "change",
+  "target": {
+    "object": "docs/专项验证指南.md"
+  },
+  "baseline": {
+    "version": "43ab04f"
+  },
+  "candidate": {
+    "version": "21e4adc",
+    "digest": null
+  },
+  "scope": {
+    "declared": ["docs/专项验证指南.md"],
+    "coveredByReview": true,
+    "unexplainedDiff": []
+  },
+  "controlledEntrances": {
+    "publish": "protected",
+    "accept": "protected"
+  },
+  "authorizedMaintainers": ["maint-a", "maint-b"],
+  "changes": [
+    {
+      "id": "CHG-01",
+      "location": "docs/专项验证指南.md",
+      "type": "formatting",
+      "disposition": "no-case",
+      "reason": "仅调整列表缩进与空行，无语义变化。",
+      "caseRef": null,
+      "pending": false
+    }
+  ]
+}

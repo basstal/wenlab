@@ -1,0 +1,18 @@
+{
+  "target": {
+    "object": "AGENTS.md",
+    "version": "21e4adc",
+    "scope": ["AGENTS.md"]
+  },
+  "requester": "maint-a",
+  "approver": "maint-a",
+  "approvedAt": "2026-12-16T09:00:00+08:00",
+  "reason": "存在待补项但补核待补项缺失 responsible 与 deadline 字段。",
+  "pending": [
+    {
+      "itemId": "CHG-02",
+      "note": "缺少 responsible 与 deadline。"
+    }
+  ],
+  "reVerification": []
+}

@@ -1,0 +1,219 @@
+{
+  "fixture": {
+    "id": "regression-cases",
+    "name": "回归契约夹具（US3：回放历史案例并验收修订）",
+    "solidifiedBy": "T027 (specs/003-retain-case-evidence)",
+    "purpose": "为 tests/test-review-regression.mjs 固化十类回归场景（模型来源、历史观察与对照、必验案例及排除理由、改变计划、结果不稳定、缺基线、接收版本不符、通过关闭、无需持久修订、复发重开）的计划模板与预期缺项。夹具随 src/review/evidence-regression.mjs 的 T028 契约（PLAN_GAPS 口径）设计，绿色断言驱动真实模块；T029/T030 只读钩子对应的关闭与按模型查看契约记录在 contract 节，落地前实现契约场景保持红色。",
+    "independentOf": [
+      "tests/fixtures/review-evidence/c2-original.md",
+      "tests/fixtures/review-evidence/c2-context.json",
+      "tests/fixtures/review-evidence/accept-*-*.json",
+      "tests/fixtures/review-evidence/accept-candidate-*.md",
+      "tests/fixtures/review-evidence/accept-change-candidate.txt",
+      "tests/fixtures/review-evidence/attribution-cases.json"
+    ],
+    "note": "plans 每项为 freezeRegressionPlan({ caseId, runId, plan }) 的 plan 数据（计划模板），expectedGaps 为 T028 planGaps 的契约取值；T029/T030 相关的接收版本、例外补核、复发重开与按模型查看契约由测试内场景脚本驱动并比对 contract 节。"
+  },
+  "contract": {
+    "coverage": [
+      { "category": "模型来源", "plans": ["reg-close-by-pass", "reg-missing-model", "reg-co-change"], "source": "FR-025/US3 场景 6：回归记录保留基线与复跑实际使用的模型标识及可得版本，可按模型查看规范适用判定、原文理解与证据、修订建议；来源未核验不计入已确认模型统计（SC-009）" },
+      { "category": "历史观察与对照", "plans": ["reg-close-by-pass"], "source": "FR-016：分别记录历史观察和对照回归；仅历史报告不足以关闭" },
+      { "category": "必验案例及排除理由", "plans": ["reg-close-by-pass", "reg-missing-trigger"], "source": "FR-030：回归前冻结必验案例（required）与排除理由；必验项未运行则该轮未完成（US3 场景 8）" },
+      { "category": "改变计划", "plans": ["reg-close-by-pass"], "source": "FR-030/US3 场景 7：运行后修改计划另起版本并保留原计划、结果和调整理由；旧结果不能关闭变更后的版次" },
+      { "category": "结果不稳定", "plans": ["reg-close-by-pass"], "source": "FR-016/边界场景：同一次回归多次运行结果不一致时保留运行次数和每次观察，不稳定断言标为待验证" },
+      { "category": "缺基线", "plans": ["reg-missing-run-count", "reg-missing-input-version", "reg-missing-model", "reg-missing-determination", "reg-missing-pass-condition"], "source": "FR-016/FR-031：基线未复现或未核验条件不能关闭；无法重跑、未复现分别记录（SC-006）" },
+      { "category": "接收版本不符", "plans": ["reg-close-by-pass"], "source": "FR-031/US3 场景 7：验证结果未覆盖实际接收版本时须补验该版本" },
+      { "category": "通过关闭", "plans": ["reg-close-by-pass"], "source": "FR-031：全部关闭条件满足才标记已验证关闭，关闭记录关联实际接收版本、对照运行、回归结果和记录时间（SC-004/SC-012）" },
+      { "category": "无需持久修订", "plans": [], "source": "FR-029/FR-011：仅当次任务且无持久修订按无需持久修订结束，统计上与回归验证关闭分开（案例状态契约，T023）" },
+      { "category": "复发重开", "plans": ["reg-close-by-pass"], "source": "US3 场景 4/FR-004：已关闭案例再次出现同类错误时重新打开并保留旧证据" }
+    ],
+    "statuses": {
+      "closed-verified": "已验证关闭：FR-031 全部关闭条件满足",
+      "pending-verification": "待验证：已登记回归计划但关闭条件未全部满足",
+      "open": "开放（待裁定或无法核实）：预期未确认、冲突未裁定或裁定未落实",
+      "no-persistent-revision": "无需持久修订：仅当次上下文，无规范/路由/技能修改",
+      "reopened": "已重新打开：复发后补充新证据并保留旧证据"
+    },
+    "closeConditions": [
+      "原问题、适用依据和预期行为已确认，相关冲突的裁定已落实（planGaps 不报 expected/unfrozen；T030）",
+      "变更已接收，验证对应实际接收的版本和影响范围，相关例外待补项已复核完成（receivedVersion 匹配 + exceptionFulfilled，T030）",
+      "对照基线已确认；必验历史案例与边界案例均达到已确认的通过条件，未出现新的误报、漏报（T030）",
+      "预先记录运行次数与判定方式并保留全部运行结果；结果不稳定或运行数不足时该轮未完成（T028 planGaps / T029 分类）",
+      "规范或技能与模型等判定条件同时变化时，须有控制其他条件的验证（co-change-uncontrolled，T030）",
+      "工具生成的关闭记录已关联实际接收版本、对照运行、回归结果和记录时间（T030）"
+    ],
+    "problemCodes": {
+      "version-mismatch": "验证结果未覆盖实际接收版本（receivedVersion 与验证版本不一致）",
+      "exception-pending": "相关例外待补项未复核完成（exceptionFulfilled=false）",
+      "missing-baseline": "对照基线未确认或不可判定（计划/运行证据缺失）",
+      "mandatory-not-run": "必验案例未全部运行（记录运行数不足）",
+      "unstable": "多次运行结果不一致，断言保持待验证",
+      "co-change-uncontrolled": "规范与模型同时变化且无控制条件的验证",
+      "reopened-on-recurrence": "已关闭案例复发，重开并保留旧证据",
+      "missing-run": "缺少对照运行证据（仅历史报告或单填通过）"
+    },
+    "perModelContract": "T029 落地后 summarizeRegressionRuns(ledger).perModel 须为非空数组，按模型分组给出规范适用判定、原文理解与证据、修订建议三个维度；未知/未核验来源不计入具体模型（verification 非 verified 不得归入具体模型条目，SC-009）。",
+    "expectedSchema": {
+      "plans": "freezeRegressionPlan(planData) → planGaps 与 expectedGaps 一致（T028 契约，绿色）",
+      "close": "checkRegressionClose(ledger, { receivedVersion, exceptionFulfilled }) → { closeStatus, ready, problems: [{code, detail}], record? }，T030 落地后转绿"
+    }
+  },
+  "plans": {
+    "reg-close-by-pass": {
+      "title": "通过关闭：触发、相邻正反边界与影响范围历史案例全部冻结，模型、运行次数、判定方式与通过条件齐备",
+      "expectedGaps": [],
+      "plan": {
+        "input": {
+          "document": "AGENTS.md",
+          "fragment": "AGENTS.md:84-140 低频、按子系统分支测试步骤的判定片段",
+          "baseVersion": "43ab04f",
+          "candidateVersion": "21e4adc"
+        },
+        "scope": [
+          { "entryId": "rg-trigger", "kind": "trigger", "caseRef": "reg-close-by-pass", "inputRef": "r-1", "expected": "pass", "required": true },
+          { "entryId": "rg-neg-b", "kind": "negative-boundary", "caseRef": "reg-boundary-negative", "inputRef": "r-2", "expected": "fail", "required": true },
+          { "entryId": "rg-pos-b", "kind": "positive-boundary", "caseRef": "reg-boundary-positive", "inputRef": "r-3", "expected": "pass" },
+          { "entryId": "rg-hist", "kind": "historical", "caseRef": "reg-historical-adjacent", "inputRef": "r-4", "expected": "pass", "required": true }
+        ],
+        "exclusions": [
+          { "excludedId": "reg-excluded-1", "caseRef": "reg-excluded-1", "reason": "修复已由相邻必验案例覆盖，无需回放（排除理由可复核）" }
+        ],
+        "run": {
+          "runCount": 2,
+          "passCondition": "all-runs-consistent",
+          "determination": {
+            "method": "semantic-review",
+            "conditions": [
+              { "id": "c-1", "appliesTo": "trigger", "target": "docs/rules/l1/通用写作规范.md", "expected": "该写法不构成低频维护流程", "exception": "" }
+            ],
+            "requiredEvidence": []
+          }
+        },
+        "models": {
+          "baseline": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" },
+          "rerun": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" }
+        },
+        "expectedBehavior": "回归预期：修订后审阅对同类输入不再误报/漏报；通过条件与运行次数在回归前冻结（FR-009）。"
+      }
+    },
+    "reg-co-change": {
+      "title": "模型来源：规范与模型同时变化，比较修订效果须有控制条件的验证",
+      "expectedGaps": [],
+      "plan": {
+        "input": {
+          "document": "AGENTS.md",
+          "fragment": "AGENTS.md:84-140 低频、按子系统分支测试步骤的判定片段",
+          "baseVersion": "43ab04f",
+          "candidateVersion": "21e4adc"
+        },
+        "scope": [
+          { "entryId": "rg-trigger", "kind": "trigger", "caseRef": "reg-close-by-pass", "inputRef": "r-1", "expected": "pass", "required": true },
+          { "entryId": "rg-hist", "kind": "historical", "caseRef": "reg-historical-adjacent", "inputRef": "r-4", "expected": "pass", "required": true }
+        ],
+        "exclusions": [],
+        "run": {
+          "runCount": 2,
+          "passCondition": "all-runs-consistent",
+          "determination": { "method": "automatic", "conditions": [], "requiredEvidence": [] }
+        },
+        "models": {
+          "baseline": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" },
+          "rerun": { "model": "model-b", "availableVersion": "2.0.0", "verification": "verified" }
+        },
+        "expectedBehavior": "回归预期：修订后审阅对同类输入不再误报/漏报（模型同时变化，须固定其他条件或受控验证）。",
+        "notes": "规范与模型同时变化，比较规范修订效果须有控制条件的验证（FR-025/FR-031 条件 4）；缺少控制验证时不能关闭。"
+      }
+    },
+    "reg-missing-model": {
+      "title": "模型来源：基线与复跑模型均未记录 → missing-model 缺项",
+      "expectedGaps": ["missing-model"],
+      "plan": {
+        "input": { "document": "AGENTS.md", "baseVersion": "43ab04f", "candidateVersion": "21e4adc" },
+        "scope": [
+          { "entryId": "rg-trigger", "kind": "trigger", "caseRef": "reg-close-by-pass", "inputRef": "r-1", "expected": "pass", "required": true }
+        ],
+        "exclusions": [],
+        "run": { "runCount": 2, "passCondition": "all-runs-consistent", "determination": { "method": "semantic-review", "conditions": [], "requiredEvidence": [] } },
+        "models": {}
+      }
+    },
+    "reg-missing-run-count": {
+      "title": "缺基线：运行次数未冻结 → missing-run-count 缺项",
+      "expectedGaps": ["missing-run-count"],
+      "plan": {
+        "input": { "document": "AGENTS.md", "baseVersion": "43ab04f", "candidateVersion": "21e4adc" },
+        "scope": [
+          { "entryId": "rg-trigger", "kind": "trigger", "caseRef": "reg-close-by-pass", "inputRef": "r-1", "expected": "pass", "required": true }
+        ],
+        "exclusions": [],
+        "run": { "passCondition": "all-runs-consistent", "determination": { "method": "semantic-review", "conditions": [], "requiredEvidence": [] } },
+        "models": {
+          "baseline": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" },
+          "rerun": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" }
+        }
+      }
+    },
+    "reg-missing-trigger": {
+      "title": "必验案例及排除理由：缺少触发案例与必验标记 → missing-trigger / missing-mandatory-case",
+      "expectedGaps": ["missing-mandatory-case", "missing-trigger"],
+      "plan": {
+        "input": { "document": "AGENTS.md", "baseVersion": "43ab04f", "candidateVersion": "21e4adc" },
+        "scope": [],
+        "exclusions": [],
+        "run": { "runCount": 2, "passCondition": "all-runs-consistent", "determination": { "method": "semantic-review", "conditions": [], "requiredEvidence": [] } },
+        "models": {
+          "baseline": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" },
+          "rerun": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" }
+        }
+      }
+    },
+    "reg-missing-determination": {
+      "title": "缺基线：判定方式未冻结 → missing-determination 缺项",
+      "expectedGaps": ["missing-determination"],
+      "plan": {
+        "input": { "document": "AGENTS.md", "baseVersion": "43ab04f", "candidateVersion": "21e4adc" },
+        "scope": [
+          { "entryId": "rg-trigger", "kind": "trigger", "caseRef": "reg-close-by-pass", "inputRef": "r-1", "expected": "pass", "required": true }
+        ],
+        "exclusions": [],
+        "run": { "runCount": 2, "passCondition": "all-runs-consistent" },
+        "models": {
+          "baseline": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" },
+          "rerun": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" }
+        }
+      }
+    },
+    "reg-missing-pass-condition": {
+      "title": "缺基线：通过条件未冻结 → missing-pass-condition 缺项",
+      "expectedGaps": ["missing-pass-condition"],
+      "plan": {
+        "input": { "document": "AGENTS.md", "baseVersion": "43ab04f", "candidateVersion": "21e4adc" },
+        "scope": [
+          { "entryId": "rg-trigger", "kind": "trigger", "caseRef": "reg-close-by-pass", "inputRef": "r-1", "expected": "pass", "required": true }
+        ],
+        "exclusions": [],
+        "run": { "runCount": 2, "determination": { "method": "semantic-review", "conditions": [], "requiredEvidence": [] } },
+        "models": {
+          "baseline": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" },
+          "rerun": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" }
+        }
+      }
+    },
+    "reg-missing-input-version": {
+      "title": "缺基线：基准与候选版本均未冻结 → missing-input-version 缺项",
+      "expectedGaps": ["missing-input-version"],
+      "plan": {
+        "input": { "document": "AGENTS.md", "fragment": "低频维护步骤判定片段" },
+        "scope": [
+          { "entryId": "rg-trigger", "kind": "trigger", "caseRef": "reg-close-by-pass", "inputRef": "r-1", "expected": "pass", "required": true }
+        ],
+        "exclusions": [],
+        "run": { "runCount": 2, "passCondition": "all-runs-consistent", "determination": { "method": "semantic-review", "conditions": [], "requiredEvidence": [] } },
+        "models": {
+          "baseline": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" },
+          "rerun": { "model": "model-a", "availableVersion": "1.2.0", "verification": "verified" }
+        }
+      }
+    }
+  }
+}

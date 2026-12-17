@@ -1,0 +1,1 @@
+candidate-change-snapshot: docs/专项验证指南.md @ 21e4adc

@@ -1,0 +1,13 @@
+{
+  "target": {
+    "object": "AGENTS.md",
+    "version": "21e4adc",
+    "scope": ["AGENTS.md"]
+  },
+  "requester": "maint-c",
+  "approver": "maint-c",
+  "approvedAt": "2026-12-16T09:00:00+08:00",
+  "reason": "由未在 context.authorizedMaintainers 中的维护者批准。",
+  "pending": [],
+  "reVerification": []
+}
