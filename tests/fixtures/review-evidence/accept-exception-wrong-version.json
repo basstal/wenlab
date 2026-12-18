@@ -1,0 +1,13 @@
+{
+  "target": {
+    "object": "AGENTS.md",
+    "version": "43ab04f",
+    "scope": ["AGENTS.md"]
+  },
+  "requester": "maint-a",
+  "approver": "maint-a",
+  "approvedAt": "2026-12-16T09:00:00+08:00",
+  "reason": "批准对象为旧版本 43ab04f，待接收候选版本为 21e4adc；例外不得跨版本沿用。",
+  "pending": [],
+  "reVerification": []
+}

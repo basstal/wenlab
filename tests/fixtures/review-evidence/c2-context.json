@@ -1,0 +1,92 @@
+{
+  "fixture": {
+    "id": "C2",
+    "demoItemId": "AUDIT-DEMO-01/C2",
+    "name": "真实 C2 审阅发现（wenlab 仓库 AGENTS.md 内容质量审计，2026-12-16）",
+    "originalFile": "tests/fixtures/review-evidence/c2-original.md",
+    "purpose": "为规范迭代案例与证据留存的契约测试固化真实 C2 原文、经核对的来源、历史版本与当时适用依据，避免测试依赖本机历史临时文件。",
+    "solidifiedAt": "2026-12-16T23:57:31+08:00",
+    "solidifiedBy": "T001 (specs/003-retain-case-evidence)"
+  },
+  "original": {
+    "sourceReport": ".tmp/20261216T124300/06__content__AGENTS.md（2026-12-16T12:43 生成的本机历史内容质量审计报告；固化本夹具时从中第 38-46 行逐字节提取，夹具本身不再依赖该临时文件）",
+    "verbatimBytes": true,
+    "severityTitle": "C2. P1 — 验证章节包含过多低频、按子系统分支的测试步骤。",
+    "severityPreserved": "历史标题中的严重度 P1 原样保留在 c2-original.md；按 review-markdown 契约，导入工作稿与定稿时省略标题内的严重度、保留原编号 C2 与四个问题字段，原文证据中的 P0/P1 原样保留。",
+    "originalFields": ["位置", "判定依据", "判定证据", "修订建议"],
+    "itemIdentifierNote": "原报告仅以编号 C2 标识该条目，未单独分配稳定条目 ID；AUDIT-DEMO-01/C2 为 review-markdown 契约演示用的条目标识，供测试使用。"
+  },
+  "target": {
+    "document": "AGENTS.md",
+    "auditedVersion": {
+      "commit": "43ab04f",
+      "commitDate": "2026-12-16T12:42:28+08:00",
+      "verification": "审计于 2026-12-16T12:43 运行（.tmp/20261216T124300），目标为当时的 AGENTS.md；提交 43ab04f（12:42:28）的工作树状态与 C2 引用的第 84-140 行按子系统分支的验证章节一致，已用 git show 43ab04f:AGENTS.md 核对。"
+    },
+    "fixVersion": {
+      "commit": "21e4adc",
+      "commitDate": "2026-12-16T21:52:46+08:00",
+      "verification": "修复提交与 C2 修订建议一致（git diff 43ab04f 21e4adc -- AGENTS.md 核对）：AGENTS.md 验证章节移除按子系统分支的低频测试步骤并改为链接 docs/专项验证指南.md，新增 docs/专项验证指南.md（+63 行），并更新 L2 规范条文。",
+      "relatedFixNote": "同提交还修复了 C1：remote-gate.mjs 改为 src/remote-gate.mjs。"
+    },
+    "currentState": "当前 AGENTS.md 验证章节保留高频入口并链接 docs/专项验证指南.md，C2 所述缺陷已修复。"
+  },
+  "applicableRules": {
+    "auditDate": "2026-12-16",
+    "articleType": "AGENTS.md",
+    "l1": [
+      "docs/rules/l1/通用写作规范.md",
+      "docs/rules/l1/当前有效文档写作规范.md"
+    ],
+    "l2": [
+      "docs/rules/l2/AGENTSmd写作规范.md"
+    ],
+    "l3": "not-configured（审计时项目状态未配置 L3，见原报告“文章类型与适用规范”表）",
+    "citedClause": {
+      "source": "AGENTSmd写作规范.md",
+      "text": "应当：只把项目最底层、最高频的约束写进 AGENTS.md。不要写那些低频或步骤较多的流程。",
+      "verifiedAt": "该句在提交 43ab04f 的 docs/rules/l2/AGENTSmd写作规范.md 中存在（git show 43ab04f 逐字核对）。",
+      "laterChange": "修复提交 21e4adc 之后该规范补充了命令分层及“低频或按子系统分支的验证步骤放到专项验证指南，并在 AGENTS.md 中链接该指南”条文；本夹具按审计当时的适用依据保存。"
+    }
+  },
+  "models": {
+    "dispatch": {
+      "model": "gpt-6-luna",
+      "agent": "codex",
+      "runId": "run_7c45f611df43",
+      "dispatchId": "ctx_b85e0399c149",
+      "taskId": "task_f0d0ae29c5f6",
+      "evidence": "本机派发记录 .tmp/20261216T124300/orchestration-state.json（model: gpt-6-luna）及同轮派发回执 receipts/06.out，固化时点已逐项核对。",
+      "status": "dispatch-evidence-only"
+    },
+    "runtime": {
+      "verified": false,
+      "model": null,
+      "status": "未核验",
+      "note": "当时没有独立于派发记录的实际运行模型记录，无法核验实际运行模型。派发记录中的 gpt-6-luna 只作为派发证据保留，不能替代可核验的实际运行记录；来源未核验的结果不计入任何已确认模型的表现统计（quickstart.md 与 contracts/review-markdown.md 契约口径）。"
+    },
+    "distinction": "派发模型（gpt-6-luna，来自派发回执，dispatch-evidence-only）与经验证的运行模型（无独立运行记录，标记未核验）已区分。"
+  },
+  "simulationScope": {
+    "real": [
+      "C2 原文（原报告逐字字节，含历史标题严重度 P1）",
+      "被审文档版本（提交 43ab04f 的 AGENTS.md，第 84-140 行验证章节）",
+      "真实文档修改（提交 21e4adc：移除低频测试步骤、新增 docs/专项验证指南.md、更新 L2 条文）",
+      "当时适用依据（L1 两篇 + L2 AGENTSmd写作规范.md 高频约束条文；L3 未配置）",
+      "派发记录及运行模型未核验状态"
+    ],
+    "simulated": [
+      "条目标识 AUDIT-DEMO-01/C2 为契约示例标识（原报告只有 C2 编号）",
+      "未复跑历史模型：本夹具只固化原文与可核对来源，不模拟或运行任何模型",
+      "本夹具为自包含副本；契约测试只读 tests/fixtures/review-evidence/ 下的固化文件，不依赖 .tmp/20261216T124300/ 本机临时文件"
+    ]
+  },
+  "testConsumption": {
+    "noMachineLocalTempDependency": true,
+    "hints": [
+      "c2-original.md 保留历史标题严重度 P1；导入工作稿/定稿时省略标题内的严重度、保留 C2 编号与四个问题字段",
+      "原文判定依据中的引用与原文证据保留为原文字节，普通 /*…*/ 不作为待填字段",
+      "重复读取同一夹具的结果应稳定，不重复生成证据"
+    ]
+  }
+}

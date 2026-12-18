@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { locateWorktreeRoot } from "./core/git-worktree.mjs";
 
 const PRODUCT_NAMES = ["l3.yaml", "docs-audit.yaml", "dictionary.txt"];
+const GITIGNORE_NAME = ".gitignore";
+const REVIEW_POINTER_RULE = "review-pointer.json";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Init 唯一源模板为本仓库 `.wenlab/`，不再读取 `templates/init/`。
@@ -84,6 +86,63 @@ function placeProduct(settingsDirectory, name) {
   }
 }
 
+/**
+ * Ensure `.wenlab/.gitignore` carries the `review-pointer.json` rule.
+ *
+ * A missing file is created with the single rule; an existing file only ever
+ * gets the rule appended and its original bytes are never rewritten, so other
+ * rules stay byte-for-byte identical. When the rule is already present on its
+ * own line, nothing is appended. A directory occupying the ignore path is
+ * reported as a failure without touching it.
+ * Returns `{ status: "created" | "appended" | "preserved" | "failed", label, reason? }`.
+ */
+function ensureReviewPointerIgnore(settingsDirectory) {
+  const target = path.join(settingsDirectory, GITIGNORE_NAME);
+  const label = `.wenlab/${GITIGNORE_NAME}`;
+  try {
+    const existing = fs.statSync(target);
+    if (existing.isDirectory()) {
+      return { status: "failed", label, reason: `${label} 位置已被目录占用` };
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      return { status: "failed", label, reason: `${label} 无法检查: ${error.message}` };
+    }
+  }
+
+  let content = null;
+  try {
+    content = fs.readFileSync(target);
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      return { status: "failed", label, reason: `${label} 无法读取: ${error.message}` };
+    }
+  }
+
+  if (content !== null) {
+    const existingText = content.toString("utf8");
+    const hasRule = existingText
+      .split("\n")
+      .some((line) => line.replace(/\r$/, "") === REVIEW_POINTER_RULE);
+    if (hasRule) {
+      return { status: "preserved", label };
+    }
+  }
+
+  try {
+    if (content === null || content.length === 0) {
+      fs.writeFileSync(target, `${REVIEW_POINTER_RULE}\n`, "utf8");
+    } else if (!content.toString("utf8").endsWith("\n")) {
+      fs.appendFileSync(target, `\n${REVIEW_POINTER_RULE}\n`, "utf8");
+    } else {
+      fs.appendFileSync(target, `${REVIEW_POINTER_RULE}\n`, "utf8");
+    }
+    return { status: content === null ? "created" : "appended", label };
+  } catch (error) {
+    return { status: "failed", label, reason: `${label} 写入失败: ${error.message}` };
+  }
+}
+
 async function main() {
   const cwd = process.cwd();
   let root;
@@ -144,6 +203,18 @@ async function main() {
   }
   for (const item of failed) {
     console.error(`失败: ${item.reason}`);
+  }
+
+  // 忽略指针规则：尽力而为，失败只警告，不阻塞常规产物初始化。
+  const ignoreResult = ensureReviewPointerIgnore(settingsDirectory);
+  if (ignoreResult.status === "created") {
+    console.log(`创建: ${ignoreResult.label}（忽略 ${REVIEW_POINTER_RULE}）`);
+  } else if (ignoreResult.status === "appended") {
+    console.log(`更新: ${ignoreResult.label}（补写 ${REVIEW_POINTER_RULE}）`);
+  } else if (ignoreResult.status === "preserved") {
+    console.log(`保留: ${ignoreResult.label}（已忽略 ${REVIEW_POINTER_RULE}）`);
+  } else {
+    console.error(`警告: ${ignoreResult.reason}`);
   }
 
   if (failed.length > 0) {
