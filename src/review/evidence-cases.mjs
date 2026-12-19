@@ -23,30 +23,25 @@
 //
 // 本模块为只读派生模型：不修改 reconcile 产物。T014 起，案例只从批次目录的
 // work.md、trace.md、reconcile.json 与 cases/ 读取并派生（data-model.md「批次
-// 目录」），经 evidence-store.mjs 的批次边界原语（readBatchFile /
-// readBatchCaseFile / resolveBatchPath）拒绝读取批次目录之外的文件，不读取
-// acceptance/ 接收或例外记录。仅使用 Node.js 标准库与本仓库既有模块。
+// 目录」）；T016 起不再依赖 evidence-store.mjs 的旧批次原语（readBatchFile /
+// readBatchCaseFile / resolveBatchPath / normalizeBatchDir / BATCH_* 已随
+// evidence-store 迁移为 OUTPUT_* 输出目录原语而删除），固定产物与案例文件都
+// 直接以批次目录为根读取，所有读取目标位于批次目录之内，不读取 context.json、
+// original.md 或 acceptance/。仅使用 Node.js 标准库与本仓库既有模块。
 //
 // 无新增依赖说明：与 evidence-reconcile 保持单向解耦（本模块不 import reconcile），
 // 避免在 reconcile 中接入本模块时形成循环依赖；留痕字段名按 reconcile.json 的
-// 实际结构读取。批次固定文件名与路径边界直接复用 evidence-store.mjs 的批次原语
-// （evidence-store 不依赖本模块，无循环依赖）。
+// 实际结构读取。批次固定文件名与读取边界由本模块自带常量与 normalizeBatchDir
+// 直接约束。
 
 import path from "node:path";
 import fs from "node:fs/promises";
 import { normalizeCaseId, normalizeRunId } from "./evidence-identity.mjs";
 import {
-  BATCH_ARTIFACTS,
-  BATCH_CASES_DIR,
-  BATCH_CONTEXT_NAME,
-  BATCH_RECONCILE_NAME,
-  BATCH_TRACE_NAME,
-  BATCH_WORK_NAME,
-  normalizeBatchDir,
-  readBatchCaseFile,
-  readBatchFile,
-  resolveBatchPath,
-} from "./evidence-store.mjs";
+  UNKNOWN_MODEL_LABEL,
+  formatModelSourceLabel,
+  normalizeModelSourceLabel,
+} from "./evidence-provenance.mjs";
 
 /** 案例记录结构版本。 */
 export const CASE_SCHEMA = "review-evidence-cases/v1";
@@ -444,27 +439,21 @@ function modelFromMaterials(item, contextSnapshot) {
         ? itemModel.verification
         : MODEL_VERIFICATION_LABELS.unknown;
     if (textVal !== "") {
-      return { text: textVal, verification };
+      return { text: normalizeModelSourceLabel(textVal), verification };
     }
   }
   const models = contextSnapshot?.models ?? null;
   if (models && typeof models === "object") {
     const runtime = models.runtime ?? {};
-    const dispatch = models.dispatch ?? {};
     if (typeof runtime.model === "string" && runtime.model.trim() !== "") {
+      const thinking = typeof runtime.thinking === "string" ? runtime.thinking : "";
       return {
-        text: `实际运行 ${runtime.model.trim()}（${runtime.verified === true ? "已核验" : "未核验"}）`,
+        text: formatModelSourceLabel(runtime.model.trim(), thinking),
         verification: runtime.verified === true ? "verified" : "unverified",
       };
     }
-    if (typeof dispatch.model === "string" && dispatch.model.trim() !== "") {
-      return {
-        text: `派发记录 ${dispatch.model.trim()}，实际运行待核验`,
-        verification: "unverified",
-      };
-    }
   }
-  return { text: "", verification: MODEL_VERIFICATION_LABELS.unknown };
+  return { text: UNKNOWN_MODEL_LABEL, verification: MODEL_VERIFICATION_LABELS.unknown };
 }
 
 /** 首个事件用于建立记录，后续事件只用于追加历史并刷新“当前状态”视图。 */
@@ -1109,6 +1098,33 @@ export function mergeDraftIntoRecord(record, parsedDraft) {
 // 收集案例（批次目录优先；证据根目录为兼容回退）
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** 批次目录固定文件名（与 reconcile 的 RECONCILE_RECORD_NAME 一致，避免循环 import）。 */
+const BATCH_WORK_NAME = "work.md";
+
+/**
+ * 批次目录固定产物清单（含 cases/ 目录本身，用于识别批次目录根；
+ * T016 起由本模块自带，不再依赖 evidence-store 的 BATCH_* 导出）。
+ */
+const BATCH_ARTIFACTS = Object.freeze([
+  BATCH_WORK_NAME,
+  "trace.md",
+  RECONCILE_RECORD_NAME,
+  CASE_DRAFT_DIR,
+]);
+
+/**
+ * 归一化批次目录（T016 起由本模块直接约束，不再依赖 evidence-store 的
+ * normalizeBatchDir）：必须显式提供且非空，解析为绝对路径后返回。
+ */
+function normalizeBatchDir(batchDir) {
+  if (typeof batchDir !== "string" || batchDir.trim() === "") {
+    throw new EvidenceCasesError("批次目录必须显式提供且非空", {
+      code: "EVIDENCE_CASES_BATCH_DIR",
+    });
+  }
+  return path.resolve(batchDir);
+}
+
 /** 递归收集目录下全部文件路径（证据根目录规模有限，直接遍历）。 */
 async function listFilesRecursive(current) {
   const out = [];
@@ -1225,13 +1241,13 @@ function extractBatchReviewCommit(reconcile) {
 }
 
 /**
- * 读取批次目录证据上下文（只读，T014）。
+ * 读取批次目录证据上下文（只读，T014；T016 起不再依赖 evidence-store 旧批次原语）。
  *
- * 只从批次目录读取 work.md、trace.md、reconcile.json、context.json 与 cases/：
- * 固定产物经 evidence-store 的 readBatchFile（白名单 + 路径边界 + 符号链接边界），
- * 案例文件经 resolveBatchPath 定位 cases/ 后逐文件解引用，任何越出批次目录的路径
- * 都会被 evidence-store 拒绝（EVIDENCE_PATH_OUTSIDE）。不读取 acceptance/ 接收或
- * 例外记录。
+ * 只从批次目录读取 work.md、trace.md、reconcile.json 与 cases/ 四项：固定产物
+ * 直接以批次目录为根拼路径读取（不再使用 readBatchFile / resolveBatchPath，也
+ * 不读取 context.json / original.md），案例文件只在 <batchDir>/cases/ 内遍历并
+ * 逐文件读取（不再使用 readBatchCaseFile）。所有读取目标都位于批次目录之内，
+ * 不读取 acceptance/ 接收或例外记录。
  *
  * @param {string} batchDir 批次目录（工作稿路径的父目录）。
  * @returns {Promise<object>} 批次证据上下文（缺失文件为 null，caseDrafts 含原文
@@ -1240,29 +1256,45 @@ function extractBatchReviewCommit(reconcile) {
 export async function readBatchEvidenceContext(batchDir) {
   const base = normalizeBatchDir(batchDir);
   const readText = async (fileName) => {
-    const bytes = await readBatchFile({ batchDir: base, fileName });
-    return bytes === null ? null : bytes.toString("utf8").replace(/^\uFEFF/, "");
+    try {
+      const text = await fs.readFile(path.join(base, fileName), "utf8");
+      return text.replace(/^\uFEFF/, "");
+    } catch (error) {
+      if (error && error.code === "ENOENT") {
+        return null;
+      }
+      throw error;
+    }
   };
   const work = await readText(BATCH_WORK_NAME);
-  const trace = await readText(BATCH_TRACE_NAME);
-  const context = parseJsonText(await readText(BATCH_CONTEXT_NAME));
-  const reconcile = parseJsonText(await readText(BATCH_RECONCILE_NAME));
-  const casesDir = resolveBatchPath(base, BATCH_CASES_DIR);
+  const trace = await readText("trace.md");
+  const context = null;
+  const reconcile = parseJsonText(await readText(RECONCILE_RECORD_NAME));
+  const casesDir = path.join(base, CASE_DRAFT_DIR);
   const caseDrafts = [];
   for (const file of (await listBatchCaseFiles(casesDir)).sort()) {
     const relative = path.relative(casesDir, file).split(path.sep).join("/");
-    const bytes = await readBatchCaseFile({ batchDir: base, caseName: relative });
-    if (bytes === null) {
-      continue;
+    let text;
+    try {
+      text = (await fs.readFile(file, "utf8")).replace(/^\uFEFF/, "");
+    } catch (error) {
+      if (error && error.code === "ENOENT") {
+        continue;
+      }
+      throw error;
     }
-    const text = bytes.toString("utf8").replace(/^\uFEFF/, "");
     let parsed;
     try {
       parsed = parseCaseDraft(text);
     } catch {
       parsed = null;
     }
-    caseDrafts.push({ caseName: relative, relativePath: `cases/${relative}`, text, parsed });
+    caseDrafts.push({
+      caseName: relative,
+      relativePath: `${CASE_DRAFT_DIR}/${relative}`,
+      text,
+      parsed,
+    });
   }
   caseDrafts.sort((a, b) => (a.caseName < b.caseName ? -1 : a.caseName > b.caseName ? 1 : 0));
   return {
@@ -1284,13 +1316,14 @@ export async function readBatchEvidenceContext(batchDir) {
 /**
  * 从批次目录证据上下文收集案例注册表（批次内专用，T014）。
  *
- * 主路径为批次目录内的 reconcile.json 留痕（含事件 candidateCases）与同目录
- * context.json 快照；案例草稿只读 <batchDir>/cases/，合入人工「回归结果」。
- * 全程不离开批次目录，不读取 acceptance/。
+ * 主路径为批次目录内的 reconcile.json 留痕（含事件 candidateCases）；T016 起
+ * 不再读取 context.json 上下文快照（context 为 null，规范/模型来源字段按缺项
+ * 处理）。案例草稿只读 <batchDir>/cases/，合入人工「回归结果」。全程不离开
+ * 批次目录，不读取 acceptance/。
  */
 async function collectFromBatchContext(context) {
   const records = new Map();
-  // 1) 留痕主路径：reconcile.json + 同目录 context.json（均经批次边界读取）。
+  // 1) 留痕主路径：reconcile.json（context.json 已不再读取，快照为空）。
   if (context.reconcile && typeof context.reconcile === "object") {
     let extracted;
     try {
@@ -1352,8 +1385,8 @@ async function collectFromBatchContext(context) {
 /**
  * 从批次目录收集案例注册表（T014）。
  *
- * 只扫描批次目录内的 reconcile.json、work.md、trace.md、context.json 与 cases/，
- * 经 evidence-store.mjs 批次边界校验拒绝读取批次目录外文件；绝不扫描或依赖
+ * 只扫描批次目录内的 reconcile.json、work.md、trace.md 与 cases/（T016 起不再
+ * 读取 context.json），所有读取目标都位于批次目录之内；绝不扫描或依赖
  * acceptance/ 目录。返回按 caseId 排序的记录数组。
  *
  * @param {string} batchDir 批次目录（工作稿路径的父目录）。
@@ -1369,8 +1402,8 @@ export async function collectCasesFromBatch(batchDir) {
  * 从证据根目录收集案例注册表。
  *
  * T014 起，当 root 指向批次目录（根下直接存在任一固定批次产物）时，改为只扫描
- * 批次目录内的 reconcile.json、work.md、trace.md 与 cases/，经 evidence-store
- * 批次边界校验拒绝读取批次目录外文件，且不读取 acceptance/；仅对不含批次产物的
+ * 批次目录内的 reconcile.json、work.md、trace.md 与 cases/（所有读取都位于批次
+ * 目录之内，不读取 context.json），且不读取 acceptance/；仅对不含批次产物的
  * 普通证据根目录保留原有的递归扫描（各轮次 reconcile.json 与 cases/）。
  *
  * @param {string} root 证据根目录或批次目录。
@@ -1680,18 +1713,14 @@ function expectedLine(record) {
   return "缺失证据（无法从已有材料推导验收条件，案例保持开放，待回归前冻结预期）";
 }
 
-/** 模型来源展示串；缺失时待核对。 */
+/** 模型来源展示串。只保留运行模型全称与思考强度，缺失时写未知模型。 */
 function modelLine(record) {
   const model = record.modelSource ?? {};
   const text = typeof model.text === "string" ? model.text.trim() : "";
-  const verification =
-    typeof model.verification === "string" && MODEL_VERIFICATION_LABELS[model.verification]
-      ? MODEL_VERIFICATION_LABELS[model.verification]
-      : MODEL_VERIFICATION_LABELS.unknown;
   if (text === "") {
-    return `${MISSING_LABEL}（缺少模型来源；来源未核验时不计入已确认模型统计）`;
+    return UNKNOWN_MODEL_LABEL;
   }
-  return `${text}（${verification}）`;
+  return normalizeModelSourceLabel(text);
 }
 
 /** 人工复核与说明展示串（仅作原问题上下文的机器摘要，非人工字段）。 */

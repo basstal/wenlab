@@ -11,11 +11,17 @@ import {
   formatValidateResult,
 } from "./review/evidence-workflow.mjs";
 import { normalizeCaseId, normalizeRunId } from "./review/evidence-identity.mjs";
-// T007：以下模块的顶层导入仍引用已删除导出（evidence-store 的 BATCH_* 与
+// T012：validate-report 命令体已按新契约自包含重写（无路径参数），改为顶层静态
+// 导入，不再推迟动态导入。
+import { validateReport } from "./review/evidence-report-validation.mjs";
+// T007：以下模块的顶层导入曾引用已删除导出（evidence-store 的 BATCH_* 与
 // evidence-batch 的 validateHandoffPointer / resolveBatchDirFromDraft 均已删除），
 // 静态导入会让整个 CLI 无法启动。因此 evidence-reconcile / evidence-report-validation /
-// evidence-regression / evidence-cases 改为在各命令处理函数内推迟动态导入；这些
-// 模块本身留给后续任务（T008 及之后）按新契约重写，本任务不改它们。
+// evidence-regression / evidence-cases 改为在各命令处理函数内推迟动态导入。
+// T010 起 evidence-reconcile 已按新契约自包含重写，不再依赖已删除导出与
+// evidence-cases / evidence-attribution。T012 起 evidence-report-validation 已按
+// 新契约自包含重写（无路径参数，不再依赖 evidence-compose 与已删除导出），改为
+// 顶层静态导入；evidence-regression / evidence-cases 仍未重写，保留动态导入。
 
 const entryFileName = process.argv[1] ? path.basename(process.argv[1]) : "";
 const commandNames = [
@@ -52,17 +58,20 @@ const optionNameOf = (name) =>
 // 接受 --batch（输出目录改由 .wenlab/review-pointer.json 的 output 推导）；
 // validate 自 T009 起改为只读指针命令面：无必填参数，只从命令启动目录定位 git
 // 仓库、读取交接指针下的 batch/work.md（不再接受 --draft，与 prepare 相同）；
-// reconcile 只接受 --pointer <file>，有必改项时另加 --commit <sha>，不再接受
-// --root/--draft/--changes；compose/validate-report 自 T010 起只接受
-// --draft <work.md>，不再接受 --root/--context/--manifest；verify-case 自 T016 起
+// reconcile 只接受可选 --commit <sha>，无必填参数：命令体从启动目录定位 git
+// 仓库、读取固定指针 .wenlab/review-pointer.json，不再接受 --pointer；
+// validate-report 自 T012 起无路径参数（不再接受 --draft），只从命令启动目录定位
+// git 仓库、读取固定指针，只读校验对账留存绑定与审阅过程汇报字节
+// （compose 已随 T011 移除，不再生成/校验 report.md / review-summary.md）；
+// verify-case 自 T016 起
 // 只接受 --case <cases/*.md>，从案例路径推导批次目录（案例必须位于
 // <batchDir>/cases/<caseId>.md），不再接受 --root。
 const commandSpecs = new Map([
   ["prepare", { required: [], optional: [] }],
   ["capture", { required: ["Report", "Context"], optional: [] }],
   ["validate", { required: [], optional: [] }],
-  ["reconcile", { required: ["Pointer"], optional: ["Commit"] }],
-  ["validate-report", { required: ["Draft"], optional: [] }],
+  ["reconcile", { required: [], optional: ["Commit"] }],
+  ["validate-report", { required: [], optional: [] }],
   ["verify-case", { required: ["Case"], optional: [] }],
 ]);
 
@@ -127,32 +136,10 @@ function resolveRequiresExisting(value, optionName) {
   return target;
 }
 
-/**
- * T022：把 CLI `--draft` 参数按当前工作目录解析为绝对路径。
- *
- * 只在分发层做「相对 → 绝对」转换，不做存在性/文件名校验：这些仍由
- * evidence-batch 的批次规则（resolveBatchDirFromDraft）判定并映射退出码
- * 1/2（路径不存在、不是文件、文件名不是 work.md 等语义不变）。交接指针
- * JSON 的 draft 字段（validateHandoffPointer / reconcile --pointer）不经过
- * 本函数，仍严格要求绝对路径：指针内相对路径依旧按原规则拒绝（退出码 1）。
- *
- * @param {unknown} value `--draft` 命令行参数。
- * @returns {unknown} 已是绝对路径、空值或非字符串时原样返回；相对路径解析为
- *           process.cwd() 下的绝对路径。
- */
-function resolveDraftArgument(value) {
-  if (typeof value !== "string" || value.trim() === "" || path.isAbsolute(value)) {
-    return value;
-  }
-  return path.resolve(process.cwd(), value);
-}
-
 // 校验命令的必填与相关输入，返回命令执行上下文。
-// T021：不再有 --root 目录解析。validate 自 T009 起无路径参数（只读交接指针下的
-// batch/work.md，不再接受 --draft），validate-report（T010）仍接受
-// --draft <work.md>，工作稿路径由命令体自行判定与校验；T022 起 validate-report
-// 的 --draft 相对路径在命令分发处（runCommand）按当前工作目录解析为绝对路径后再
-// 交给命令体，路径存在性由命令体判定。
+// T021：不再有 --root 目录解析。validate（T009）与 validate-report（T012）均无
+// 路径参数（分别只读交接指针下的 batch/work.md 与对账留存绑定），直接返回上下文，
+// 不在分发层校验输入文件存在性。
 // verify-case（T016）只接受 --case <cases/*.md>，批次目录由 runVerifyCase 从案例
 // 路径推导；capture（T008）只接受 --report/--context，两个输入文件已在上方按
 // fileValuedOptions 校验存在性，输出目录改由交接指针推导，不在此校验。
@@ -258,7 +245,10 @@ async function runVerifyCase({ casePath }) {
   // T007：evidence-cases / evidence-regression / evidence-store 的顶层导入仍引用
   // 已删除导出（BATCH_* 等），verify-case 属后续任务重写范围，这里统一推迟动态
   // 导入：既保证本文件可静态加载，也让旧实现在重写落地前仍可运行。
-  const { normalizeCaseRecord, parseCaseDraft } = await import("./review/evidence-cases.mjs");
+  const {
+    normalizeCaseRecord,
+    parseCaseDraft,
+  } = await import("./review/evidence-cases.mjs");
   const {
     buildPlanFromCaseRecord,
     checkRegressionClose,
@@ -267,13 +257,20 @@ async function runVerifyCase({ casePath }) {
     latestRegressionPlan,
     summarizeRegressionRuns,
   } = await import("./review/evidence-regression.mjs");
+  // T021：evidence-store 已按输出目录原语重写，删除 BATCH_CASES_DIR /
+  // BATCH_RECONCILE_NAME / readBatchFile / writeBatchCaseFile / readBatchCaseFile /
+  // resolveBatchCasePath 后，verify-case 改用现行导出（OUTPUT_* 与 read/write
+  // Output(Case)File / resolveOutputCasePath）。批次目录在 runVerifyCase 中为
+  // <outputDir>/batch，因此所有 evidence-store 调用都以输出目录根（outputRoot）
+  // 为参数，产物实际落在 <outputDir>/batch/(cases/)。不再读取 acceptance/ 或恢复
+  // 例外补核（T016 起关闭只绑定 reconcile.json 的 commit，见下方「4)」）。
   const {
-    BATCH_CASES_DIR,
-    BATCH_RECONCILE_NAME,
-    readBatchCaseFile,
-    readBatchFile,
-    resolveBatchCasePath,
-    writeBatchCaseFile,
+    OUTPUT_CASES_DIR,
+    OUTPUT_RECONCILE_NAME,
+    readOutputCaseFile,
+    readOutputFile,
+    resolveOutputCasePath,
+    writeOutputCaseFile,
   } = await import("./review/evidence-store.mjs");
 
   const resolved = path.resolve(String(casePath ?? ""));
@@ -287,10 +284,14 @@ async function runVerifyCase({ casePath }) {
 
   // 0) 批次路径结构：案例文件必须位于 <batchDir>/cases/<caseId>.md（父目录名为
   //    cases/，文件名以 .md 结尾；caseId 与文件名的对应在解析草稿后二次核验）。
+  //    T021：cases 子目录名经 OUTPUT_CASES_DIR（"batch/cases"）的末段推导，不再
+  //    依赖已删除的 BATCH_CASES_DIR；batchDir 即 <outputDir>/batch，outputRoot 为
+  //    输出目录根（供 evidence-store 输出目录原语使用）。
   const caseFile = path.basename(resolved);
   const casesDirName = path.basename(path.dirname(resolved));
   const batchDir = path.dirname(path.dirname(resolved));
-  if (casesDirName !== BATCH_CASES_DIR || !/\.md$/i.test(caseFile)) {
+  const outputRoot = path.dirname(batchDir);
+  if (casesDirName !== path.basename(OUTPUT_CASES_DIR) || !/\.md$/i.test(caseFile)) {
     return fail([
       `案例文件必须位于 <batchDir>/cases/<caseId>.md（父目录名必须为 cases/，文件名以 .md 结尾）：${resolved}`,
     ]);
@@ -356,10 +357,10 @@ async function runVerifyCase({ casePath }) {
   //    readBatchCaseFile / writeBatchCaseFile 边界校验读写（相对 cases/ 合法且
   //    绝不越界），批次目录根不再创建白名单外 regression/ 目录。
   const ledgerName = `${caseId}${REGRESSION_LEDGER_SUFFIX}`;
-  const ledgerPath = resolveBatchCasePath(batchDir, ledgerName);
+  const ledgerPath = resolveOutputCasePath(outputRoot, ledgerName);
   let ledger = null;
   try {
-    const ledgerBytes = await readBatchCaseFile({ batchDir, caseName: ledgerName });
+    const ledgerBytes = await readOutputCaseFile({ outputDir: outputRoot, caseName: ledgerName });
     if (ledgerBytes !== null) {
       try {
         ledger = JSON.parse(ledgerBytes.toString("utf8").replace(/^\uFEFF/, ""));
@@ -382,8 +383,8 @@ async function runVerifyCase({ casePath }) {
         recordedAt: new Date().toISOString(),
       });
       ledger = frozen.ledger;
-      await writeBatchCaseFile({
-        batchDir,
+      await writeOutputCaseFile({
+        outputDir: outputRoot,
         caseName: ledgerName,
         data: `${JSON.stringify(ledger, null, 2)}\n`,
       }).catch(() => {});
@@ -402,9 +403,9 @@ async function runVerifyCase({ casePath }) {
   //    经 evidence-store 批次原语读取，严格限制在批次目录之内。
   let reconcileCommit = "";
   try {
-    const reconcileBytes = await readBatchFile({
-      batchDir,
-      fileName: BATCH_RECONCILE_NAME,
+    const reconcileBytes = await readOutputFile({
+      outputDir: outputRoot,
+      name: OUTPUT_RECONCILE_NAME,
     });
     if (reconcileBytes !== null) {
       const reconcile = JSON.parse(reconcileBytes.toString("utf8").replace(/^\uFEFF/, ""));
@@ -466,7 +467,7 @@ async function runVerifyCase({ casePath }) {
   //    T020：核验记录统一落在 <batchDir>/cases/<caseId>.close/（经 writeBatchCaseFile
   //    写入，相对 cases/ 合法且绝不越界）。
   const recordName = `${caseId}${VERIFY_RECORD_DIR_SUFFIX}/v${plan.planVersion}-${closeStatus}-${inputDigest.slice(0, 16)}.json`;
-  const recordPath = resolveBatchCasePath(batchDir, recordName);
+  const recordPath = resolveOutputCasePath(outputRoot, recordName);
   const verifyRecord = {
     schema: VERIFY_CASE_SCHEMA,
     caseId,
@@ -500,7 +501,7 @@ async function runVerifyCase({ casePath }) {
 
   let existing = null;
   try {
-    const existingBytes = await readBatchCaseFile({ batchDir, caseName: recordName });
+    const existingBytes = await readOutputCaseFile({ outputDir: outputRoot, caseName: recordName });
     if (existingBytes !== null) {
       try {
         existing = JSON.parse(existingBytes.toString("utf8").replace(/^\uFEFF/, ""));
@@ -515,8 +516,8 @@ async function runVerifyCase({ casePath }) {
   }
   const reused = Boolean(existing && existing.inputDigest === inputDigest);
   if (!reused) {
-    await writeBatchCaseFile({
-      batchDir,
+    await writeOutputCaseFile({
+      outputDir: outputRoot,
       caseName: recordName,
       data: `${JSON.stringify(verifyRecord, null, 2)}\n`,
     }).catch(() => {});
@@ -554,8 +555,9 @@ async function runVerifyCase({ casePath }) {
   };
 }
 
-// T019：注册 capture、validate、reconcile、compose、validate-report 的命令体，
+// T019：注册 capture、validate、reconcile、validate-report 的命令体，
 // 校验参数并传递模块返回的退出码（语义见 review-evidence-cli.md 的 exitCodeContract）。
+// T011：accept、compose 与例外补核的命令分发已移除；这两个命令按未知命令拒绝。
 // T031：注册 verify-case（见本文件 T031 段）。
 async function runCommand(context) {
   const { command, options } = context;
@@ -620,16 +622,16 @@ async function runCommand(context) {
   }
 
   if (command === "reconcile") {
-    // T007：evidence-reconcile 顶层导入仍引用已删除导出（validateHandoffPointer 等），
-    // 此处推迟动态导入以让本文件可加载；该模块本身留给后续任务重写。
-    const { reconcileFromPointer, formatPointerReconcileResult } = await import(
+    // T010：evidence-reconcile 已按新契约自包含重写。reconcile 无必填参数（不再
+    // 接受 --pointer），从命令启动目录定位 git 仓库并读取固定指针，--commit 可选。
+    const { reconcileFromStartDirectory, formatReconcileCLIResult } = await import(
       "./review/evidence-reconcile.mjs"
     );
-    const result = await reconcileFromPointer({
-      pointer: options.Pointer,
+    const result = await reconcileFromStartDirectory({
+      startDirectory: process.cwd(),
       commit: options.Commit,
     });
-    const text = formatPointerReconcileResult(result);
+    const text = formatReconcileCLIResult(result);
     if (result.exitCode === 2) {
       console.error(text);
     } else {
@@ -638,17 +640,17 @@ async function runCommand(context) {
     return result.exitCode;
   }
 
-  // T010：validate-report --draft <work.md>，严格只读：不改写批次目录，
-  // 失败时保留 reconcile.json、不把工作稿打回。
-  // T022：--draft 相对路径先按当前工作目录解析为绝对路径。
-  // T007：evidence-report-validation 顶层导入仍引用已删除导出
-  // （resolveBatchDirFromDraft 等），此处推迟动态导入让本文件可加载。
+  // T012：validate-report 无路径参数，严格只读：只从命令启动目录定位 git 仓库，
+  // 经 readOutputPointer 读取 .wenlab/review-pointer.json，只读校验输出目录
+  // batch/ 的对账留存是否绑定工作稿版本与对账 SHA，并确认 audit-input.md 与
+  // batch/original.md 仍是审阅技能写出的字节。失败时该轮不记为对账完成：
+  // 保留 reconcile.json、把工作稿不打回，也不生成 report.md / review-summary.md。
+  // T012 起命令体为顶层静态导入（模块已自包含重写，不再依赖 evidence-compose）。
   if (command === "validate-report") {
-    const { validateReport } = await import("./review/evidence-report-validation.mjs");
-    const result = await validateReport({ draft: resolveDraftArgument(options.Draft) });
+    const result = await validateReport();
     const code = result.code;
     const lines = [
-      "validate-report: 只读校验批次目录正式产物（不写正式产物，不改 reconcile.json / work.md）",
+      "validate-report: 只读校验对账留存绑定与审阅过程汇报字节（不改写任何输出目录文件，不生成 report.md / review-summary.md）",
     ];
     for (const diagnostic of result.diagnostics) {
       lines.push(`  ${diagnostic}`);
@@ -661,7 +663,7 @@ async function runCommand(context) {
     }
     lines.push(
       code === 0
-        ? "result: PASS（0），正式产物校验通过（已绑定 reconcile.json 的 commit SHA）"
+        ? "result: PASS（0），对账留存绑定成立（工作稿版本与对账 SHA 一致）"
         : code === 1
           ? "result: FAIL（1），该轮不记为对账完成（reconcile.json 保留，工作稿不打回）"
           : "result: ERROR（2）"

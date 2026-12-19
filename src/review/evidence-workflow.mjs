@@ -77,6 +77,9 @@ import { normalizeItemId, stableItemId } from "./evidence-identity.mjs";
 import {
   MODEL_SOURCE_KINDS,
   PROVENANCE_GAPS,
+  UNKNOWN_MODEL_LABEL,
+  formatModelSourceLabel,
+  normalizeModelSourceLabel,
   parseModelSourceText,
   verifyModelSource,
 } from "./evidence-provenance.mjs";
@@ -139,15 +142,17 @@ async function readJsonFile(filePath) {
 /**
  * 从提供的上下文与扫描结果分配每个条目的稳定 ID、模型来源与来源核验记录。
  *
- * 优先级（与 data-model.md「问题项」一致，itemId 可为工具分配的稳定 ID 或导入的
- * 原条目标识）：
- *   1. context.items[i] 显式提供的 itemId / modelSource 优先；
+ * 条目标识优先级（与 data-model.md「问题项」一致，itemId 可为工具分配的稳定 ID
+ * 或导入的原条目标识）：
+ *   1. context.items[i] 显式提供的 itemId 优先；
  *   2. 单一条目且 context.fixture.demoItemId 存在时，沿用导入的原条目标识；
  *   3. 否则由条目原始内容摘要派生稳定 ID（不由显示编号推导），同内容用 index 消歧。
  *
- * 模型来源文本按证明强度构造（contracts/review-markdown.md「模型来源」）：
- *   派发记录 → 「派发记录 <model>，实际运行待核验」；已核验运行 → 「实际运行
- *   <model>（已核验）」；其余保留空值并记入来源缺口。
+ * 模型来源不沿用派发记录。条目上已写的模型来源先收成全称；收不成时用运行模型全称。
+ * 上下文给出思考强度且全称后还没有思考强度时，写在全称之后。仍然没有全称则写「未知模型」。
+ *
+ * 模型来源字段只写运行模型全称；上下文给出思考强度时，在全称后加中文逗号和思考强度。
+ * 无法取得运行模型全称时写「未知模型」。不写未审阅、未核验或「实际运行」。
  */
 function assignItemMetadata(contextData, scanned, text) {
   const contextItems = Array.isArray(contextData?.items) ? contextData.items : [];
@@ -156,15 +161,15 @@ function assignItemMetadata(contextData, scanned, text) {
     typeof contextData?.fixture?.demoItemId === "string"
       ? contextData.fixture.demoItemId.trim()
       : "";
-  const dispatchModel =
-    typeof contextData?.models?.dispatch?.model === "string"
-      ? contextData.models.dispatch.model.trim()
-      : "";
   const runtimeModel =
     typeof contextData?.models?.runtime?.model === "string"
       ? contextData.models.runtime.model.trim()
       : "";
   const runtimeVerified = contextData?.models?.runtime?.verified === true;
+  const runtimeThinking =
+    typeof contextData?.models?.runtime?.thinking === "string"
+      ? contextData.models.runtime.thinking.trim()
+      : "";
 
   return scanned.items.map((item, index) => {
     const originalRef = item.ref;
@@ -177,33 +182,36 @@ function assignItemMetadata(contextData, scanned, text) {
         (single && demoItemId ? demoItemId : stableItemId(rawItemContent(text, item), { index }))
     );
 
-    let modelSource =
+    const itemThinking =
+      typeof ctx.thinking === "string" && ctx.thinking.trim() !== ""
+        ? ctx.thinking.trim()
+        : runtimeThinking;
+    const explicitSource =
       typeof ctx.modelSource === "string" && ctx.modelSource.trim() !== ""
         ? ctx.modelSource.trim()
         : "";
+    let modelSource = "";
     let source = null;
     let model = null;
     let verified = false;
-    if (modelSource === "") {
-      if (dispatchModel) {
-        modelSource = `派发记录 ${dispatchModel}，实际运行待核验`;
-        model = dispatchModel;
-        source = MODEL_SOURCE_KINDS.dispatchRecord;
-      } else if (runtimeModel && runtimeVerified) {
-        modelSource = `实际运行 ${runtimeModel}（已核验）`;
-        model = runtimeModel;
-        source = MODEL_SOURCE_KINDS.runtimeRecord;
-        verified = true;
-      } else if (runtimeModel) {
-        modelSource = `实际运行 ${runtimeModel}（未核验）`;
-        model = runtimeModel;
-        source = MODEL_SOURCE_KINDS.runtimeRecord;
+    const normalizedExplicit =
+      explicitSource === "" ? "" : normalizeModelSourceLabel(explicitSource);
+    if (normalizedExplicit !== "" && normalizedExplicit !== UNKNOWN_MODEL_LABEL) {
+      modelSource = normalizedExplicit;
+      if (itemThinking !== "" && !modelSource.includes("，")) {
+        modelSource = formatModelSourceLabel(modelSource, itemThinking);
       }
-    } else {
-      const parsed = parseModelSourceText(modelSource);
+      const parsed = parseModelSourceText(explicitSource);
       model = parsed.model;
       source = parsed.source === MODEL_SOURCE_KINDS.unknown ? null : parsed.source;
       verified = parsed.verification === "verified";
+    } else if (runtimeModel) {
+      modelSource = formatModelSourceLabel(runtimeModel, itemThinking);
+      model = runtimeModel;
+      source = MODEL_SOURCE_KINDS.runtimeRecord;
+      verified = runtimeVerified;
+    } else {
+      modelSource = UNKNOWN_MODEL_LABEL;
     }
     const provenance = verifyModelSource({
       model,
@@ -725,23 +733,31 @@ export async function validateWorkingDraft({ draft, startDirectory = process.cwd
     // 非阻塞来源缺口：未核验/未知的来源保留为证据但不阻止常规校验通过，
     // 也不把未核验来源计为已核验模型。
     const modelSource = fieldValue(draftItem, "模型来源");
-    if (modelSource !== "") {
+    if (modelSource !== "" && modelSource !== UNKNOWN_MODEL_LABEL) {
       const parsed = parseModelSourceText(modelSource);
-      if (parsed.verification === "unverified") {
+      const legacyStatus = /未审阅|未核验|待核验|已核验|实际运行|派发记录|模型自述/.test(modelSource);
+      if (parsed.verification === "unverified" && legacyStatus) {
         gaps.push({
           code: PROVENANCE_GAPS.unverified,
           ref: draftItem.ref,
           line,
-          detail: "模型来源未核验（派发记录或模型自述仅作为证据保留，不计入已确认模型统计）",
+          detail: "模型来源仍带有核验状态或运行定语，字段只应保留模型全称与思考强度",
         });
       } else if (parsed.verification === "unknown") {
         gaps.push({
           code: PROVENANCE_GAPS.unknown,
           ref: draftItem.ref,
           line,
-          detail: "模型来源无法核实或缺少运行证据",
+          detail: "模型来源无法取得运行模型全称",
         });
       }
+    } else if (modelSource === UNKNOWN_MODEL_LABEL) {
+      gaps.push({
+        code: PROVENANCE_GAPS.unknown,
+        ref: draftItem.ref,
+        line,
+        detail: "模型来源为未知模型",
+      });
     }
   }
 

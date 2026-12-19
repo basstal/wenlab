@@ -28,8 +28,8 @@
 //     与预期确认、对账留下的 commit SHA（同批次 reconcile.json 的 commit）与运行
 //     覆盖 SHA 一致、对照运行与基线、稳定性和通过条件、同时变化的受控验证、
 //     复发重开），记录已验证关闭或待验证并生成关闭记录；只读纯计算，不写台账
-//     （T031 才注册 verify-case 写入命令入口）。T016 起不再读取例外补核或任何
-//     接收记录：关闭只绑定批次目录 reconcile.json 的 commit SHA。
+//     （T031 才注册 verify-case 写入命令入口）。关闭只绑定批次目录
+//     reconcile.json 的 commit SHA。
 //
 // 本模块为只读纯计算模块：不访问文件系统（持久化布局由 T029/T030/verify-case
 // 接入时决定），不注册命令（T031 才注册 verify-case）；仅使用 Node.js 标准库与
@@ -47,8 +47,9 @@
 //     预先记录运行次数和判定方式并保留每次结果；分别记录历史观察和对照回归；保留
 //     基线和复跑实际使用的模型标识及可得版本，来源未核验不计入已确认模型统计。
 //   - contracts/review-markdown.md「案例草稿」：唯一人工字段为「回归结果」，预期与
-//     冻结计划由材料生成；只有可定位到全部必验运行、与冻结计划及实际接收版本一致
-//     且符合关闭条件的结果才可能关闭（关闭核验由 T030 执行）。
+//     冻结计划由材料生成；只有可定位到全部必验运行、与冻结计划及同批次
+//     reconcile.json 的 commit SHA 一致且符合关闭条件的结果才可能关闭（关闭核验
+//     由 T030 执行）。
 //
 // 对外主入口：freezeRegressionPlan / buildPlanFromCaseRecord / recordObservation /
 // recordHistoricalObservation / reviseRegressionPlan / planGaps /
@@ -1722,12 +1723,11 @@ export function summarizeRegressionRuns(
 //   - 计划就绪与期望确认（条件 1）：planGaps 为空（对照版本、触发、必验、运行
 //     次数、判定方式、通过条件、模型齐备）；缺项保持待验证（missing-baseline）；
 //   - 对账留下的 commit SHA（条件 2）：关闭只绑定案例所在批次目录 reconcile.json
-//     的 commit（T016）。经 reconcileCommit / batchReconcileCommit 传入该 SHA 时，
-//     运行覆盖的 SHA（receivedVersion，缺省为计划候选版本 candidateVersion）必须
-//     等于它；不一致时保持待验证（version-mismatch），关闭记录关联的 SHA 必须
-//     等于该 commit。缺失对账留下的 commit（对账未完成）时同样不得关闭，给出
-//     可定位的缺项问题（missing-reconcile）。不再读取例外补核或 acceptance/ 接收
-//     记录（FR-028 的 exception-pending 判定已随 T009/T016 从命令面删除）；
+//     的 commit。经 reconcileCommit / batchReconcileCommit 传入该 SHA 时，运行
+//     覆盖的 SHA（计划候选版本 candidateVersion）必须等于它；不一致时保持待验证
+//     （version-mismatch），关闭记录关联的 SHA 必须等于该 commit。缺失对账留下
+//     的 commit（对账未完成）时同样不得关闭，给出可定位的缺项问题
+//     （missing-reconcile）；
 //   - 对照运行与基线（条件 3/4）：至少有一次对照运行，仅历史观察或单填通过保持
 //     待验证（missing-run）；记录运行数须达到冻结运行次数（mandatory-not-run）；
 //     无法重跑/未复现时基线未确认（missing-baseline）；
@@ -1782,11 +1782,10 @@ function resolveRegressionResult(value) {
  * 条件满足时返回 closeStatus=closed-verified 及工具生成的关闭记录（record），
  * 否则返回 pending-verification 及可定位问题清单。
  *
- * T016 起关闭只绑定批次目录 reconcile.json 的 commit SHA：经 reconcileCommit /
- * batchReconcileCommit 传入该 SHA 时，运行覆盖的 SHA（receivedVersion，缺省为
- * 计划候选版本 candidateVersion）必须等于该值，不一致时保持待验证并标记
- * version-mismatch；缺失对账留下的 commit（对账未完成）时保持待验证并标记
- * missing-reconcile。不再读取例外补核或任何接收记录（exception-pending 已删除）。
+ * 关闭只绑定批次目录 reconcile.json 的 commit SHA：经 reconcileCommit /
+ * batchReconcileCommit 传入该 SHA 时，运行覆盖的 SHA（计划候选版本
+ * candidateVersion）必须等于该值，不一致时保持待验证并标记 version-mismatch；
+ * 缺失对账留下的 commit（对账未完成）时保持待验证并标记 missing-reconcile。
  *
  * @param {object} ledger 回归台账。
  * @param {object} [options]
@@ -1795,9 +1794,6 @@ function resolveRegressionResult(value) {
  *   （T016 起的对账留下的提交；T031 verify-case 从批次目录读取后传入）。
  * @param {string} [options.batchReconcileCommit] reconcileCommit 的别名（兼容
  *   调用方命名），任一提供即生效。
- * @param {string} [options.receivedVersion] 运行覆盖的 SHA（FR-031 条件 2；缺省
- *   按计划候选版本 candidateVersion 核对，legacy 兼容路径保留 receivedVersion
- *   与 candidateVersion 的一致性校验）。
  * @param {string|object} [options.regressionResult] 人工「回归结果」正文或
  *   { value, filled }（T031 verify-case 接入时传入；缺省按运行观察派生）。
  * @param {boolean} [options.modelChanged] 显式声明模型是否变化（缺省按计划推导）。
@@ -1811,7 +1807,6 @@ export function checkRegressionClose(
   ledger,
   {
     planVersion,
-    receivedVersion,
     reconcileCommit,
     batchReconcileCommit,
     regressionResult,
@@ -1840,17 +1835,16 @@ export function checkRegressionClose(
     problems.push({ code, detail });
   };
 
-  const normalizedReceived = typeof receivedVersion === "string" ? receivedVersion.trim() : "";
-  // T016：对账留下的 commit SHA 只来自案例所在批次目录的 reconcile.json（commit
-  // 字段）。reconcileCommit / batchReconcileCommit 为可选参数；T031 verify-case
-  // 从批次目录读取后传入。
+  // 对账留下的 commit SHA 只来自案例所在批次目录的 reconcile.json（commit 字段）。
+  // reconcileCommit / batchReconcileCommit 为可选参数；T031 verify-case 从批次
+  // 目录读取后传入。
   const binding =
     [
       typeof reconcileCommit === "string" ? reconcileCommit.trim() : "",
       typeof batchReconcileCommit === "string" ? batchReconcileCommit.trim() : "",
     ].find((value) => value !== "") ?? "";
   const candidateVersion = String(plan?.input?.candidateVersion ?? "").trim();
-  const covered = normalizedReceived !== "" ? normalizedReceived : candidateVersion;
+  const covered = candidateVersion;
 
   // ── 条件 1/3：计划就绪与基线（缺项保持待验证）────────────────────────────
   const gaps = planGaps(plan);
@@ -1867,7 +1861,7 @@ export function checkRegressionClose(
     if (covered === "") {
       addProblem(
         "version-mismatch",
-        `无法核验覆盖 SHA 等于对账留下的 ${binding}：未提供 receivedVersion 且计划未冻结候选版本（candidateVersion）`
+        `无法核验覆盖 SHA 等于对账留下的 ${binding}：计划未冻结候选版本（candidateVersion）`
       );
     } else if (covered !== binding) {
       addProblem(
@@ -1875,16 +1869,11 @@ export function checkRegressionClose(
         `运行覆盖的 SHA（${covered}）与同批次 reconcile.json 的 commit（${binding}）不一致：验证结果未覆盖对账留下的提交，须补验该 SHA（FR-031 条件 2）`
       );
     }
-  } else if (normalizedReceived === "") {
-    // 对账未完成：既没有 reconcile.json 的 commit SHA，也没有 receivedVersion。
+  } else {
+    // 对账未完成：缺少 reconcile.json 的 commit SHA。
     addProblem(
       "missing-reconcile",
       "对账未完成：缺少对账留下的 commit SHA（批次 reconcile.json 缺失、不可解析或未记录 commit），无法核验运行覆盖的 SHA 是否等于对账留下的提交，案例保持待验证"
-    );
-  } else if (candidateVersion !== "" && normalizedReceived !== candidateVersion) {
-    addProblem(
-      "version-mismatch",
-      `验证版本 ${candidateVersion} 未覆盖实际接收版本 ${normalizedReceived}：验证结果未覆盖实际接收版本时须补验该版本（FR-031 条件 2）`
     );
   }
 
@@ -2018,7 +2007,7 @@ export function checkRegressionClose(
 
   const closeStatus = problems.length === 0 ? "closed-verified" : "pending-verification";
 
-  // ── 条件 6：工具生成的关闭记录（关联实际接收版本、对照运行、回归结果与时间）─
+  // ── 条件 6：工具生成的关闭记录（关联对账留下的 commit SHA、对照运行、回归结果与时间）─
   const derivedVerdict =
     hasFail && !hasPass
       ? REGRESSION_VERDICTS.fail
@@ -2038,9 +2027,8 @@ export function checkRegressionClose(
     caseId: ledger.caseId,
     planVersion: currentPlanVersion,
     closeStatus,
-    // T016：关闭记录关联的 SHA 必须等于同批次 reconcile.json 的 commit SHA。
-    acceptedVersion:
-      binding !== "" ? binding : normalizedReceived === "" ? null : normalizedReceived,
+    // 关闭记录关联的 SHA 必须等于同批次 reconcile.json 的 commit SHA。
+    acceptedVersion: binding !== "" ? binding : null,
     verifiedVersion: candidateVersion === "" ? null : candidateVersion,
     runCount: recordedRuns,
     requiredRunCount: requiredRuns,
@@ -2080,7 +2068,6 @@ export function checkRegressionClose(
     planVersion: currentPlanVersion,
     ready: closeStatus === "closed-verified",
     closeStatus,
-    receivedVersion: normalizedReceived === "" ? null : normalizedReceived,
     reconcileCommit: binding === "" ? null : binding,
     problems: [...problems],
     openedOnRecurrence: reopened,

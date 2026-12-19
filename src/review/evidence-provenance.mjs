@@ -55,6 +55,64 @@ export const CONTRIBUTION_ASPECTS = Object.freeze({
   suggestion: "suggestion",
 });
 
+/** 工作稿「模型来源」在无法取得运行模型全称时的固定取值。 */
+export const UNKNOWN_MODEL_LABEL = "未知模型";
+
+/** 模型来源字段不收录的状态或定语。 */
+const MODEL_SOURCE_STATUS_RE = /未审阅|未核验|待核验|已核验|实际运行|派发记录|模型自述|运行记录/u;
+
+/**
+ * 把运行模型全称与可选思考强度写成「模型来源」字段。
+ * 没有全称时返回「未知模型」。没有思考强度时只返回全称。
+ */
+export function formatModelSourceLabel(model, thinking) {
+  const name = typeof model === "string" ? model.trim() : "";
+  const effort = typeof thinking === "string" ? thinking.trim() : "";
+  if (name === "" || name === UNKNOWN_MODEL_LABEL) {
+    return UNKNOWN_MODEL_LABEL;
+  }
+  if (MODEL_SOURCE_STATUS_RE.test(name) || MODEL_SOURCE_STATUS_RE.test(effort)) {
+    return normalizeModelSourceLabel(effort === "" ? name : `${name}，${effort}`);
+  }
+  if (effort === "") {
+    return name;
+  }
+  return `${name}，${effort}`;
+}
+
+/**
+ * 把已写好的「模型来源」收成全称，或全称加思考强度。
+ * 去掉未审阅、未核验、待核验、已核验和「实际运行」等定语。无法得到全称时返回「未知模型」。
+ */
+export function normalizeModelSourceLabel(text) {
+  const raw = String(text ?? "").trim();
+  if (raw === "" || raw === UNKNOWN_MODEL_LABEL) {
+    return UNKNOWN_MODEL_LABEL;
+  }
+  // 派发记录只证明派发，不是运行模型全称。
+  if (raw.startsWith("派发记录") || raw.startsWith("派发")) {
+    return UNKNOWN_MODEL_LABEL;
+  }
+  if (!MODEL_SOURCE_STATUS_RE.test(raw)) {
+    return raw;
+  }
+  let body = raw.replace(/^(?:派发记录|模型自述|实际运行|运行记录)\s*/u, "");
+  body = body.replace(/[（(][^）)]*[）)]/gu, "");
+  body = body.replace(/[，,]\s*实际运行.*/u, "");
+  body = body.replace(MODEL_SOURCE_STATUS_RE, "");
+  body = body.replace(/\s+/g, " ").trim().replace(/^[，,\s]+|[，,\s]+$/g, "");
+  const [name, ...rest] = body.split("，");
+  const modelName = (name ?? "").trim();
+  const thinking = rest.join("，").trim();
+  if (modelName === "" || modelName === "未知" || modelName === UNKNOWN_MODEL_LABEL) {
+    return UNKNOWN_MODEL_LABEL;
+  }
+  if (thinking === "") {
+    return modelName;
+  }
+  return `${modelName}，${thinking}`;
+}
+
 /** 模型来源缺口的稳定码，供校验与接收逻辑消费。 */
 export const PROVENANCE_GAPS = Object.freeze({
   unverified: "model-source-unverified",
@@ -214,7 +272,7 @@ export function parseModelSourceText(text) {
     verification: VERIFICATION_STATUS.unknown,
     raw,
   };
-  if (raw === "") {
+  if (raw === "" || raw === UNKNOWN_MODEL_LABEL) {
     return empty;
   }
   const markedVerified = /已核验/.test(raw);

@@ -34,17 +34,17 @@
 // T014（US2）新增批次目录归因入口 attributeBatchCases / findBatchAttributions：
 // 只从批次目录的 work.md、trace.md、reconcile.json 与 cases/（经
 // evidence-cases 的 readBatchEvidenceContext / collectCasesFromBatch 读取，
-// evidence-store 批次边界校验拒绝越出目录的读取，不读取 acceptance/）生成或
-// 查找归因，并把归因决定直接绑定批次 reconcile.json 中的 commit SHA。
+// 所有读取目标都位于批次目录之内，不读取 acceptance/）生成或查找归因，并把
+// 归因决定直接绑定批次 reconcile.json 中的 commit SHA。
 //
 // 无新增依赖说明：attributeCase 仍是纯计算，不访问文件；批次入口复用仓库既有
-// 模块（evidence-cases 与 evidence-store），evidence-cases 不 import 本模块，
-// reconcile → cases → attribution 链路无循环依赖。案例记录形态由
-// normalizeCaseRecord（T023）负责，归因输入由调用方按本模块文档化的字段构建。
+// 模块（evidence-cases），evidence-cases 不 import 本模块，reconcile → cases →
+// attribution 链路无循环依赖。案例记录形态由 normalizeCaseRecord（T023）负责，
+// 归因输入由调用方按本模块文档化的字段构建。
 
+import path from "node:path";
 import { normalizeCaseId } from "./evidence-identity.mjs";
 import { collectCasesFromBatch, readBatchEvidenceContext } from "./evidence-cases.mjs";
-import { normalizeBatchDir } from "./evidence-store.mjs";
 
 /** 归因决定结构版本。 */
 export const ATTRIBUTION_SCHEMA = "review-evidence-attribution/v1";
@@ -496,8 +496,8 @@ export function formatAttributionDecision(decision) {
 // attributeCase 是纯计算入口；批次目录入口 attributeBatchCases /
 // findBatchAttributions 只从批次目录的 work.md、trace.md、reconcile.json 与
 // cases/ 读取证据（经 evidence-cases 的 readBatchEvidenceContext /
-// collectCasesFromBatch，evidence-store 批次边界校验拒绝越出目录的读取），不再
-// 读取 acceptance/ 接收或例外记录。每条归因决定直接绑定批次 reconcile.json
+// collectCasesFromBatch，所有读取目标都位于批次目录之内），不再读取
+// acceptance/ 接收或例外记录。每条归因决定直接绑定批次 reconcile.json
 // 中的 commit SHA（含 reviewCommit），并返回证据来源清点。
 
 /** 案例草稿「影响范围」「历史规范」标签名（与 evidence-cases 渲染口径一致）。 */
@@ -650,7 +650,8 @@ function batchEvidenceFor({ record, draftParsed, override }) {
  *   - 未记录时，从批次记录与案例草稿文本推导等价证据并调用 attributeCase
  *     （source=batch-derived），保持六类落点、冲突未裁定与信息不足的口径；
  *   - options.evidenceOverrides / options.evidenceFor 可覆盖/补充判别输入；
- *   - 尝试读取批次目录之外的文件时由 evidence-store 批次边界校验拒绝。
+ *   - 所有文件读取都发生在批次目录之内（work.md / trace.md / reconcile.json /
+ *     cases/），不会读取批次目录之外的文件。
  *
  * @param {string} batchDir 批次目录（工作稿路径的父目录）。
  * @param {object} [options]
@@ -661,7 +662,12 @@ function batchEvidenceFor({ record, draftParsed, override }) {
  *           commitBound, sources, decisions }。
  */
 export async function attributeBatchCases(batchDir, options = {}) {
-  const base = normalizeBatchDir(batchDir);
+  if (typeof batchDir !== "string" || batchDir.trim() === "") {
+    throw new EvidenceAttributionError("批次目录必须显式提供且非空", {
+      code: "EVIDENCE_ATTRIBUTION_BATCH_DIR",
+    });
+  }
+  const base = path.resolve(batchDir);
   const context = await readBatchEvidenceContext(base);
   const records = await collectCasesFromBatch(base);
   const desired =
