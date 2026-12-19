@@ -66,22 +66,18 @@ import {
   CANONICAL_FIELDS,
   TOOL_FIELDS,
   buildWorkingDraft,
-  canonicalFieldsOf,
   draftIssues,
   duplicateItemIdIssues,
   fieldValue,
   scanReviewMarkdown,
-  stripSeverityTitle,
 } from "./evidence-markdown.mjs";
 import { normalizeItemId, stableItemId } from "./evidence-identity.mjs";
 import {
-  MODEL_SOURCE_KINDS,
   PROVENANCE_GAPS,
   UNKNOWN_MODEL_LABEL,
   formatModelSourceLabel,
   normalizeModelSourceLabel,
   parseModelSourceText,
-  verifyModelSource,
 } from "./evidence-provenance.mjs";
 
 /** 工作稿统一文件名（快速验证指南与合作命令的固定产物名）。 */
@@ -140,7 +136,7 @@ async function readJsonFile(filePath) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * 从提供的上下文与扫描结果分配每个条目的稳定 ID、模型来源与来源核验记录。
+ * 从提供的上下文与扫描结果分配每个条目的稳定 ID 和模型自述。
  *
  * 条目标识优先级（与 data-model.md「问题项」一致，itemId 可为工具分配的稳定 ID
  * 或导入的原条目标识）：
@@ -148,11 +144,8 @@ async function readJsonFile(filePath) {
  *   2. 单一条目且 context.fixture.demoItemId 存在时，沿用导入的原条目标识；
  *   3. 否则由条目原始内容摘要派生稳定 ID（不由显示编号推导），同内容用 index 消歧。
  *
- * 模型来源不沿用派发记录。条目上已写的模型来源先收成全称；收不成时用运行模型全称。
- * 上下文给出思考强度且全称后还没有思考强度时，写在全称之后。仍然没有全称则写「未知模型」。
- *
- * 模型来源字段只写运行模型全称；上下文给出思考强度时，在全称后加中文逗号和思考强度。
- * 无法取得运行模型全称时写「未知模型」。不写未审阅、未核验或「实际运行」。
+ * 优先使用上下文中的条目模型，再用本轮运行模型。模型全称后可附思考强度，
+ * 无法取得全称时写「未知模型」。这些数据用于重放旧工作稿、对账与案例草稿。
  */
 function assignItemMetadata(contextData, scanned, text) {
   const contextItems = Array.isArray(contextData?.items) ? contextData.items : [];
@@ -165,15 +158,12 @@ function assignItemMetadata(contextData, scanned, text) {
     typeof contextData?.models?.runtime?.model === "string"
       ? contextData.models.runtime.model.trim()
       : "";
-  const runtimeVerified = contextData?.models?.runtime?.verified === true;
   const runtimeThinking =
     typeof contextData?.models?.runtime?.thinking === "string"
       ? contextData.models.runtime.thinking.trim()
       : "";
 
   return scanned.items.map((item, index) => {
-    const originalRef = item.ref;
-    const draftRef = stripSeverityTitle(item.ref);
     const ctx = contextItems[index] ?? {};
     const ctxItemId =
       typeof ctx.itemId === "string" && ctx.itemId.trim() !== "" ? ctx.itemId.trim() : "";
@@ -190,50 +180,22 @@ function assignItemMetadata(contextData, scanned, text) {
       typeof ctx.modelSource === "string" && ctx.modelSource.trim() !== ""
         ? ctx.modelSource.trim()
         : "";
-    let modelSource = "";
-    let source = null;
-    let model = null;
-    let verified = false;
+    let modelSource;
     const normalizedExplicit =
       explicitSource === "" ? "" : normalizeModelSourceLabel(explicitSource);
-    if (normalizedExplicit !== "" && normalizedExplicit !== UNKNOWN_MODEL_LABEL) {
+    if (explicitSource === UNKNOWN_MODEL_LABEL) {
+      modelSource = UNKNOWN_MODEL_LABEL;
+    } else if (normalizedExplicit !== "" && normalizedExplicit !== UNKNOWN_MODEL_LABEL) {
       modelSource = normalizedExplicit;
       if (itemThinking !== "" && !modelSource.includes("，")) {
         modelSource = formatModelSourceLabel(modelSource, itemThinking);
       }
-      const parsed = parseModelSourceText(explicitSource);
-      model = parsed.model;
-      source = parsed.source === MODEL_SOURCE_KINDS.unknown ? null : parsed.source;
-      verified = parsed.verification === "verified";
     } else if (runtimeModel) {
       modelSource = formatModelSourceLabel(runtimeModel, itemThinking);
-      model = runtimeModel;
-      source = MODEL_SOURCE_KINDS.runtimeRecord;
-      verified = runtimeVerified;
     } else {
       modelSource = UNKNOWN_MODEL_LABEL;
     }
-    const provenance = verifyModelSource({
-      model,
-      source,
-      verified,
-      note: source === null ? "缺少可核验的模型来源" : undefined,
-    });
-
-    return {
-      draftRef,
-      originalRef,
-      number: item.number,
-      itemId,
-      modelSource,
-      canonicalFields: canonicalFieldsOf(item),
-      provenance: {
-        model: provenance.model,
-        source: provenance.source,
-        verification: provenance.verification,
-        problems: provenance.problems,
-      },
-    };
+    return { itemId, modelSource };
   });
 }
 
@@ -488,7 +450,7 @@ export async function captureReviewEvidence({ report, context, startDirectory = 
   const scanned = scanReviewMarkdown(text);
   const itemMeta = assignItemMetadata(contextData, scanned, text);
   const draft = buildWorkingDraft(text, {
-    items: itemMeta.map((meta) => ({ itemId: meta.itemId, modelSource: meta.modelSource })),
+    items: itemMeta,
     runId: "run",
   });
   const draftDigest = versionOf(draft.lf);
@@ -530,7 +492,7 @@ export async function captureReviewEvidence({ report, context, startDirectory = 
   const contextResult = await writeOutputFile({
     outputDir,
     name: OUTPUT_CONTEXT_NAME,
-    data: `${JSON.stringify({ ...contextData, repoRoot, reviewCommit }, null, 2)}\n`,
+    data: `${JSON.stringify({ ...contextData, repoRoot, reviewCommit, workFormatVersion: 2 }, null, 2)}\n`,
   });
 
   return {
@@ -561,13 +523,17 @@ export async function captureReviewEvidence({ report, context, startDirectory = 
 function deriveExpectedDraft(contextData, originalText) {
   const scanned = scanReviewMarkdown(originalText);
   const itemMeta = assignItemMetadata(contextData, scanned, originalText);
+  const includeLegacyModelSource = contextData.workFormatVersion === undefined;
   const expected = buildWorkingDraft(originalText, {
-    items: itemMeta.map((meta) => ({ itemId: meta.itemId, modelSource: meta.modelSource })),
+    items: itemMeta,
+    includeLegacyModelSource,
     runId: "run",
   });
   return {
     lf: expected.lf,
     itemIds: new Set(itemMeta.map((meta) => meta.itemId)),
+    modelSources: new Map(itemMeta.map((meta) => [meta.itemId, meta.modelSource])),
+    includeLegacyModelSource,
     itemCount: itemMeta.length,
   };
 }
@@ -705,6 +671,10 @@ export async function validateWorkingDraft({ draft, startDirectory = process.cwd
   const issues = [];
   const gaps = [];
   const numberRefs = new Map();
+  const requiredFields = [
+    ...CANONICAL_FIELDS,
+    ...TOOL_FIELDS.filter((label) => label !== "模型来源" || expected.includeLegacyModelSource),
+  ];
 
   for (let index = 0; index < scanned.items.length; index += 1) {
     const draftItem = scanned.items[index];
@@ -717,8 +687,8 @@ export async function validateWorkingDraft({ draft, startDirectory = process.cwd
       numberRefs.set(draftItem.number, refs);
     }
 
-    // 字段缺失：四个原问题字段与两个工具字段缺一即报（人工字段由占位规则覆盖）。
-    for (const label of [...CANONICAL_FIELDS, ...TOOL_FIELDS]) {
+    // 人工字段由占位规则覆盖。
+    for (const label of requiredFields) {
       if (fieldValue(draftItem, label) === "") {
         issues.push({
           code: "MISSING_FIELD",
@@ -730,8 +700,10 @@ export async function validateWorkingDraft({ draft, startDirectory = process.cwd
       }
     }
 
-    // 非阻塞来源缺口：未核验/未知的来源保留为证据但不阻止常规校验通过，
-    // 也不把未核验来源计为已核验模型。
+    // 仅旧工作稿中的模型来源字段继续按原格式提示。
+    if (!expected.includeLegacyModelSource) {
+      continue;
+    }
     const modelSource = fieldValue(draftItem, "模型来源");
     if (modelSource !== "" && modelSource !== UNKNOWN_MODEL_LABEL) {
       const parsed = parseModelSourceText(modelSource);
@@ -799,6 +771,7 @@ export async function validateWorkingDraft({ draft, startDirectory = process.cwd
     exitCode: issues.length > 0 ? 1 : 0,
     issues,
     gaps,
+    modelSources: expected.modelSources,
     digest,
     newlineStyle: scanned.newlineStyle,
     summary: {

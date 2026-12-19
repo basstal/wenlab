@@ -6,8 +6,8 @@ description: >-
   写在同一次 prepare 输出目录内。内容质量先读取文章类型路由，再按 L1、L2、L3 读取命中的
   规范并做语义审校。选中内容质量时在目标仓库运行 prepare 创建输出目录与 batch/，覆盖写入
   只含 output 的 .wenlab/review-pointer.json 交接指针，本技能在输出目录根写出 audit-input.md，
-  并调用 capture 生成只含内容质量问题的工作稿交人工填写；工作稿校验、按必改项提交、
-  reconcile 与 validate-report 由 wenlab-docs-reconcile 技能经指针接手。用户要求审计、检查或审阅 Markdown 文档质量时使用。
+  并调用 capture 生成只含内容质量问题的工作稿交人工填写。人工复核后由 wenlab-docs-reconcile
+  按工作稿修订并交付差异。用户要求审计、检查或审阅 Markdown 文档质量时使用。
 ---
 
 # wenlab 文档审计
@@ -165,7 +165,8 @@ node "<wenlab>/src/local-gate.mjs" -Path "<审计范围的绝对路径>" -Report
 把只含问题清单的原始报告交给 `capture`，由 `capture` 写入 `batch/original.md`、`batch/work.md`
 与 `batch/context.json`，并把 `work.md` 交给人工填写。本技能**不**执行 git 提交，不调用 `reconcile`、
 `validate-report`。`compose` 与 `accept` 不是命令。
-人工填完工作稿后由 `wenlab-docs-reconcile` 技能读取交接指针接手。对账技能只做工作稿校验、按必改项提交、`reconcile` 和 `validate-report`。
+人工填完工作稿后由 `wenlab-docs-reconcile` 技能读取交接指针，修订目标文档并交付差异供人工核对。
+用户确认修订结果后由 `wenlab-docs-finalize` 留存手动修改、提交并对账。
 命令参数与退出码遵循
 [审阅证据命令契约](../../../specs/003-retain-case-evidence/contracts/review-evidence-cli.md)，
 工作稿字段遵循[审阅 Markdown 契约](../../../specs/003-retain-case-evidence/contracts/review-markdown.md)。
@@ -202,22 +203,25 @@ node "<wenlab>/src/review-evidence.mjs" prepare
      类型不在路由表中时，在类型后注明「其他未列出类型」并按该类型处理。
      表后列出未完成审校文档及缺失层次、项目 L3 为 `error` 的文档、L1/L2 解析失败或规范不可读的文档，
      以及已移出语义审阅的文档。已完成类型判定的表格、未完成清单和已移出文档合起来须覆盖 `MarkdownFiles`。
-   - **未联网核验项**：有尚未核验的说法时写入；逐项写位置、说法及原因，位置用
-     `[文件:行号](file:///absolute_path_to_file)`。无此类项时省略本节。
+   - **模型来源**：使用二级标题 `## 模型来源`。以模型自述为准，无需另行核验。
+     本轮内容审阅的模型在此节写明自身的运行模型全称和可确定的思考强度。
+     无法取得运行模型全称时写「未知模型」，无法确定思考强度时省略。多模型参与时，按最终 C 编号或审阅范围注明各自负责的部分。
+   - **未联网核验项**：有尚未核验的说法时写入；逐项写位置、说法及原因，位置链接采用
+     [问题条目格式模板](../../../templates/template.md)的「位置」写法。无此类项时省略本节。
    - 内容质量工作稿用相对链接指向 `batch/work.md`。本轮运行了格式质量门禁且已生成 `diagnosis.md` 时，
      用相对输出目录的路径链接该文件。链接目标必须位于本次输出目录内。
 2. 把步骤 4 的问题清单写为原始报告 Markdown，保存到 `<wenlab>/.tmp/` 下。
-   原始报告只含 **问题清单**：沿用[问题条目格式模板](../../../templates/template.md)，标题 `C编号. 问题简述`，无严重度。
-   按文档顺序和问题在文档中的位置列出已确认的问题，按 C1、C2、C3 连续编号，不写严重度。已完成审校且无问题写“未发现明显问题”；
+   原始报告只含 **问题清单**，沿用[问题条目格式模板](../../../templates/template.md)，标题为 `C编号. 问题简述`。
+   按文档顺序和问题在文档中的位置列出已确认的问题，按 C1、C2、C3 连续编号。已完成审校且无问题写“未发现明显问题”；
    已移出语义审阅的文档不写“未发现明显问题”。只完成部分文档时写明已审校范围并列出其中已确认的问题。
-   **禁止**写入「文章类型与适用规范」和「未联网核验项」。
-   `capture` 把原始报告逐字节写入 `batch/original.md`，并据此生成 `batch/work.md`，因此这两份也不含上述两节。
-3. 准备可解析的上下文 JSON。运行模型全称写入 `models.runtime.model`。
+   **禁止**在问题项中写「模型来源」字段，或在原始报告中写入汇总报告的章节。
+   `capture` 把原始报告逐字节写入 `batch/original.md`，并据此生成 `batch/work.md`。
+3. 准备供工具读取的上下文 JSON。将「模型来源」节中的本轮运行模型全称写入 `models.runtime.model`。
    能确定思考强度时写入 `models.runtime.thinking`，不能确定则省略该字段。
    某一条使用了不同模型时，按问题清单顺序写入 `items`。
    对应项的 `modelSource` 只写该条运行模型全称；能确定思考强度时，在全称后写中文逗号和思考强度。
-   无法取得全称时不要填写派发模型，该条会写成「未知模型」。
-   不写未审阅、未核验、待核验、已核验，也不写「实际运行」。
+   无法取得本轮模型全称时省略 `models.runtime.model`；单条使用了其他模型但无法取得全称时，写 `modelSource: "未知模型"`。
+   模型值使用模型自述的全称。
    参考[验收指南第 2 节](../../../specs/003-retain-case-evidence/quickstart.md#2-生成并校验-markdown-工作稿)。
 4. 在把工作稿交给人工之前调用采集命令。批次目录由交接指针决定：
 
@@ -237,13 +241,12 @@ node "<wenlab>/src/review-evidence.mjs" capture --report "<原始报告绝对路
 2. 把批次目录里的 `work.md` 交给人工。人工在 `work.md` 的 `/*…*/` 占位处填写
    「人工复核」（确认缺陷｜确认误报｜证据不足｜范围外）与必要的「人工说明」；
    未获人工确认的项保持待处理。步骤 6 的下一步给出该文件链接，并提示继续填写。
-3. 人工填完工作稿后，本技能交付结束。`wenlab-docs-reconcile` 技能读取交接指针接手：
-   先校验工作稿，再按必改项形成提交，随后调用 `reconcile` 和 `validate-report`。
+3. 人工填完工作稿后，本技能交付结束。`wenlab-docs-reconcile` 技能读取交接指针，按工作稿修订并交付基线差异。
 
 ### 5.4 交接边界
 
 本技能不执行 git 提交，不调用 `reconcile` 或 `validate-report`。
-`compose` 与 `accept` 不是命令。对账技能只做工作稿校验、按必改项提交、`reconcile` 和 `validate-report`。
+`compose` 与 `accept` 不是命令。
 对账不得改写 `audit-input.md` 与 `batch/original.md`。仅格式质量路径无原稿与工作稿，
 不运行 `prepare` 与 `capture`，不写批次目录、不产出 `audit-input.md` 与交接指针，
 本技能直接进入步骤 6 汇报。
@@ -292,6 +295,5 @@ node "<wenlab>/src/review-evidence.mjs" capture --report "<原始报告绝对路
 - 证据留存：输出目录、`audit-input.md`、`batch/original.md`、`batch/work.md`、
   `batch/context.json` 的绝对路径，交接指针 `.wenlab/review-pointer.json`，以及 `prepare`、
   `capture` 的退出码。本技能不调用 `reconcile` 或 `validate-report`。
-  对账技能只做工作稿校验、按必改项提交、`reconcile` 和 `validate-report`。
   `compose` 与 `accept` 不是命令。
   `reconcile`、`validate-report` 不在本技能列退出码。目标不是 git 仓库时写「未执行」及原因。

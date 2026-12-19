@@ -18,11 +18,21 @@ node ./src/review-evidence.mjs validate
 
 `.wenlab/review-pointer.json` 只能是 `{ "output": ".tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>" }`。再分别改成绝对路径、多写 `runId`、或让 `output` 含 `..`，确认对账因此不开始。`.wenlab/.gitignore` 应忽略 `review-pointer.json`。
 
-审阅技能在该输出目录根写入标题为「审阅报告汇总」的 `audit-input.md`，正文链接 `batch/work.md`，且不包含 C2 问题全文。`batch/original.md` 与 `batch/work.md` 只含内容质量问题。原始快照保持问题稿字节，包括历史 C2 标题中的 `P1`。工作稿按[契约](contracts/review-markdown.md)保留原 C2 编号及四个问题字段，省略标题中的严重度并追加复核字段。第一次校验应定位 C2 的「人工复核」占位。填写 `确认缺陷`，保留可选说明为空或保留其原占位，再校验一次。字段校验应通过。原始模型来源缺口应继续显示。此时尚未对账。
+审阅技能在输出目录根写入「审阅报告汇总」`audit-input.md`，链接 `batch/work.md`。
+模型来源按模型自述写入汇总的「模型来源」节，无法取得全称时写「未知模型」。
+`batch/original.md` 与 `batch/work.md` 只含内容质量问题。原始快照保持问题稿字节。
+工作稿按[契约](contracts/review-markdown.md)保留原 C2 编号及四个问题字段，使用现行标题格式并追加复核字段。
+第一次校验应定位 C2 的「人工复核」占位。填写 `确认缺陷`，保留可选说明为空或保留其原占位，再校验一次。
+字段校验应通过。此时尚未对账。
 
 验证围栏代码和原判定证据里的普通 `/*…*/` 不触发。覆盖 LF/CRLF、无问题报告、显示编号重排、重复或复制 ID、未经处置的整项删除，以及必填说明未填。对一个不是 git 仓库的目录运行 `prepare`，确认退出码为 2 且没有新的输出目录。
 
 ## 3. 用一次提交完成对账
+
+新批次先调用 `wenlab-docs-reconcile` 按工作稿修订和留存基线差异。用户确认修订结果后调用
+`wenlab-docs-finalize` 留存手动差异、提交并对账。命令和产物见[修订交接契约](contracts/revision-handoff.md)。
+
+以下使用已有提交验收历史对账命令。
 
 在本仓库中，C2 的落地提交是 `21e4adc`，其父提交是 `43ab04f`。先确认目标文档出现在这一次提交的路径差异里：
 

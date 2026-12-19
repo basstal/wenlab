@@ -24,12 +24,14 @@
   - `.agents/skills/wenlab-docs-diagnose/SKILL.md` — 针对缺陷描述核对文档并查找适用条文；未覆盖时提出规范建议
   - `.agents/skills/wenlab-docs-write/SKILL.md` — 新建或修订文档时从上下文判定类型，按路由加载规范并辅助写作与自检
   - `.agents/skills/wenlab-norm-doc/SKILL.md` — 新建、修订或审阅单篇规范文档
-  - `.agents/skills/wenlab-docs-reconcile/SKILL.md` — 按审阅工作稿修订目标文档并留存对账证据
+  - `.agents/skills/wenlab-docs-reconcile/SKILL.md` — 按工作稿修订目标文档并冻结差异供人工核对
+  - `.agents/skills/wenlab-docs-finalize/SKILL.md` — 用户确认修订后留存手动修改、提交并对账
 - `GOAL.md` — 当前仓库目标清单
 - `src/` — Markdown 审计工具：格式质量门禁入口与各功能模块
   - `src/local-gate.mjs`、`src/remote-gate.mjs` — 本地格式质量门禁与远程格式质量门禁的入口
   - `src/init.mjs` — 在目标仓库初始化 `.wenlab/` 模板；已有目标文件逐字节保留
   - `src/review-evidence.mjs` — 审阅证据命令入口
+  - `src/review-revision.mjs` — 修订基线、用户手动差异与提交核对命令
   - `src/cli/` — 命令行参数解析与门禁调用
   - `src/core/` — 审计编排、运行时与诊断解析，编排入口为 `docs-audit.mjs`
   - `src/formatting/` — Prettier 检查、修复预览、共用配置与斜体插件

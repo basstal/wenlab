@@ -124,11 +124,16 @@ function temporaryNameFor(target) {
  * 原子写入：先写同目录临时文件，再重命名到目标路径。
  * 失败时尽力清除临时文件；目标路径只出现完整内容。
  */
-async function atomicWrite(target, data) {
+async function atomicWrite(target, data, exclusive = false) {
   const temporary = temporaryNameFor(target);
   try {
     await fs.writeFile(temporary, data);
-    await fs.rename(temporary, target);
+    if (exclusive) {
+      await fs.link(temporary, target);
+      await fs.unlink(temporary);
+    } else {
+      await fs.rename(temporary, target);
+    }
   } catch (failure) {
     try {
       await fs.unlink(temporary);
@@ -284,6 +289,15 @@ export const OUTPUT_WORK_NAME = "batch/work.md";
 export const OUTPUT_CONTEXT_NAME = "batch/context.json";
 export const OUTPUT_TRACE_NAME = "batch/trace.md";
 export const OUTPUT_RECONCILE_NAME = "batch/reconcile.json";
+export const OUTPUT_REVISION_PLAN_NAME = "batch/revision-plan.json";
+export const OUTPUT_REVISION_BASELINE_NAME = "batch/revision-baseline.diff";
+export const OUTPUT_MANUAL_EDITS_NAME = "batch/manual-edits.diff";
+
+const IMMUTABLE_REVISION_FILES = new Set([
+  OUTPUT_REVISION_PLAN_NAME,
+  OUTPUT_REVISION_BASELINE_NAME,
+  OUTPUT_MANUAL_EDITS_NAME,
+]);
 
 /** 批次内案例目录名（相对输出目录）；案例文件必须严格位于其下。 */
 export const OUTPUT_CASES_DIR = "batch/cases";
@@ -296,9 +310,10 @@ export const OUTPUT_FILES = Object.freeze([
   OUTPUT_CONTEXT_NAME,
   OUTPUT_TRACE_NAME,
   OUTPUT_RECONCILE_NAME,
+  ...IMMUTABLE_REVISION_FILES,
 ]);
 
-/** 输出目录的完整固定产物清单：六个固定文件与 cases/ 目录。 */
+/** 输出目录的固定文件与 cases/ 目录。 */
 export const OUTPUT_ARTIFACTS = Object.freeze([...OUTPUT_FILES, OUTPUT_CASES_DIR]);
 
 const OUTPUT_FILES_SET = new Set(OUTPUT_FILES);
@@ -437,9 +452,9 @@ export async function assertOutputRealpathInside(outputDir, targetPath) {
 }
 
 /** 原子写入并在落盘后回读校验：实际字节摘要必须与输入一致。 */
-async function atomicWriteVerified(target, bytes) {
+async function atomicWriteVerified(target, bytes, exclusive = false) {
   const digest = versionOf(bytes);
-  await atomicWrite(target, bytes);
+  await atomicWrite(target, bytes, exclusive);
   const written = await fs.readFile(target);
   if (versionOf(written) !== digest) {
     throw new EvidenceStoreError(`写入后回读字节与输入不一致：${target}`, {
@@ -467,15 +482,14 @@ async function readOptional(target) {
  * 落盘后回读校验字节一致，目标路径永远只出现完整内容。任何越界目标都在写入前
  * 抛出且不创建目标。
  *
- * 写入 batch/original.md 时启用防覆盖保护：相同字节直接复用；已存在不同字节时
- * 拒绝覆盖（EVIDENCE_ORIGINAL_CONFLICT）并保持已保存字节不变。
+ * 原始稿和修订证据启用防覆盖保护。相同字节直接复用，已存在不同字节时拒绝覆盖。
  *
  * @param {object} options
  * @param {string} options.outputDir 输出目录（不存在则按需创建）。
  * @param {string} options.name 固定产物名（OUTPUT_FILES 之一，不含 cases/）。
  * @param {string|Uint8Array} options.data 写入内容（UTF-8 字符串或字节数据）。
  * @returns {Promise<object>} { path, name, size, digest, reused }
- *           reused=true 表示本次写入复用了已存在的相同字节（batch/original.md）。
+ *           reused=true 表示本次写入复用了已存在的相同字节。
  */
 export async function writeOutputFile({ outputDir, name, data } = {}) {
   const base = normalizeOutputDir(outputDir);
@@ -489,8 +503,19 @@ export async function writeOutputFile({ outputDir, name, data } = {}) {
   await assertOutputRealpathInside(base, target);
   await fs.mkdir(path.dirname(target), { recursive: true });
   const bytes = toByteView(data);
-  if (name === OUTPUT_ORIGINAL_NAME) {
-    const existing = await readOptional(target);
+  if (name === OUTPUT_ORIGINAL_NAME || IMMUTABLE_REVISION_FILES.has(name)) {
+    let existing = await readOptional(target);
+    if (existing === null && IMMUTABLE_REVISION_FILES.has(name)) {
+      try {
+        const written = await atomicWriteVerified(target, bytes, true);
+        return { path: target, name, size: written.size, digest: written.digest, reused: false };
+      } catch (failure) {
+        if (failure.code !== "EEXIST") {
+          throw failure;
+        }
+        existing = await fs.readFile(target);
+      }
+    }
     if (existing !== null) {
       const existingDigest = versionOf(existing);
       if (existingDigest === versionOf(bytes)) {
@@ -503,8 +528,11 @@ export async function writeOutputFile({ outputDir, name, data } = {}) {
         };
       }
       throw new EvidenceStoreError(
-        `批次原始稿已存在且内容不同，拒绝覆盖已保存版本（已保存 ${existingDigest}，本次 ${versionOf(bytes)}）`,
-        { code: "EVIDENCE_ORIGINAL_CONFLICT", target }
+        `批次产物 ${name} 已保存不同内容，拒绝覆盖（已保存 ${existingDigest}，本次 ${versionOf(bytes)}）`,
+        {
+          code: name === OUTPUT_ORIGINAL_NAME ? "EVIDENCE_ORIGINAL_CONFLICT" : "EVIDENCE_REVISION_CONFLICT",
+          target,
+        }
       );
     }
   }

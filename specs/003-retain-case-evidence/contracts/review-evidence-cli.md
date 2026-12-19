@@ -1,6 +1,7 @@
 # 审阅证据命令契约
 
-人工阅读 `audit-input.md`，只编辑 `batch/work.md`。两个技能通过被审项目 `.wenlab/review-pointer.json` 交接。目标文档的前后正文由 commit SHA 向该 git 仓库回溯。
+人工阅读 `audit-input.md` 后填写 `batch/work.md`。修订技能通过固定交接指针取得工作稿，冻结修订差异并交人工确认。
+人工确认后由收尾技能留存手动修改、提交并对账。交接过程见[修订交接契约](revision-handoff.md)。
 
 ## 输出目录
 
@@ -49,4 +50,4 @@
 - **退出码 2**　输入或 git 读取失败，例如目标不是 git 仓库、输出目录无法创建、原稿缺失、SHA 无法解析或标识冲突。保留旧文件。不回落当前工作目录。
 - 同一工作稿摘要和同一 SHA 重复执行时重用已有 `reconcile.json`。
 - 命令面不提供 `accept` 和 `compose`，也不读取例外批准、责任人或期限。
-- 对账技能在 `reconcile` 成功之后调用 `validate-report`。它不生成过程汇报。
+- `wenlab-docs-finalize` 在 `reconcile` 成功之后调用 `validate-report`。

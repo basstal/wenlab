@@ -214,6 +214,7 @@ function scanNormalizedLines(lines) {
         fields: {},
         fieldOrder: [],
         duplicateLabels: [],
+        modelSourceLines: [],
       };
       lastField = null;
       continue;
@@ -226,6 +227,9 @@ function scanNormalizedLines(lines) {
     const field = trimmed.match(FIELD_LINE_RE);
     if (field && DRAFT_FIELDS.includes(field[1])) {
       lastField = field[1];
+      if (lastField === "模型来源") {
+        current.modelSourceLines.push(index);
+      }
       if (!Object.prototype.hasOwnProperty.call(current.fields, lastField)) {
         current.fields[lastField] = [];
         current.fieldOrder.push(lastField);
@@ -292,15 +296,14 @@ function sanitizeRunToken(runId) {
 }
 
 /** 为单个条目生成附加字段行（工具字段与两个人工字段）。 */
-function attachedFieldLines(meta, number, index) {
+function attachedFieldLines(meta, number, index, includeLegacyModelSource) {
   const itemId =
     meta && meta.itemId && String(meta.itemId).trim() !== ""
       ? String(meta.itemId).trim()
       : `AUDIT-${meta && meta.runId ? sanitizeRunToken(meta.runId) : "run"}/${number ?? `C${index + 1}`}`;
-  const modelSource = meta && meta.modelSource ? String(meta.modelSource) : "";
   return [
     `${FIELD_INDENT}- 审阅条目标识：${itemId}`,
-    `${FIELD_INDENT}- 模型来源：${modelSource}`,
+    ...(includeLegacyModelSource ? [`${FIELD_INDENT}- 模型来源：${meta.modelSource ?? ""}`] : []),
     `${FIELD_INDENT}- 人工复核：${REVIEW_PLACEHOLDER}`,
     `${FIELD_INDENT}- 人工说明：${REASON_PLACEHOLDER}`,
   ];
@@ -313,9 +316,9 @@ function attachedFieldLines(meta, number, index) {
  *
  * @param {string} originalText 原报告文本（LF/CRLF 皆可）。
  * @param {object} [options]
- * @param {Array<{itemId: string, modelSource: string}>} [options.items]
+ * @param {Array<{itemId: string, modelSource?: string}>} [options.items]
  *        按条目出现顺序与每个条目对齐的附加字段取值；缺项回退到默认值。
- * @param {string} [options.defaultModelSource] 未在 items 中给出时的模型来源。
+ * @param {boolean} [options.includeLegacyModelSource] 重放旧批次时保留条目模型来源。
  * @param {string} [options.runId] 未在 items 中给出条目标识时的兜底 runId。
  * @returns {{eol: string, items: object[], addedFieldCount: number, lf: string,
  *            crlf: string, text: string}}
@@ -353,11 +356,19 @@ export function buildWorkingDraft(originalText, options = {}) {
     while (contentEndLine > item.startLine && lines[contentEndLine].trim() === "") {
       contentEndLine -= 1;
     }
-    out.push(...lines.slice(item.startLine + 1, contentEndLine + 1));
+    const content = lines.slice(item.startLine + 1, contentEndLine + 1);
+    out.push(
+      ...(options.includeLegacyModelSource
+        ? content
+        : content.filter(
+            (_, offset) => !item.modelSourceLines.includes(item.startLine + 1 + offset)
+          ))
+    );
     const attached = attachedFieldLines(
       { ...meta, runId: meta.runId ?? options?.runId },
       item.number,
-      index
+      index,
+      options.includeLegacyModelSource
     );
     out.push(...attached);
     addedFieldCount += attached.length;
@@ -394,17 +405,19 @@ export function isUnfilledPlaceholder(value) {
 }
 
 /**
- * 位置字段中的行号范围标记：`AGENTS.md:84-140`、`doc:12` 等（中英文连字符均可）。
- * 位置里的行号只随报告留存，不参与对账是否通过（review-markdown.md 契约）。
+ * 链接文字及旧位置文本中的行号标记，例如 `AGENTS.md:84-140` 或 `doc:12`。
  */
-const LINE_RANGE_TOKEN_RE = /:\d+(?:\s*[-–—]\s*\d+)?/g;
+const LINE_RANGE_TOKEN_RE = /:\d+(?:[ \t]*[-–—][ \t]*\d+)?(?=[)\]]|[ \t]*$)/gm;
+
+/** 文件 URL 末尾用于跳转的单个行号，例如 `file:///D:/repo/AGENTS.md#84`。 */
+const FILE_URL_LINE_FRAGMENT_RE = /(file:\/\/\/[^\r\n<>]*?)#\d+(?=[)>]|[ \t]*$)/gim;
 
 /**
- * 判断两份「位置」取值是否只差行号范围：去掉行号范围后逐字节一致即为真。
- * 线号变化不改写、不报错，也不作为实质改写（人工说明不必填）。
+ * 比较两份「位置」时忽略显示行号和 URL 的跳转行号，保留文件路径等其余内容。
  */
 function positionDiffersOnlyInLineNumbers(a, b) {
-  const strip = (value) => String(value ?? "").replace(LINE_RANGE_TOKEN_RE, "");
+  const strip = (value) =>
+    String(value ?? "").replace(FILE_URL_LINE_FRAGMENT_RE, "$1").replace(LINE_RANGE_TOKEN_RE, "");
   return strip(a) === strip(b);
 }
 
@@ -417,8 +430,7 @@ function positionDiffersOnlyInLineNumbers(a, b) {
  *   - uncertain  ：输入缺失，无法判定。
  *
  * 重复与暂缓通常经由人工说明表达（见 noteSignalsAction），二者同样要求说明。
- * 「位置」字段仅行号范围变化时不视为实质改写（contracts/review-markdown.md：
- * 位置中的行号只随报告留存，不参与对账是否通过）。
+ * 「位置」字段仅显示行号或跳转行号变化时仍视为保留原项。
  */
 export function classifyItemAction({ originalItem, draftItem } = {}) {
   if (originalItem && !draftItem) {

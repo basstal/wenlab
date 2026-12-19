@@ -41,7 +41,6 @@ import {
 import {
   fieldValue,
   isUnfilledPlaceholder,
-  isValidReviewValue,
   noteSignalsAction,
   scanReviewMarkdown,
 } from "./evidence-markdown.mjs";
@@ -320,10 +319,10 @@ function declaredScopeDocs(contextData) {
 // 目标文档路径解析（从「位置」字段，忽略行号）
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** 剥离「位置」文本末尾的行号范围（AGENTS.md:84-140、doc:12 等）。 */
+/** 剥离「位置」文本末尾的起始行号或旧版行号范围。 */
 function stripLineRangeSuffix(value) {
   return String(value ?? "")
-    .replace(/:\d+(?:\s*[-–—]\s*\d+)?\s*$/u, "")
+    .replace(/(?:#\d+|:\d+(?:\s*[-–—]\s*\d+)?)\s*$/u, "")
     .trim();
 }
 
@@ -339,7 +338,7 @@ function normalizeDocumentCandidate(value, repoRoot) {
   }
   raw = stripLineRangeSuffix(raw);
   if (/^file:/i.test(raw)) {
-    raw = raw.replace(/^file:\/\//i, "").replace(/^\/+/, "");
+    raw = raw.replace(/^file:\/\//i, "").replace(/^\/(?=[A-Za-z]:\/)/, "");
   }
   if (raw === "") {
     return null;
@@ -365,7 +364,7 @@ function normalizeDocumentCandidate(value, repoRoot) {
 
 /**
  * 从条目的「位置」字段提取目标文档相对路径（POSIX）。兼容：
- *   - [AGENTS.md:84-140](file:///...) 与 [AGENTS.md:84-140](file:///D:/repo/AGENTS.md)（优先链接文本，其次 URL）；
+ *   - [AGENTS.md:84-140](file:///D:/repo/AGENTS.md#84) 与旧版无片段链接（优先链接文本，其次 URL）；
  *   - AGENTS.md:84-140、docs/foo.md 等裸文本（剥离行号后缀）。
  * 行号不参与对账是否通过的判断。无法提取时返回 null。
  */
@@ -406,6 +405,12 @@ function normalizeGitPath(value) {
     .replace(/\\/g, "/")
     .replace(/^\.\//, "")
     .replace(/\/+$/, "");
+}
+
+/** 工作稿中必须形成目标文档差异的条目。 */
+export function isRequiredRevision(review, note) {
+  const signal = isUnfilledPlaceholder(note) ? null : noteSignalsAction(note);
+  return review === "确认缺陷" && signal !== "defer" && signal !== "duplicate" && !/排版/.test(note);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -785,13 +790,7 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
     const typography = /纯排版|排版/.test(noteRaw);
     const supplement = !originalRefs.has(item.ref) && /漏报/.test(noteRaw);
     const document = extractDocumentPath(fieldValue(item, "位置"), repoRoot);
-    const allowedReview = isValidReviewValue(reviewRaw);
-    const required =
-      allowedReview &&
-      reviewRaw === "确认缺陷" &&
-      noteSignal !== "defer" &&
-      noteSignal !== "duplicate" &&
-      !typography;
+    const required = isRequiredRevision(reviewRaw, noteRaw);
     const disposition = dispositionForReview({
       reviewRaw,
       noteSignal,
@@ -808,7 +807,10 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
       review: { value: reviewRaw, note: noteRaw, noteSignal },
       disposition,
       basis: fieldValue(item, "判定依据"),
-      modelSource: fieldValue(item, "模型来源").trim(),
+      modelSource:
+        fieldValue(item, "模型来源").trim() ||
+        draftValidation.modelSources.get(fieldValue(item, "审阅条目标识")) ||
+        "",
       revisionSuggestion: fieldValue(item, "修订建议"),
       bodyFix: {
         status: BODY_FIX_STATUS.unverified,

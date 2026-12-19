@@ -26,6 +26,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { extractDocumentPath } from "../src/review/evidence-reconcile.mjs";
 
 import {
   assert,
@@ -36,6 +39,7 @@ import {
 } from "./test-support.mjs";
 
 const REVIEW_EVIDENCE_CLI = path.join(repoRoot, "src", "review-evidence.mjs");
+const REVIEW_REVISION_CLI = path.join(repoRoot, "src", "review-revision.mjs");
 
 /** 任务限定：本测试临时目录根（.tmp 已在根 .gitignore 中）。 */
 const TEST_RUN_ROOT = path.join(repoRoot, ".tmp", "orchestration", "t021-report-run");
@@ -182,7 +186,7 @@ async function fillWork(workPath, reviewValue) {
 const ORIGINAL_C2 = [
   "C2. P1 — 验证章节包含过多低频、按子系统分支的测试步骤。",
   "   - 位置：",
-  "     [AGENTS.md:1-10](file:///D:/tmp/repo/AGENTS.md)",
+  "     [AGENTS.md:1-5](file:///D:/tmp/repo/AGENTS.md#1)",
   "   - 判定依据：",
   "     AGENTSmd写作规范.md 「高频约束条文」",
   "   - 判定证据：",
@@ -196,7 +200,7 @@ const CONTEXT = JSON.stringify(
     project: "wenlab-t021-report",
     models: {
       dispatch: { model: "gpt-6-luna", agent: "codex", status: "dispatch-evidence-only" },
-      runtime: { verified: false, model: null, status: "未核验" },
+      runtime: { model: "runtime-review-test", thinking: "high" },
     },
   },
   null,
@@ -231,6 +235,81 @@ try {
   await writeFile(reportPath, ORIGINAL_C2);
   await writeFile(contextPath, CONTEXT);
 
+  await scenario("修订交接：冻结基线、隔离手动修改并按确认版本提交", async () => {
+    const repoDir = await makeTempRepo("revision-handoff");
+    cleanups.push(repoDir);
+    const target = path.join(repoDir, "AGENTS.md");
+    const unrelated = path.join(repoDir, "unrelated.md");
+    await writeFile(target, "# Audit\n\nOriginal text.\n");
+    await writeFile(unrelated, "# Unrelated\n");
+    await commitAll(repoDir, "audited state");
+    const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+    await writeAuditInput(outputDir);
+    await fillWork(path.join(outputDir, "batch", "work.md"), "确认缺陷");
+    const revise = (args) => runCli(REVIEW_REVISION_CLI, args, { cwd: repoDir });
+
+    await writeFile(unrelated, "# Staged unrelated text\n");
+    assertEqual((await run("git", ["add", "--", "unrelated.md"], { cwd: repoDir })).code, 0);
+    const before = await revise(["start"]);
+    assertEqual(before.code, 0, cliDetail(before));
+    const plan = JSON.parse(before.stdout);
+    assertEqual(plan.items[0].documents[0], "AGENTS.md");
+    await writeFile(target, "# Audit\n\nAgent revision.\n\nAgent retained paragraph.\n");
+    const baseline = await revise(["baseline"]);
+    assertEqual(baseline.code, 0, cliDetail(baseline));
+    const baselinePath = path.join(outputDir, "batch", "revision-baseline.diff");
+    const baselineBytes = await bytesOf(baselinePath);
+
+    await writeFile(target, "# Audit\n\nUser revision.\n\nAgent retained paragraph.\n");
+    assertEqual((await revise(["baseline"])).code, 1, "不得用人工修订覆盖已有基线");
+    assert((await bytesOf(baselinePath)).equals(baselineBytes), "基线必须保留原始内容");
+    const compared = await revise(["compare"]);
+    assertEqual(compared.code, 0, cliDetail(compared));
+    const result = JSON.parse(compared.stdout);
+    assertEqual(result.items[0].itemId, plan.items[0].itemId);
+    assertEqual(result.manualDocuments.join(","), "AGENTS.md");
+    assertEqual(result.documents.join(","), "AGENTS.md");
+    const manual = await readText(result.manualDiff);
+    assert(manual.includes("-Agent revision.\n+User revision."), "只从 Agent 基线计算手动修改");
+    assert(!/Original text|Agent retained paragraph|unrelated\.md/.test(manual), "不得保存无关内容");
+
+    const committed = await run(
+      "git", ["commit", "-q", "--only", "-m", "confirmed review edits", "--", "AGENTS.md"], { cwd: repoDir }
+    );
+    assertEqual(committed.code, 0, committed.stderr);
+    const sha = (await run("git", ["rev-parse", "HEAD"], { cwd: repoDir })).stdout.trim();
+    const verified = await revise(["verify", sha]);
+    assertEqual(verified.code, 0, cliDetail(verified));
+    const staged = await run("git", ["diff", "--cached", "--name-only"], { cwd: repoDir });
+    assertEqual(staged.stdout.trim(), "unrelated.md", "无关的暂存内容继续由维护者处理");
+    const reconciliation = await runCli(REVIEW_EVIDENCE_CLI, ["reconcile", "--commit", sha], { cwd: repoDir });
+    assertEqual(reconciliation.code, 0, cliDetail(reconciliation));
+    const validation = await runCli(REVIEW_EVIDENCE_CLI, ["validate-report"], { cwd: repoDir });
+    assertEqual(validation.code, 0, cliDetail(validation));
+  });
+
+  await scenario("修订交接：无必改项时保留空差异并完成无提交对账", async () => {
+    const repoDir = await makeTempRepo("revision-no-required");
+    cleanups.push(repoDir);
+    await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_AUDITED);
+    const head = await commitAll(repoDir, "audited state");
+    const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+    await writeAuditInput(outputDir);
+    await fillWork(path.join(outputDir, "batch", "work.md"), "确认误报");
+
+    for (const command of ["start", "baseline", "compare"]) {
+      const result = await runCli(REVIEW_REVISION_CLI, [command], { cwd: repoDir });
+      assertEqual(result.code, 0, cliDetail(result));
+    }
+    for (const file of ["revision-baseline.diff", "manual-edits.diff"]) {
+      assertEqual(await readText(path.join(outputDir, "batch", file)), "", "无修改时保留空差异");
+    }
+    const reconciliation = await runCli(REVIEW_EVIDENCE_CLI, ["reconcile"], { cwd: repoDir });
+    assertEqual(reconciliation.code, 0, cliDetail(reconciliation));
+    const record = JSON.parse(await readText(path.join(outputDir, "batch", "reconcile.json")));
+    assertEqual(record.commit, head, "无提交分支须绑定原复核 SHA");
+  });
+
   // ── 场景 1：完整链路（真实提交、确认缺陷、对账）→ validate-report 退出 0；
   //    不生成 report.md / review-summary.md；validate-report 严格只读。 ──
   await scenario("validate-report（T021）：完整对账链路后退出 0，无 report.md/review-summary.md，命令只读", async () => {
@@ -244,18 +323,50 @@ try {
     const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
     await writeAuditInput(outputDir);
 
+    const workPath = path.join(outputDir, "batch", "work.md");
+    const work = await readText(workPath);
+    const originalLocation = "[AGENTS.md:1-5](file:///D:/tmp/repo/AGENTS.md#1)";
+    assert(work.includes(originalLocation), "链接文字须保留行号范围，链接目标须使用起始行");
+    assert(!work.includes("模型来源："), "新工作稿的问题项不显示模型来源");
+    const targetUrl = pathToFileURL(path.join(repoDir, "docs", "guide.md"));
+    targetUrl.hash = "25";
+    assertEqual(
+      extractDocumentPath(targetUrl.href, repoDir),
+      "docs/guide.md",
+      "只用文件 URL 时也须忽略行号"
+    );
+
     // 未填占位 → validate 1；填写确认缺陷后 → 0。
     const beforeFill = await runCli(REVIEW_EVIDENCE_CLI, ["validate"], { cwd: repoDir });
     assertEqual(beforeFill.code, 1, `未填占位 validate 应退出 1：${cliDetail(beforeFill)}`);
-    await fillWork(path.join(outputDir, "batch", "work.md"), "确认缺陷");
+    await fillWork(workPath, "确认缺陷");
+    const renumberedLocation = "[AGENTS.md:2-6](file:///D:/tmp/repo/AGENTS.md#2)";
+    const renumberedWork = (await readText(workPath)).replace(originalLocation, renumberedLocation);
+    await writeFile(workPath, renumberedWork);
     const afterFill = await runCli(REVIEW_EVIDENCE_CLI, ["validate"], { cwd: repoDir });
-    assertEqual(afterFill.code, 0, `填写后 validate 应退出 0：${cliDetail(afterFill)}`);
+    assertEqual(afterFill.code, 0, `仅修改行号时可留空人工说明：${cliDetail(afterFill)}`);
+
+    const differentTarget = renumberedLocation.replace("/repo/AGENTS.md", "/repo/OTHER.md");
+    await writeFile(workPath, renumberedWork.replace(renumberedLocation, differentTarget));
+    const afterTargetChange = await runCli(REVIEW_EVIDENCE_CLI, ["validate"], { cwd: repoDir });
+    assertEqual(afterTargetChange.code, 1, "更换链接目标文件后仍须填写人工说明");
+    assert(
+      `${afterTargetChange.stdout}\n${afterTargetChange.stderr}`.includes("EXPLANATION_REQUIRED"),
+      "须报告人工说明必填"
+    );
+    await writeFile(workPath, renumberedWork);
 
     const reconcile = await runCli(REVIEW_EVIDENCE_CLI, ["reconcile", "--commit", fix], { cwd: repoDir });
     assertEqual(reconcile.code, 0, `reconcile 应退出 0：${cliDetail(reconcile)}`);
     assert((await fileExists(path.join(outputDir, "batch", "reconcile.json"))), "reconcile 必须写出 reconcile.json");
 
     const reconcileBytesBefore = await bytesOf(path.join(outputDir, "batch", "reconcile.json"));
+    const record = JSON.parse(reconcileBytesBefore.toString("utf8"));
+    assertEqual(
+      record.Events[0].items[0].modelSource.text,
+      "runtime-review-test，high",
+      "对账须从采集上下文取得审阅模型"
+    );
     const auditBytesBefore = await bytesOf(path.join(outputDir, "audit-input.md"));
     const originalBytesBefore = await bytesOf(path.join(outputDir, "batch", "original.md"));
 
@@ -289,9 +400,14 @@ try {
     cleanups.push(repoDir);
     await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_AUDITED);
     await commitAll(repoDir, "audited state");
-    const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+    const unknownModelContextPath = path.join(TEST_RUN_ROOT, "context-unknown-model.json");
+    await writeFile(unknownModelContextPath, JSON.stringify({}));
+    const outputDir = await prepareBatch(repoDir, reportPath, unknownModelContextPath);
     await writeAuditInput(outputDir);
     await fillWork(path.join(outputDir, "batch", "work.md"), "确认缺陷");
+    const validation = await runCli(REVIEW_EVIDENCE_CLI, ["validate"], { cwd: repoDir });
+    assertEqual(validation.code, 0, `模型全称未知时工作稿校验仍须通过：${cliDetail(validation)}`);
+    assert(validation.stdout.includes("0 gaps"), "新工作稿校验不应提示模型来源缺口");
 
     const report = await runCli(REVIEW_EVIDENCE_CLI, ["validate-report"], { cwd: repoDir });
     assertEqual(report.code, 1, `未对账 validate-report 应退出 1：${cliDetail(report)}`);
