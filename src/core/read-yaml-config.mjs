@@ -62,17 +62,6 @@ function findIllegalSyntax(node) {
   return null;
 }
 
-/**
- * Strictly read a UTF-8 YAML file that must contain a single mapping document.
- *
- * - Returns null when the file does not exist (not configured).
- * - Throws ConfigReadError when the file exists but cannot be read.
- * - Throws ConfigSyntaxError when the content is invalid: parse errors,
- *   duplicate keys, explicit tags, anchors or aliases, multiple documents,
- *   or a top level that is not a mapping.
- *
- * Field-level validation is intentionally left to each consuming module.
- */
 export async function readYamlConfig(configPath) {
   let source;
   try {

@@ -8,7 +8,7 @@ C1. 验证章节包含过多低频、按子系统分支的测试步骤。
    - 位置：
      [AGENTS.md:84-140](file:///D:/Documents/GitRepositories/wenlab/AGENTS.md)
    - 判定依据：
-     AGENTSmd写作规范.md
+     docs/rules/l2/AGENTSmd写作规范.md R9
      「应当：只把项目最底层、最高频的约束写进 `AGENTS.md`。不要写那些低频或步骤较多的流程。」
    - 判定证据：
      第 84–140 行按子系统分支列出审计配置、初始化、词典、依赖、审阅包等专用触发条件与测试步骤。

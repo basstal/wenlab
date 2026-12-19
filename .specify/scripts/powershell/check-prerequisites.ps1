@@ -1,21 +1,5 @@
 #!/usr/bin/env pwsh
 
-# Consolidated prerequisite checking script (PowerShell)
-#
-# This script provides unified prerequisite checking for Spec-Driven Development workflow.
-# It replaces the functionality previously spread across multiple scripts.
-#
-# Usage: ./check-prerequisites.ps1 [OPTIONS]
-#
-# OPTIONS:
-#   -Json               Output in JSON format
-#   -RequireSpec        Require spec.md to exist (for analysis phase)
-#   -RequireTasks       Require tasks.md to exist (for implementation phase)
-#   -IncludeTasks       Include tasks.md in AVAILABLE_DOCS list
-#   -PathsOnly          Only output path variables (no validation)
-#   -Template NAME      Include composed template content in JSON output
-#   -Help, -h           Show help message
-
 [CmdletBinding()]
 param(
     [switch]$Json,
@@ -29,7 +13,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Show help if requested
 if ($Help) {
     Write-Output @"
 Usage: check-prerequisites.ps1 [OPTIONS]
@@ -59,19 +42,14 @@ EXAMPLES:
     exit 0
 }
 
-# Source common functions
 . "$PSScriptRoot/common.ps1"
 
-# Get feature paths.
-# In -PathsOnly mode this is pure resolution, so pass -NoPersist to opt out of
-# the feature.json write side effect (issue #3025).
 if ($PathsOnly) {
     $paths = Get-FeaturePathsEnv -NoPersist
 } else {
     $paths = Get-FeaturePathsEnv
 }
 
-# If paths-only mode, output paths and exit (no validation)
 if ($PathsOnly) {
     if ($Json) {
         [PSCustomObject]@{
@@ -93,7 +71,6 @@ if ($PathsOnly) {
     exit 0
 }
 
-# Validate required directories and files
 if (-not (Test-Path -LiteralPath $paths.FEATURE_DIR -PathType Container)) {
     [Console]::Error.WriteLine("ERROR: Feature directory not found: $($paths.FEATURE_DIR)")
     $specifyCommand = '$speckit-specify'
@@ -117,7 +94,6 @@ if ((Get-Item -LiteralPath $paths.IMPL_PLAN).Length -eq 0) {
     exit 1
 }
 
-# Check for spec.md if required
 if ($RequireSpec -and -not (Test-Path -LiteralPath $paths.FEATURE_SPEC -PathType Leaf)) {
     [Console]::Error.WriteLine("ERROR: spec.md not found in $($paths.FEATURE_DIR)")
     $specifyCommand = '$speckit-specify'
@@ -125,7 +101,6 @@ if ($RequireSpec -and -not (Test-Path -LiteralPath $paths.FEATURE_SPEC -PathType
     exit 1
 }
 
-# Check for tasks.md if required
 if ($RequireTasks -and -not (Test-Path -LiteralPath $paths.TASKS -PathType Leaf)) {
     [Console]::Error.WriteLine("ERROR: tasks.md not found in $($paths.FEATURE_DIR)")
     $tasksCommand = '$speckit-tasks'
@@ -133,21 +108,17 @@ if ($RequireTasks -and -not (Test-Path -LiteralPath $paths.TASKS -PathType Leaf)
     exit 1
 }
 
-# Build list of available documents
 $docs = @()
 
-# Always check these optional docs
 if (Test-Path -LiteralPath $paths.RESEARCH) { $docs += 'research.md' }
 if (Test-Path -LiteralPath $paths.DATA_MODEL) { $docs += 'data-model.md' }
 
-# Check contracts directory (only if it exists and has files)
 if ((Test-Path -LiteralPath $paths.CONTRACTS_DIR) -and (Get-ChildItem -LiteralPath $paths.CONTRACTS_DIR -ErrorAction SilentlyContinue | Select-Object -First 1)) {
     $docs += 'contracts/'
 }
 
 if (Test-Path -LiteralPath $paths.QUICKSTART) { $docs += 'quickstart.md' }
 
-# Include tasks.md if requested and it exists
 if ($IncludeTasks -and (Test-Path -LiteralPath $paths.TASKS)) {
     $docs += 'tasks.md'
 }
@@ -161,9 +132,7 @@ if ($Template) {
     }
 }
 
-# Output results
 if ($Json) {
-    # JSON output
     $result = [ordered]@{
         FEATURE_DIR = $paths.FEATURE_DIR
         AVAILABLE_DOCS = $docs
@@ -173,16 +142,9 @@ if ($Json) {
     }
     [PSCustomObject]$result | ConvertTo-Json -Compress
 } else {
-    # Text output
     Write-Output "FEATURE_DIR:$($paths.FEATURE_DIR)"
     Write-Output "AVAILABLE_DOCS:"
 
-    # Show status of each potential document.
-    # These helpers report their line with Write-Output and ALSO return a
-    # bool, both on the Success stream, so 'Out-Null' discarded the report
-    # line along with the return value and left AVAILABLE_DOCS empty. Drop
-    # only the boolean so the per-document lines reach stdout like the
-    # bash and Python twins.
     Test-FileExists -Path $paths.RESEARCH -Description 'research.md' | Where-Object { $_ -isnot [bool] }
     Test-FileExists -Path $paths.DATA_MODEL -Description 'data-model.md' | Where-Object { $_ -isnot [bool] }
     Test-DirHasFiles -Path $paths.CONTRACTS_DIR -Description 'contracts/' | Where-Object { $_ -isnot [bool] }

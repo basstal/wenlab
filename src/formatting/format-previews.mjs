@@ -1,4 +1,3 @@
-// Formats only the explicit preview destinations; never writes source documents.
 import fs from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";

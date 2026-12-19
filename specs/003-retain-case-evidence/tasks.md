@@ -27,7 +27,9 @@ description: "Task list for 规范迭代案例与证据留存"
 
 **Purpose**: 把命令面收成当前契约，不新增依赖
 
-- [X] T001 在 `src/review-evidence.mjs` 的帮助文本中只列出 `prepare`、`capture`、`validate`、`reconcile`、`validate-report`、`verify-case`，并写明退出码 0、1、2 与 `specs/003-retain-case-evidence/contracts/review-evidence-cli.md` 一致；删除 `accept` 与 `compose`
+- [X] T001 在 `src/review-evidence.mjs` 的帮助文本中只列出 `prepare`、`capture`、`validate`、`reconcile`、
+  `validate-report`，并写明退出码 0、1、2 与
+  `specs/003-retain-case-evidence/contracts/review-evidence-cli.md` 一致；删除 `accept` 与 `compose`
 
 ---
 
@@ -38,8 +40,10 @@ description: "Task list for 规范迭代案例与证据留存"
 **⚠️ CRITICAL**: 完成本阶段之前，不开始任何用户故事
 
 - [X] T002 在 `src/review/evidence-batch.mjs` 实现 `.wenlab/review-pointer.json` 的读写。JSON 只含 `output`。值是相对该 git 仓库根的路径，使用 `/`，不以 `/` 开头，不含 `..`。绝对路径、空值、跳出仓库、目录不存在或其他字段时失败，且不改写目标文档、不写输出目录
-- [X] T003 [P] 在 `src/review/evidence-store.mjs` 固定输出目录内的路径 `audit-input.md`、`batch/original.md`、`batch/work.md`、`batch/context.json`、`batch/trace.md`、`batch/reconcile.json` 和 `batch/cases/`，并拒绝把这些文件写到该输出目录之外。不再登记 `report.md` 与 `review-summary.md`
-- [X] T004 [P] 在 `src/init.mjs` 保证目标仓库 `.wenlab/.gitignore` 含 `review-pointer.json`。已有该忽略文件时只补这一行，不删除其他规则
+- [X] T003 [P] 在 `src/review/evidence-store.mjs` 固定输出目录内的路径 `audit-input.md`、`batch/original.md`、
+  `batch/work.md`、`batch/context.json`、`batch/reconcile.json`，并拒绝把这些文件写到该输出目录之外。
+  不再登记 `report.md`、`review-summary.md` 与 `trace.md`
+- [X] T004 [P] 在 `src/init.mjs` 保证目标仓库 `.wenlab/.gitignore` 含 `review-pointer.json` 与 `wenlab-docs-audit/`。已有该忽略文件时只补缺失行，不删除其他规则
 
 **Checkpoint**: 指针和输出目录边界可被后续命令调用
 
@@ -58,11 +62,14 @@ description: "Task list for 规范迭代案例与证据留存"
 
 ### Implementation for User Story 1
 
-- [X] T007 [US1] 在 `src/review-evidence.mjs` 与 `src/review/evidence-workflow.mjs` 实现 `prepare`：只从被审文档所在 git 仓库定位，创建 `.tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>/` 和 `batch/`，覆盖写入指针。定位失败时直接拒绝，不使用 `process.cwd()` 顶替，也不创建目录
+- [X] T007 [US1] 在 `src/review-evidence.mjs` 与 `src/review/evidence-workflow.mjs` 实现 `prepare`：只从被审文档所在 git 仓库定位，创建 `.wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss>/` 和 `batch/`，覆盖写入指针。定位失败时直接拒绝，不使用 `process.cwd()` 顶替，也不创建目录
 - [X] T008 [US1] 在 `src/review-evidence.mjs` 与 `src/review/evidence-workflow.mjs` 把 `capture` 改为读取指针，在 `batch/` 写入 `original.md`、`work.md` 和含复核 commit SHA 的 `context.json`。两份 Markdown 只含内容质量问题，不含文章分类和过程汇报。问题稿不同时拒绝覆盖 `original.md`
-- [X] T009 [US1] 在 `src/review-evidence.mjs` 与 `src/review/evidence-markdown.mjs` 把 `validate` 改为只读指针下的 `batch/work.md`。人工复核只接受「确认缺陷、确认误报、证据不足、范围外」。占位未填时不写 `reconcile.json`
-- [X] T010 [US1] 在 `src/review/evidence-reconcile.mjs` 实现 `reconcile`：读取固定指针。有必改项时 `--commit` 必须是单父提交，且必改文档出现在相对父提交的 `git diff <parent> <sha> --name-only` 中。无必改项时不得带 `--commit`，并确认相对 `context.json` 的复核 SHA 没有新差异。通过后只写 `batch/trace.md`、`batch/reconcile.json` 和 `batch/cases/`。行号不参与通过判断
-- [X] T011 [US1] 从 `src/review-evidence.mjs` 与 `src/review/evidence-acceptance.mjs` 删除 `accept`、`compose`、例外批准、逾期和补核的命令分发
+- [X] T009 [US1] 在 `src/review-evidence.mjs` 与 `src/review/evidence-markdown.mjs` 把 `validate` 改为只读指针下的 `batch/work.md`。人工复核只接受「确认缺陷、确认误报、确认漏报、证据不足、范围外」。占位未填时不写 `reconcile.json`
+- [X] T010 [US1] 在 `src/review/evidence-reconcile.mjs` 实现 `reconcile`：读取固定指针。
+  有必改项时 `--commit` 必须是单父提交，且必改文档出现在相对父提交的 `git diff <parent> <sha> --name-only` 中。
+  无必改项时不得带 `--commit`，并确认相对 `context.json` 的复核 SHA 没有新差异。
+  通过后只写 `batch/reconcile.json`。行号不参与通过判断
+- [X] T011 [US1] 从 `src/review-evidence.mjs` 删除 `accept`、`compose`、例外批准、逾期和补核的命令分发
 - [X] T012 [US1] 在 `src/review/evidence-report-validation.mjs` 把 `validate-report` 改为只校验 `batch/` 的对账留存是否绑定工作稿版本和 SHA，并确认 `audit-input.md` 与 `batch/original.md` 仍是审阅技能写出的字节。失败时保留 `reconcile.json`，该轮不记为对账完成。删除对 `src/review/evidence-compose.mjs` 生成 `report.md` 与 `review-summary.md` 的调用
 - [X] T013 [P] [US1] 更新 `.agents/skills/wenlab-docs-audit/SKILL.md`：目标不是 git 仓库时，格式质量、内容质量和证据命令都不开始。下一步只说明打开 `batch/work.md` 并填写「人工复核」和必要的「人工说明」，不要求人工审阅格式质量，也不要求人工指定指针
 - [X] T014 [P] [US1] 更新 `.agents/skills/wenlab-docs-reconcile/SKILL.md`：自行读取 `.wenlab/review-pointer.json`，验证工作稿，按必改项提交后调用 `reconcile`，再调用 `validate-report`。不生成过程汇报，不改写 `audit-input.md` 与 `batch/original.md`
@@ -75,15 +82,18 @@ description: "Task list for 规范迭代案例与证据留存"
 
 **Goal**: 归因只使用批次内已留存的证据，并让 wenlab 规范文档命中项目 L3
 
-**Independent Test**: 用 `batch/work.md`、`batch/trace.md`、`batch/reconcile.json` 和 `batch/cases/` 还原一条归因。`docs/rules/` 下一篇规范与 `docs/规范候选条文审查要点.md` 命中该 L3，其他 Markdown 不命中。
+**Independent Test**: 用 `batch/work.md` 与 `batch/reconcile.json` 还原一条归因。
+`docs/rules/` 下一篇规范与 `docs/规范候选条文审查要点.md` 命中该 L3，其他 Markdown 不命中。
 
 ### Tests for User Story 2
 
-- [X] T015 [P] [US2] 在 `tests/test-review-attribution.mjs` 断言归因不调用 `src/review/evidence-acceptance.mjs`，并且只从 `batch/work.md`、`batch/trace.md`、`batch/reconcile.json` 与 `batch/cases/` 读取
+- [X] T015 [P] [US2] 在 `tests/test-review-attribution.mjs` 断言归因只从 `batch/work.md` 与
+  `batch/reconcile.json` 读取
 
 ### Implementation for User Story 2
 
-- [X] T016 [US2] 在 `src/review/evidence-attribution.mjs` 与 `src/review/evidence-cases.mjs` 去掉对 `src/review/evidence-acceptance.mjs` 的调用，只从批次目录生成或查找归因
+- [X] T016 [US2] 在 `src/review/evidence-attribution.mjs` 与 `src/review/evidence-cases.mjs`
+  只从批次目录生成或查找归因
 - [X] T017 [P] [US2] 在 `.wenlab/l3.yaml` 将 `specification` 设为 `docs/规范候选条文审查要点.md`，`include` 设为 `docs/rules/**/*.md` 与 `docs/规范候选条文审查要点.md`，并替换虚构示例。在 `docs/文章类型路由.md` 把「wenlab 仓库中的规范、标准文档」示例的 L3 从「无」改为这篇审查要点
 
 **Checkpoint**: 用户故事 1 与 2 都可独立验证
@@ -94,7 +104,7 @@ description: "Task list for 规范迭代案例与证据留存"
 
 **Goal**: 回归关闭只认对账留下的 commit SHA
 
-**Independent Test**: 案例草稿只填写「回归结果」。覆盖的 SHA 与 `batch/reconcile.json` 不一致时不能关闭。
+**Independent Test**: 覆盖的 SHA 与 `batch/reconcile.json` 不一致时不能关闭。
 
 ### Tests for User Story 3
 
@@ -102,7 +112,8 @@ description: "Task list for 规范迭代案例与证据留存"
 
 ### Implementation for User Story 3
 
-- [X] T019 [US3] 在 `src/review/evidence-regression.mjs` 删除「实际接收版本」和例外补核。关闭条件只比较案例草稿与 `batch/reconcile.json` 的 commit SHA
+- [X] T019 [US3] 在 `src/review/evidence-regression.mjs` 删除「实际接收版本」和例外补核。
+  关闭条件只比较运行覆盖 SHA 与 `batch/reconcile.json` 的 commit SHA
 
 **Checkpoint**: 三个用户故事都可独立验证
 
@@ -192,7 +203,7 @@ description: "Task list for 规范迭代案例与证据留存"
 
 - `[P]` 表示不同文件且不依赖未完成任务
 - 用户故事阶段的任务带 `[US1]`、`[US2]` 或 `[US3]`
-- 人工复核只接受「确认缺陷、确认误报、证据不足、范围外」
+- 人工复核只接受「确认缺陷、确认误报、确认漏报、证据不足、范围外」。误报与漏报只按该字段判定
 - 稳定条目 ID 不由行号或显示编号推导
 - 行号不参与对账是否通过
 - 有必改项时，`--commit` 是对账技能形成提交后传给命令的参数，不是指针字段
@@ -202,7 +213,7 @@ description: "Task list for 规范迭代案例与证据留存"
 
 ## Phase 7: Convergence
 
-- [X] T022 在本仓库 `.wenlab/.gitignore` 写入 `review-pointer.json`，使该指针按计划被忽略；已有忽略文件时只补这一行。不要改写 git 历史，也不要取消已跟踪副本的跟踪 per FR-027 (missing)
+- [X] T022 在本仓库 `.wenlab/.gitignore` 写入 `review-pointer.json` 与 `wenlab-docs-audit/`，使该指针和审阅输出目录按计划被忽略；已有忽略文件时只补缺失行。不要改写 git 历史，也不要取消已跟踪副本的跟踪 per FR-027 (missing)
 - [X] T023 删除已无命令和测试引用的 `src/review/evidence-compose.mjs`，使仓库不再保留生成 `report.md` 与 `review-summary.md` 的实现 per plan: structure decision (contradicts)
 - [X] T024 删除未被仓库引用的 `tools/fix-prettier.mjs` per plan: source scope (unrequested)
 

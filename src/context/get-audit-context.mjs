@@ -97,19 +97,6 @@ async function buildSingleDocumentContext({ documentPath, wenlabRoot, specificat
   };
 }
 
-/**
- * 解析上下文规格（Specifications）契约。
- *
- * 未提供 `articleType` 时返回 `{ L1: [], L2: null }`，不再硬编码单篇《通用写作规范》。
- * 提供 `articleType`（去首尾空白后必须非空）时调用文章类型路由解析器，把结果写入
- * `L1`（有序绝对路径数组）与 `L2`（绝对路径或 `null`）。路由文件缺失、类型未知、
- * 单元格非法或目标规范缺失/不可读时，抛出的错误必须包含文章类型与原因（由
- * `resolveArticleTypeSpecifications` 保证），由上层以非零退出码输出到 stderr。
- *
- * @param {string} articleTypeGuide ArticleTypeGuide 绝对路径。
- * @param {string|undefined|null} articleType 用户提供的文章类型；`null`/`undefined` 视为未提供。
- * @returns {Promise<{L1: string[], L2: string|null}>}
- */
 async function resolveSpecifications(articleTypeGuide, articleType) {
   if (articleType === undefined || articleType === null) {
     return { L1: [], L2: null };
@@ -127,7 +114,12 @@ async function resolveSpecifications(articleTypeGuide, articleType) {
   return { L1: [...resolved.l1Paths], L2: resolved.l2Path };
 }
 
-export async function getAuditContext({ scopePath, documentPath, articleType, wenlabRoot = repoRoot }) {
+export async function getAuditContext({
+  scopePath,
+  documentPath,
+  articleType,
+  wenlabRoot = repoRoot,
+}) {
   const articleTypeGuide = path.join(wenlabRoot, "docs", "文章类型路由.md");
   if (!(await pathExists(articleTypeGuide, "file"))) {
     throw new Error(

@@ -1,13 +1,3 @@
-// Coverage gate for src/core.
-//
-// Thresholds are set to the initial Phase-2 baseline (line 60 / branch 50 /
-// function 60) which is intentionally below the measured baseline, so the gate
-// blocks regressions without failing on the current state. Coverage is limited
-// to src/core; CLI wrappers, formatting and review modules are not gated.
-//
-// Implementation note: node:test run({ ...coverage thresholds }) hangs on
-// Node 22.19 when test files run as child processes, so the supported CLI flags
-// are used instead and the child exit code is propagated.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

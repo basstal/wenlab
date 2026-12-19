@@ -96,19 +96,16 @@ async function assertHashesUnchanged(project, previous) {
 }
 
 try {
-  // 全新仓库：从根目录运行，全部产物创建并列出。
   const fresh = await makeProject("wenlab-init-fresh");
   await initGit(fresh);
   await assertProductsCreated(fresh, await runInit(fresh));
   const freshHashes = await captureHashes(fresh);
   console.log("PASS: init creates all products from the repository root");
 
-  // 重跑哈希不变：第二次运行保留全部文件，输出仍列出产物。
   await assertProductsCreated(fresh, await runInit(fresh));
   await assertHashesUnchanged(fresh, freshHashes);
   console.log("PASS: re-running init from the root changes no product bytes");
 
-  // 子目录运行：产物仍落在工作树根目录，重跑字节不变。
   const subdir = await makeProject("wenlab-init-subdir");
   await initGit(subdir);
   const nested = path.join(subdir, "docs", "posts");
@@ -125,7 +122,6 @@ try {
     "PASS: init from a subdirectory targets the worktree root and re-runs are byte-stable"
   );
 
-  // 旧 JSON：原样保留，仍补齐缺失的 YAML 模板。
   const legacy = await makeProject("wenlab-init-legacy-json");
   await initGit(legacy);
   const legacyJsonPath = path.join(legacy, ".wenlab", "docs-audit.json");
@@ -139,7 +135,6 @@ try {
   );
   console.log("PASS: legacy JSON is preserved while the missing YAML products are completed");
 
-  // 已有自定义文件：逐字节保留，只补齐缺失产物。
   const custom = await makeProject("wenlab-init-custom");
   await initGit(custom);
   const customDictPath = path.join(custom, ".wenlab", "dictionary.txt");
@@ -161,7 +156,6 @@ try {
   );
   console.log("PASS: existing custom products are preserved byte-for-byte");
 
-  // 按需补齐：已有文件不变，只创建缺失产物。
   const incremental = await makeProject("wenlab-init-incremental");
   await initGit(incremental);
   const incL3Path = path.join(incremental, ".wenlab", "l3.yaml");
@@ -183,7 +177,6 @@ try {
   );
   console.log("PASS: init completes only the missing products and preserves the existing ones");
 
-  // 无 Git 工作树：退出码非零并说明原因。
   const notGit = await makeProject("wenlab-init-not-git");
   const noGitResult = await runInit(notGit);
   assert(noGitResult.code !== 0, "init outside a Git work tree must exit non-zero");
@@ -195,7 +188,6 @@ try {
   );
   console.log("PASS: init outside a Git work tree fails with an explanation");
 
-  // 路径冲突：文件占用 .wenlab 位置时退出码非零、指出路径并保留该文件。
   const occupied = await makeProject("wenlab-init-occupied");
   await initGit(occupied);
   const occupiedPath = path.join(occupied, ".wenlab");
@@ -214,7 +206,6 @@ try {
   );
   console.log("PASS: a file occupying .wenlab fails init, points at the path and stays untouched");
 
-  // 部分失败后重跑：被占用的产物使运行非零，其余产物仍创建并列出，修复后重跑补齐。
   const partial = await makeProject("wenlab-init-partial");
   await initGit(partial);
   const partialYamlPath = path.join(partial, ".wenlab", "docs-audit.yaml");
@@ -262,7 +253,6 @@ try {
     "PASS: a blocked product fails the run, completed products are listed, and a re-run finishes"
   );
 
-  // 外部目录联接：.wenlab 指向仓库外目录时仍写入真实目标，重跑字节不变。
   const linkType = process.platform === "win32" ? "junction" : "dir";
   const linked = await makeProject("wenlab-init-linked");
   await initGit(linked);
@@ -272,9 +262,6 @@ try {
   await assertProductsCreated(linked, await runInit(linked));
   for (const rel of initProducts) {
     const name = rel.split("/").at(-1);
-    // The junction maps <repo>/.wenlab to the external directory itself, so the
-    // product lands directly at <linkTarget>/<name>. Reading it back through
-    // the junction path must return the identical real-target bytes.
     assertEqual(
       await fileHash(path.join(linkTarget, name)),
       await fileHash(path.join(linked, ...rel.split("/"))),
@@ -288,7 +275,6 @@ try {
     `PASS: init writes through an external directory ${linkType} and re-runs are byte-stable`
   );
 
-  // 源模板为 wenlab 仓库 .wenlab/：新建产物必须与本仓库 .wenlab/ 同名源文件逐字节一致。
   const sourced = await makeProject("wenlab-init-wenlab-source");
   await initGit(sourced);
   await assertProductsCreated(sourced, await runInit(sourced));
@@ -304,8 +290,6 @@ try {
   }
   console.log("PASS: init-created products are byte-identical to the wenlab .wenlab/ sources");
 
-  // 源缺失硬失败：临时复制工具仓库的 src/、.wenlab/ 与 templates/，删掉 .wenlab/l3.yaml 后，
-  // 用复制出的 init 初始化新仓库；必须非零退出、点名缺失源并要求先提供模板，且不得回退 templates/init/。
   const toolCopy = await makeProject("wenlab-init-tool-mini");
   await fs.cp(path.join(repoRoot, "src"), path.join(toolCopy, "src"), { recursive: true });
   await fs.cp(path.join(repoRoot, "templates"), path.join(toolCopy, "templates"), {

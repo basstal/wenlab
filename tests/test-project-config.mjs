@@ -259,8 +259,6 @@ try {
   );
   console.log("PASS: audit context has no built-in archive exclusion");
 
-  // ---- Project L3 context regression (T010) ----
-
   const contextCli = path.join(repoRoot, "src", "context", "get-audit-context.mjs");
   const runContext = async (args) => await run(process.execPath, [contextCli, ...args]);
   const findByPath = (json, relative) => json.ProjectL3.find((entry) => entry.Path === relative);
@@ -270,7 +268,6 @@ try {
       typeof data === "string" ? data : stringify(data)
     );
 
-  // Two repositories with the same relative paths but independent L3 pointers.
   const { project: l3A, id: l3AId } = await createTempProject("wenlab-l3-project-a");
   const { project: l3B, id: l3BId } = await createTempProject("wenlab-l3-project-b");
   try {
@@ -323,7 +320,6 @@ try {
       "PASS: project L3 is isolated per repository and honours the matched/unmatched split"
     );
 
-    // Several overlapping patterns must still yield one result per document.
     await writeL3(l3B, {
       specification: "docs/writing-rules.md",
       include: ["docs/posts/**/*.md", "docs/**/example.md", "docs/**/posts/*.md"],
@@ -346,7 +342,6 @@ try {
     );
     console.log("PASS: overlapping patterns report one match and one specification per document");
 
-    // A planned document whose parent directories do not exist yet.
     const plannedNew = path.join(l3B, "docs", "posts", "new", "page.md");
     const singleNew = JSON.parse((await runContext(["-DocumentPath", plannedNew])).stdout);
     assertEqual(singleNew.ProjectL3.length, 1, "A single-document entry must have one result");
@@ -407,7 +402,6 @@ try {
       "PASS: -Path and -DocumentPath are mutually exclusive and unmatched plans stay unmatched"
     );
 
-    // Pattern matching rules: case-insensitive * and full-segment **, dot-prefixed hidden segments.
     const hiddenChecks = [
       {
         patterns: ["docs/POSTS/*.MD"],
@@ -455,7 +449,6 @@ try {
     }
     console.log("PASS: * and ** are case-insensitive and hidden segments need an explicit dot");
 
-    // An empty mapping counts as not configured.
     await writeL3(l3B, "{}");
     const emptyL3 = JSON.parse((await runContext(["-Path", path.join(l3B, "docs")])).stdout);
     assertEqual(
@@ -474,7 +467,6 @@ try {
     }
     console.log("PASS: an empty .wenlab/l3.yaml mapping leaves every document not configured");
 
-    // Invalid pointers must mark every document of the repository as error.
     const invalidPointerConfigs = [
       { name: "unknown-key", source: { unexpected: true } },
       { name: "spec-not-string", source: { specification: 42, include: ["docs/**/*.md"] } },
@@ -570,7 +562,6 @@ try {
     }
     console.log("PASS: invalid L3 pointers report per-document errors with diagnostics");
 
-    // A readable specification is only required for matched documents.
     await writeL3(l3B, {
       specification: "docs/does-not-exist.md",
       include: ["docs/posts/**/*.md"],
@@ -600,7 +591,6 @@ try {
     );
     console.log("PASS: a missing specification affects only matched documents");
 
-    // A specification that resolves outside the repository via a junction is out of bounds.
     const outsideContents = path.join(output, "l3-junction-outside");
     await fs.mkdir(outsideContents, { recursive: true });
     await writeFile(path.join(outsideContents, "spec.md"), "# 规范\n\nNone.\n");
@@ -640,7 +630,6 @@ try {
     await cleanupTempProject(l3B, "wenlab-l3-project-b", l3BId);
   }
 
-  // A nested Git work tree inside a recursive scope uses its own pointer.
   const { project: outerRepo, id: outerId } = await createTempProject("wenlab-l3-outer");
   try {
     await fs.mkdir(path.join(outerRepo, "docs", "blog"), { recursive: true });
@@ -708,7 +697,6 @@ try {
     await cleanupTempProject(outerRepo, "wenlab-l3-outer", outerId);
   }
 
-  // A repository whose .wenlab directory is a junction to an outside directory.
   const { project: junctionRepo, id: junctionId } = await createTempProject(
     "wenlab-l3-config-junction"
   );
@@ -750,7 +738,6 @@ try {
     await cleanupTempProject(junctionRepo, "wenlab-l3-config-junction", junctionId);
   }
 
-  // Without a Git work tree there is no L3 configuration source.
   const { project: plainRepo, id: plainId } = await createTempProject("wenlab-l3-plain");
   try {
     await fs.mkdir(path.join(plainRepo, "notes"), { recursive: true });
@@ -781,10 +768,6 @@ try {
   }
   console.log("PASS: project L3 context regression scenarios");
 
-  // ---- Multi-L1 routing context regression (T002) ----
-  // Synthetic wenlab roots live under the routeProject temp directory and are
-  // removed by the inner finally; they never touch src/ or docs/.
-
   const multiL1Rules = "# 规范\n\n- **必须**：保留语义。\n";
   const { project: routeProject, id: routeId } = await createTempProject("wenlab-multi-l1-routes");
   try {
@@ -793,26 +776,15 @@ try {
     const routeContext = (root, args) => runContext(["-WenlabRoot", root, ...args]);
     const expectedAbs = (root, ...segments) => path.join(root, "docs", ...segments).toLowerCase();
 
-    // Scenario A: a fully valid route with multi-L1, single-L1, zero-L1 and
-    // L1-only rows so each -ArticleType lookup can succeed.
     const scenarioA = path.join(routeProject, "scenario-a");
     const scenarioADocs = path.join(scenarioA, "docs");
-    await writeFile(
-      path.join(scenarioADocs, "rules", "l1", "通用写作规范.md"),
-      multiL1Rules
-    );
+    await writeFile(path.join(scenarioADocs, "rules", "l1", "通用写作规范.md"), multiL1Rules);
     await writeFile(
       path.join(scenarioADocs, "rules", "l1", "当前有效文档写作规范.md"),
       multiL1Rules
     );
-    await writeFile(
-      path.join(scenarioADocs, "rules", "l2", "READMEmd写作规范.md"),
-      multiL1Rules
-    );
-    await writeFile(
-      path.join(scenarioADocs, "rules", "l2", "剪藏写作规范.md"),
-      multiL1Rules
-    );
+    await writeFile(path.join(scenarioADocs, "rules", "l2", "READMEmd写作规范.md"), multiL1Rules);
+    await writeFile(path.join(scenarioADocs, "rules", "l2", "剪藏写作规范.md"), multiL1Rules);
     await writeFile(path.join(scenarioA, "样例.md"), "# 1. 样例\n\nNone.\n");
     await writeFile(path.join(scenarioA, "剪藏样例.md"), "# 1. 剪藏样例\n\nNone.\n");
     await writeRouteDoc(
@@ -868,9 +840,7 @@ try {
       expectedAbs(scenarioA, "rules", "l2", "READMEmd写作规范.md"),
       "README.md must resolve its L2 specification"
     );
-    console.log(
-      "PASS: a two-link L1 cell resolves to an ordered absolute path array with its L2"
-    );
+    console.log("PASS: a two-link L1 cell resolves to an ordered absolute path array with its L2");
 
     const clip = await routeContext(scenarioA, [
       "-DocumentPath",
@@ -942,7 +912,6 @@ try {
     );
     console.log("PASS: an unknown -ArticleType exits non-zero and names the unknown type");
 
-    // Invalid L1 cells must fail closed per FR-001 instead of falling back.
     const invalidCells = [
       {
         id: "comma-ideographic",
@@ -1013,7 +982,6 @@ try {
       console.log(`PASS: an invalid L1 cell (${invalid.name}) exits non-zero without fallback`);
     }
 
-    // Unreadable or missing specification targets must fail closed with type and reason.
     const missingTargets = [
       {
         id: "missing-l1",
@@ -1035,10 +1003,7 @@ try {
     for (const missing of missingTargets) {
       const root = path.join(routeProject, `scenario-missing-${missing.id}`);
       if (missing.needGeneral) {
-        await writeFile(
-          path.join(root, "docs", "rules", "l1", "通用写作规范.md"),
-          multiL1Rules
-        );
+        await writeFile(path.join(root, "docs", "rules", "l1", "通用写作规范.md"), multiL1Rules);
       }
       await writeFile(path.join(root, "样例.md"), "# 1. 样例\n\nNone.\n");
       await writeRouteDoc(
