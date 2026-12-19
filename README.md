@@ -39,7 +39,7 @@ Agent 做这次试用时只阅读文档，不会修改这些文档。审阅结�
 
 - `dictionary.txt`：项目词典
 - `docs-audit.yaml`：检查规则与排除范围
-- `l3.yaml`：项目级 L3 规范指针
+- `l3.yaml`：项目自己的写作约束指针
 
 首次接入时，在 Agent 宿主中选择 [wenlab-docs-write Skill](.agents/skills/wenlab-docs-write/SKILL.md)、
 [wenlab-docs-audit Skill](.agents/skills/wenlab-docs-audit/SKILL.md) 或
@@ -47,8 +47,7 @@ Agent 做这次试用时只阅读文档，不会修改这些文档。审阅结�
 这些 Skill 都会读取 `.wenlab` 配置，在缺少上述文件时直接执行初始化，无需使用者事先确认。
 
 各检查工具的基础配置放在本仓库 [.wenlab/](.wenlab/)。
-完整配置项与参数见 [格式质量门禁说明](docs/格式质量门禁说明.md)；项目 L3 指针见 [.wenlab/l3.yaml](.wenlab/l3.yaml)，
-与 L1、L2 及当次任务约束的并行与冲突处理见文档类 Skill。
+完整配置项与参数见 [格式质量门禁说明](docs/格式质量门禁说明.md)；项目自己的写作约束指针见 [.wenlab/l3.yaml](.wenlab/l3.yaml)。
 
 ## 许可证
 

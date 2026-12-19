@@ -38,7 +38,7 @@ description: >-
 
 1. 调用查询入口前，先核对目标文档所属仓库是否具备本 Skill 所需的初始化产物：
    其根目录的 `.wenlab/l3.yaml`、`.wenlab/docs-audit.yaml` 与 `.wenlab/dictionary.txt`。
-   任一缺失（含整个 `.wenlab/` 不存在）即触发初始化：在该仓库工作树内直接执行
+   任一缺失，或整个 `.wenlab/` 不存在时，即触发初始化：在该仓库工作树内直接执行
    `node "<wenlab>/src/init.mjs"`，工作目录可以是仓库内任意目录，无需事先征得用户同意。
    `<wenlab>` 沿用本 Skill 上文定位的仓库绝对路径，不另写一套路径发现；
    init 的创建、保留与补齐语义由 `src/init.mjs` 实现，本 Skill 不复制写入逻辑。

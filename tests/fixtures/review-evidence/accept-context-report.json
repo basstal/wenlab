@@ -1,0 +1,41 @@
+{
+  "schemaNote": "T008 受控接收契约测试的 report 接收上下文模板。candidateDigest 由测试运行时注入候选报告文件的实际 sha256（空值只是模板占位）。",
+  "kind": "report",
+  "runId": "accept-run-01",
+  "target": {
+    "document": "AGENTS.md",
+    "version": "21e4adc"
+  },
+  "scope": {
+    "declared": ["AGENTS.md"],
+    "audited": ["AGENTS.md"],
+    "pendingDocuments": []
+  },
+  "reconciliation": {
+    "baselineVersion": "43ab04f",
+    "candidateDigest": null,
+    "complete": true
+  },
+  "controlledEntrances": {
+    "publish": "protected",
+    "accept": "protected"
+  },
+  "authorizedMaintainers": ["maint-a", "maint-b"],
+  "models": {
+    "confirmed": ["runtime-model-a"]
+  },
+  "items": [
+    {
+      "itemId": "ACCEPT-RUN-01/C1",
+      "action": "retained",
+      "humanReview": "确认缺陷",
+      "disposition": "confirmed-defect",
+      "modelSource": {
+        "model": "runtime-model-a",
+        "verified": true
+      },
+      "caseRef": "CASE-0001",
+      "pending": false
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "target": {
+    "object": "docs/专项验证指南.md",
+    "version": "21e4adc",
+    "scope": ["docs/专项验证指南.md"]
+  },
+  "requester": "maint-a",
+  "approver": "maint-a",
+  "approvedAt": "2026-12-16T09:00:00+08:00",
+  "reason": "变更项 CHG-02 的处置尚未完成，按项目授权先行例外接收，待补核。",
+  "pending": [
+    {
+      "itemId": "CHG-02",
+      "responsible": "maint-b",
+      "deadline": "2020-01-01T00:00:00+08:00",
+      "note": "补录 CHG-02 的处置理由并关联案例。"
+    }
+  ],
+  "reVerification": []
+}
