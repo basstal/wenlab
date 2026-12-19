@@ -15,11 +15,11 @@
 //
 // 覆盖断言（T005 原文）：
 //   1. 临时 git 仓库里，.wenlab/review-pointer.json 只接受
-//      { "output": ".tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>" } 这种仓库
+//      { "output": ".wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss>" } 这种仓库
 //      相对路径；绝对路径、额外字段（runId）与含 .. 被拒绝（退出码 1），且不改写
 //      目标文档、不写输出目录。
 //   2. 被审文档放在不属于任何 git 工作树的目录时，prepare 退出码为 2：失败后该
-//      目录下没有新建 .tmp/wenlab-docs-audit/，也不回落到当前工作目录或 wenlab
+//      目录下没有新建 .wenlab/wenlab-docs-audit/，也不回落到当前工作目录或 wenlab
 //      仓库去创建输出目录。
 //   3. 审阅输出里 audit-input.md 的标题是「审阅报告汇总」，链接 batch/work.md，
 //      且不重列问题全文；batch/original.md 与 batch/work.md 只含内容质量问题，
@@ -58,11 +58,11 @@ const CONTEXT_FIXTURE = path.join(FIXTURE_DIR, "c2-context.json");
 /** 任务限定：本任务临时目录根。 */
 const T005_RUN_ROOT = path.join(repoRoot, ".tmp", "orchestration", "t005-run");
 
-/** 契约规定的输出目录仓库相对形式（.tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>）。 */
-const OUTPUT_FORM = /^\.tmp\/wenlab-docs-audit\/output-\d{8}T\d{6}$/;
+/** 契约规定的输出目录仓库相对形式（.wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss>）。 */
+const OUTPUT_FORM = /^\.wenlab\/wenlab-docs-audit\/output-\d{8}T\d{6}$/;
 
 /** 输出目录在仓库根下的相对目录名（前置 .tmp/ 段）。 */
-const OUTPUT_RELATIVE_ROOT = ".tmp/wenlab-docs-audit";
+const OUTPUT_RELATIVE_ROOT = ".wenlab/wenlab-docs-audit";
 
 const results = [];
 
@@ -98,7 +98,10 @@ async function runCli(args, { cwd = repoRoot } = {}) {
 /** 取 CLI 输出首行有效内容，用于在断言消息中给出可定位诊断。 */
 function cliDetail(result) {
   const combined = `${result.stdout}\n${result.stderr}`.trim();
-  const first = combined.split(/\r?\n/).map((line) => line.trim()).find((line) => line !== "");
+  const first = combined
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line !== "");
   const detail = first ?? "(无输出)";
   return detail.length > 220 ? `${detail.slice(0, 220)}…` : detail;
 }
@@ -186,7 +189,7 @@ try {
       const output = parsed.output;
       assert(
         typeof output === "string" && OUTPUT_FORM.test(output),
-        `output 必须是 .tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss> 仓库相对路径，实际 ${JSON.stringify(output)}`
+        `output 必须是 .wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss> 仓库相对路径，实际 ${JSON.stringify(output)}`
       );
 
       const outputDir = await readPointerOutputDir(repo);
@@ -211,7 +214,10 @@ try {
 
       const invalidPointers = [
         { name: "绝对路径", value: { output: "D:/tmp/wenlab-docs-audit/output-20261218T101500" } },
-        { name: "额外字段 runId", value: { output: ".tmp/wenlab-docs-audit/output-20261218T101500", runId: "run-1" } },
+        {
+          name: "额外字段 runId",
+          value: { output: ".wenlab/wenlab-docs-audit/output-20261218T101500", runId: "run-1" },
+        },
         { name: "含 ..", value: { output: "../wenlab-docs-audit/output-20261218T101500" } },
       ];
       for (const invalid of invalidPointers) {
@@ -231,7 +237,7 @@ try {
         const after = await fs.readFile(path.join(repo, targetRel));
         assert(after.equals(targetBytes), `${invalid.name}：捕获失败不得改写目标文档`);
         assert(
-          await fileExists(pointerPath) &&
+          (await fileExists(pointerPath)) &&
             (await fs.readFile(pointerPath, "utf8")) === pointerText,
           `${invalid.name}：捕获失败不得改写指针`
         );
@@ -271,7 +277,7 @@ try {
 
       assert(
         !(await fileExists(path.join(temp.project, OUTPUT_RELATIVE_ROOT))),
-        "失败后目标目录下不得新建 .tmp/wenlab-docs-audit/"
+        "失败后目标目录下不得新建 .wenlab/wenlab-docs-audit/"
       );
       assert(
         !(await fileExists(path.join(temp.project, ".wenlab", "review-pointer.json"))),
@@ -333,7 +339,7 @@ try {
       ].join("\n");
       await writeFile(path.join(outputDir, "audit-input.md"), auditInput);
 
-      // capture 读取指针，在 batch/ 写入 original.md、work.md、context.json。
+      // capture 读取指针，在 batch/ 写入 original.md、work.md，并把上下文写入 audit-input.md。
       const capture = await runCli(
         ["capture", "--report", ORIGINAL_FIXTURE, "--context", CONTEXT_FIXTURE],
         { cwd: repo }
@@ -345,8 +351,7 @@ try {
       );
 
       const auditText = await fs.readFile(path.join(outputDir, "audit-input.md"), "utf8");
-      const firstHeading =
-        auditText.split(/\r?\n/).find((line) => /^#{1,6}\s+/.test(line)) ?? "";
+      const firstHeading = auditText.split(/\r?\n/).find((line) => /^#{1,6}\s+/.test(line)) ?? "";
       assert(
         firstHeading.includes("审阅报告汇总"),
         `audit-input.md 标题必须为「审阅报告汇总」，实际首标题 ${JSON.stringify(firstHeading)}`
@@ -381,16 +386,80 @@ try {
       assert(workText.includes("人工复核"), "batch/work.md 必须附加人工复核字段");
       assert(!workText.includes("文章分类"), "batch/work.md 不得含文章分类");
       assert(!workText.includes("过程汇报"), "batch/work.md 不得含过程汇报");
+      assert(!workText.includes("C2. P1 —"), "batch/work.md 按契约省略旧标题中的严重度 P1");
+
+      const capturedAudit = await fs.readFile(path.join(outputDir, "audit-input.md"), "utf8");
       assert(
-        !workText.includes("C2. P1 —"),
-        "batch/work.md 按契约省略旧标题中的严重度 P1"
+        capturedAudit.includes("## 审阅上下文"),
+        "capture 必须把审阅上下文写入 audit-input.md"
+      );
+      assert(capturedAudit.includes("复核 SHA"), "audit-input.md 必须记录复核 SHA");
+      assert(
+        !(await fileExists(path.join(outputDir, "batch", "context.json"))),
+        "capture 不得再写入 batch/context.json"
+      );
+    }
+  );
+
+  // 场景 4：采集输入不得放在被审仓库的 .wenlab/wenlab-docs-audit/ 内。
+  await scenario(
+    "采集输入路径：--report 或 --context 位于 .wenlab/wenlab-docs-audit/ 时 capture 退出码 2，不写批次产物",
+    async () => {
+      const repo = await makeTempRepo("capture-input-path");
+      cleanups.push(repo);
+      await commitStarterFile(repo, "docs/sample.md", "# 示例目标文档\n");
+
+      const prepare = await runCli(["prepare"], { cwd: repo });
+      assertEqual(
+        prepare.code,
+        0,
+        `prepare 必须完成并退出 0，实际 ${prepare.code}（${cliDetail(prepare)}）`
+      );
+      const outputDir = await readPointerOutputDir(repo);
+      assert(outputDir !== null, "prepare 必须写出可解析的交接指针");
+
+      const scratchRoot = path.join(repo, ".wenlab", "wenlab-docs-audit");
+      const misplacedReport = path.join(scratchRoot, "content-misplaced.md");
+      const misplacedContext = path.join(scratchRoot, "context-misplaced.json");
+      await fs.copyFile(ORIGINAL_FIXTURE, misplacedReport);
+      await fs.copyFile(CONTEXT_FIXTURE, misplacedContext);
+
+      const reportInside = await runCli(
+        ["capture", "--report", misplacedReport, "--context", CONTEXT_FIXTURE],
+        { cwd: repo }
+      );
+      assertEqual(
+        reportInside.code,
+        2,
+        `--report 位于 .wenlab/wenlab-docs-audit/ 时必须退出 2，实际 ${reportInside.code}（${cliDetail(reportInside)}）`
       );
 
-      // batch/context.json：复核上下文（不是交接指针）。
-      const contextPath = path.join(outputDir, "batch", "context.json");
-      assert(await fileExists(contextPath), "capture 必须写入 batch/context.json");
-      const context = JSON.parse((await fs.readFile(contextPath, "utf8")).replace(/^\uFEFF/, ""));
-      assert(Boolean(context) && typeof context === "object", "batch/context.json 必须是 JSON 对象");
+      const contextInside = await runCli(
+        ["capture", "--report", ORIGINAL_FIXTURE, "--context", misplacedContext],
+        { cwd: repo }
+      );
+      assertEqual(
+        contextInside.code,
+        2,
+        `--context 位于 .wenlab/wenlab-docs-audit/ 时必须退出 2，实际 ${contextInside.code}（${cliDetail(contextInside)}）`
+      );
+
+      assert(
+        !(await fileExists(path.join(outputDir, "batch", "original.md"))),
+        "采集输入路径被拒绝时不得写入 batch/original.md"
+      );
+      assert(
+        !(await fileExists(path.join(outputDir, "batch", "work.md"))),
+        "采集输入路径被拒绝时不得写入 batch/work.md"
+      );
+      assert(
+        !(await fileExists(path.join(outputDir, "batch", "context.json"))),
+        "采集输入路径被拒绝时不得写入 batch/context.json"
+      );
+      assert(
+        !(await fileExists(path.join(outputDir, "audit-input.md"))),
+        "采集输入路径被拒绝时不得写入 audit-input.md"
+      );
     }
   );
 } finally {

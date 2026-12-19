@@ -9,9 +9,9 @@
 //   - 静态契约：两个实现模块不得再导入已删除的批次原语（evidence-store.mjs 在
 //     T003 后只导出 OUTPUT_* 输出目录原语；normalizeBatchDir、BATCH_*、readBatchFile
 //     等旧名字已删除）；
-//   - 运行时契约：在只准备了 batch/work.md、batch/trace.md、batch/reconcile.json
-//     与 batch/cases/ 的批次目录上运行归因或案例查找，不读取 evidence-acceptance.mjs，
-//     也不读取该四项以外的批次文件（例如 context.json、original.md、acceptance/）。
+//   - 运行时契约：在只准备了 batch/work.md 与 batch/reconcile.json
+//     的批次目录上运行归因或案例查找，不读取 evidence-acceptance.mjs，
+//     也不读取该两项以外的批次文件（例如 context.json、original.md、acceptance/）。
 //
 // 当前实现状态说明（工委 T015 的输入）：
 //   - evidence-store.mjs 已迁移为 OUTPUT_* 输出目录原语；
@@ -62,8 +62,9 @@ const T015_RUN_ROOT = path.join(repoRoot, ".tmp", "orchestration", "t015-run");
 const t015TempRoots = [];
 
 /** 运行时场景使用的案例身份与轮次。 */
-const T015_CASE_ID = "att-t015-batch-only";
+const T015_ITEM_ID = "att-t015-batch-only";
 const T015_RUN_ID = "attribution-t015";
+const T015_CASE_ID = `CASE-${T015_RUN_ID}-${T015_ITEM_ID}`;
 
 // ---------------------------------------------------------------------------
 // 场景运行器：逐场景记录结果，继续执行后续场景，最后汇总并设置退出码。
@@ -124,7 +125,12 @@ function deletedBatchImportsStillUsed(source) {
   }
   const importedNames = storeImportMatch[1]
     .split(",")
-    .map((part) => part.trim().split(/\s+as\s+/)[0].trim())
+    .map((part) =>
+      part
+        .trim()
+        .split(/\s+as\s+/)[0]
+        .trim()
+    )
     .filter((name) => name !== "");
   return importedNames.filter(
     (name) => DELETED_BATCH_EXPORTS.includes(name) || name.startsWith("BATCH_")
@@ -136,73 +142,50 @@ function deletedBatchImportsStillUsed(source) {
 // ---------------------------------------------------------------------------
 
 /**
- * 创建只包含 batch/work.md、batch/trace.md、batch/reconcile.json 与 batch/cases/
- * 四项的批次目录（目录内不放 context.json、original.md、acceptance/），返回
+ * 创建只包含 batch/work.md 与 batch/reconcile.json 的批次目录
+ * （目录内不放 context.json、original.md、acceptance/），返回
  * batchDir。使用 .tmp/orchestration/t015-run/ 下的唯一子目录。
  */
 async function makeT015BatchOnlyDir() {
   const id = crypto.randomUUID().replaceAll("-", "");
   const batchDir = path.join(T015_RUN_ROOT, `t015-batch-only-${id}`);
-  await fs.mkdir(path.join(batchDir, "cases"), { recursive: true });
+  await fs.mkdir(batchDir, { recursive: true });
   t015TempRoots.push(batchDir);
 
-  // 固定产物 work.md：审阅工作稿。
   await fs.writeFile(
     path.join(batchDir, "work.md"),
     [
       "# 审阅工作稿",
       "",
-      "T015 批次的审阅工作稿：本批次只含 batch/work.md、batch/trace.md、",
-      "batch/reconcile.json 与 batch/cases/，不读取 context.json、original.md",
-      "或 acceptance/。",
+      "C1. T015 归因夹具",
+      "   - 位置：",
+      "     [AGENTS.md:1](file:///D:/tmp/repo/AGENTS.md#1)",
+      "   - 判定依据：",
+      "     docs/rules/l2/AGENTSmd写作规范.md R9",
+      "     「应当：只把项目最底层、最高频的约束写进 `AGENTS.md`。不要写那些低频或步骤较多的流程。」",
+      "   - 判定证据：",
+      "     T015 只从工作稿与对账证据还原条目。",
+      "   - 修订建议：保持工作稿条目可回查。",
+      `   - 审阅条目标识：${T015_ITEM_ID}`,
+      "   - 人工复核：确认缺陷",
+      "   - 人工说明：",
       "",
     ].join("\n"),
     "utf8"
   );
-  // 固定产物 trace.md：留痕。
-  await fs.writeFile(
-    path.join(batchDir, "trace.md"),
-    ["# 留痕", "", "T015 批次留痕（固定产物 trace.md，无待填字段）。", ""].join("\n"),
-    "utf8"
-  );
-  // 固定产物 reconcile.json：对账证据（含 runId 与 commit SHA）。
   await fs.writeFile(
     path.join(batchDir, "reconcile.json"),
     `${JSON.stringify(
       {
         runId: T015_RUN_ID,
-        commitSha: "21e4adc2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e",
+        commit: "21e4adc2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e",
         reviewCommit: "21e4adc2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e",
         workDigest: "t015-work-digest",
-        traceDigest: "t015-trace-digest",
-        note: "T015 对账证据：案例由批次目录 cases/ 提供，归因只读批次内四项。",
+        note: "T015 对账证据：归因只读工作稿与对账证据。",
       },
       null,
       2
     )}\n`,
-    "utf8"
-  );
-  // 固定产物 cases/：一张案例草稿（唯一人工字段为「回归结果」）。
-  await fs.writeFile(
-    path.join(batchDir, "cases", `${T015_CASE_ID}.md`),
-    [
-      `# 案例草稿：${T015_CASE_ID}`,
-      "",
-      `- 案例身份：${T015_CASE_ID}（工具从留痕/夹具生成；案例草稿唯一人工字段为「回归结果」）`,
-      `- 轮次：${T015_RUN_ID}`,
-      "- 状态：初始待验证（initial-pending）",
-      "- 关联条目：（未填条目标识）",
-      "- 原问题：待核对",
-      "- 历史规范：待核对（当时适用的 L1/L2/L3 或引用条文无法获取）",
-      "- 影响范围：待核对（被审文档与影响条文无法确定）",
-      "- 预期行为：缺失证据（无法从已有材料推导验收条件，案例保持开放，待回归前冻结预期）",
-      `- 证据来源：案例草稿 ${T015_CASE_ID}.md（位于批次目录 cases/）`,
-      "",
-      "## 回归结果",
-      "",
-      "/*填写通过、未通过或无法判定，说明实际观察并关联运行证据*/",
-      "",
-    ].join("\n"),
     "utf8"
   );
   return batchDir;
@@ -249,28 +232,16 @@ async function withBatchReadTracking(fn) {
   }
 }
 
-/** 断言某文件读取目标在四项批次清单之内（work.md / trace.md / reconcile.json / cases/**）。 */
+/** 断言某文件读取目标在两项批次清单之内（work.md / reconcile.json）。 */
 function assertAllowedBatchRead(batchDir, target) {
   const relative = path.relative(batchDir, target).split(path.sep).join("/");
-  const allowed =
-    relative === "work.md" ||
-    relative === "trace.md" ||
-    relative === "reconcile.json" ||
-    relative.startsWith("cases/");
-  assert(
-    allowed,
-    `归因/案例查找读取了四项以外的批次文件：${target}（批次目录 ${batchDir}）`
-  );
+  const allowed = relative === "work.md" || relative === "reconcile.json";
+  assert(allowed, `归因/案例查找读取了两项以外的批次文件：${target}（批次目录 ${batchDir}）`);
 }
 
 /** 运行批次的案例查找与归因，并校验只读四项、不读 evidence-acceptance.mjs。 */
 async function runAndVerifyBatchOnly(batchDir) {
-  const acceptanceModulePath = path.resolve(
-    repoRoot,
-    "src",
-    "review",
-    "evidence-acceptance.mjs"
-  );
+  const acceptanceModulePath = path.resolve(repoRoot, "src", "review", "evidence-acceptance.mjs");
 
   // 实现模块动态加载（当前预期：evidence-cases / evidence-attribution 加载失败）。
   const casesMod = await loadT015Module("src/review/evidence-cases.mjs");
@@ -293,11 +264,11 @@ async function runAndVerifyBatchOnly(batchDir) {
     return { records, attribution };
   });
 
-  // 案例查找必须从批次目录 cases/ 找回本批次案例。
+  // 案例查找必须从工作稿与对账证据找回本批次条目。
   assert(
     Array.isArray(tracked.runResult.records) &&
       tracked.runResult.records.some((record) => record.caseId === T015_CASE_ID),
-    `案例查找应从批次目录 cases/ 按 caseId 找回 ${T015_CASE_ID}`
+    `案例查找应从工作稿按条目标识找回 ${T015_CASE_ID}`
   );
   // 归因必须给出本批次案例的决定（未命中也是契约破坏）。
   assert(
@@ -315,12 +286,8 @@ async function runAndVerifyBatchOnly(batchDir) {
   // 目录列表（readdir）只允许批次目录本身或其内部。
   for (const target of tracked.readDirs) {
     const relative = path.relative(batchDir, target);
-    const inside =
-      relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-    assert(
-      inside,
-      `目录列表越出批次目录：${target}（批次目录 ${batchDir}）`
-    );
+    const inside = relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+    assert(inside, `目录列表越出批次目录：${target}（批次目录 ${batchDir}）`);
   }
   // 全程不读取 evidence-acceptance.mjs。
   assert(
@@ -338,8 +305,9 @@ await scenario("T015 自检：测试自身不导入 src/review 的旧批次导�
     path.join(repoRoot, "tests", "test-review-attribution.mjs"),
     "utf8"
   );
-  const implImports = [...ownSource.matchAll(/^\s*import\s+.*?from\s*["']\.\.\/src\/review\//gm)]
-    .map((match) => match[0].trim());
+  const implImports = [
+    ...ownSource.matchAll(/^\s*import\s+.*?from\s*["']\.\.\/src\/review\//gm),
+  ].map((match) => match[0].trim());
   for (const statement of implImports) {
     assert(
       !DELETED_BATCH_EXPORTS.some((name) => new RegExp(`\\b${name}\\b`).test(statement)) &&
@@ -392,15 +360,15 @@ await scenario(
 // ---------------------------------------------------------------------------
 
 await scenario(
-  "T015 运行时契约：归因/案例查找在只含 work.md/trace.md/reconcile.json/cases/ 的批次目录上只读该项目、不读 evidence-acceptance.mjs",
+  "T015 运行时契约：归因/案例查找在只含 work.md/reconcile.json 的批次目录上只读该项目、不读 evidence-acceptance.mjs",
   async () => {
     const batchDir = await makeT015BatchOnlyDir();
-    // 复核批次目录现状：恰好四项，无 acceptance/。
     const entries = await fs.readdir(batchDir);
     const entryNames = entries.map((entry) => (typeof entry === "string" ? entry : String(entry)));
-    for (const fixedName of ["work.md", "trace.md", "reconcile.json", "cases"]) {
+    for (const fixedName of ["work.md", "reconcile.json"]) {
       assert(entryNames.includes(fixedName), `批次目录必须固定包含 ${fixedName}`);
     }
+    assert(!entryNames.includes("trace.md"), "批次目录不得再要求 trace.md");
     assert(!entryNames.includes("acceptance"), "批次目录不得包含 acceptance/ 接收目录");
     assert(
       !entryNames.includes("context.json") && !entryNames.includes("original.md"),

@@ -16,9 +16,7 @@
 //     exception-pending 标识。T019 删除前该断言为预期红（本任务验收即为退出码 1
 //     且失败原因是接收版本/例外补核仍在）。
 //
-// 本文件只在线性模块面（checkRegressionClose）做关闭契约断言：verify-case CLI
-// 属 T019 重写范围（其顶层动态导入仍引用已删除的 BATCH_* 导出，当前无法运行），
-// 本轮不依赖 CLI。旧的十类回归场景（模型来源、历史观察与对照、必验案例及排除
+// 本文件只在线性模块面（checkRegressionClose）做关闭契约断言。旧的十类回归场景（模型来源、历史观察与对照、必验案例及排除
 // 理由、改变计划、结果不稳定、缺基线、无需持久修订、复发重开等）不依赖已删除
 // 导出，继续保留并直接断言真实模块。
 //
@@ -47,7 +45,6 @@ import { CASE_STATUS, findCases, normalizeCaseRecord } from "../src/review/evide
 import {
   OUTPUT_RECONCILE_NAME,
   readOutputFile,
-  writeOutputCaseFile,
   writeOutputFile,
 } from "../src/review/evidence-store.mjs";
 import { assert, assertEqual, repoRoot } from "./test-support.mjs";
@@ -214,24 +211,6 @@ function tempBatchDir(caseId) {
   );
 }
 
-/** 案例草稿：批次 <outputDir>/batch/cases/<caseId>.md，唯一人工字段为「回归结果」。 */
-function caseDraftText(caseId, coveredSha, reconcileCommit) {
-  return [
-    `# 案例草稿：${caseId}`,
-    "",
-    `- 案例身份：${caseId}（T018 批次回归夹具；唯一人工字段为「回归结果」）`,
-    `- 轮次：${RUN_ID}`,
-    "- 状态：（pending-verification）",
-    `- 修订版本：43ab04f -> ${coveredSha}`,
-    "- 预期行为：修订后审阅对同类输入不再误报/漏报（FR-009）。",
-    "",
-    "## 回归结果",
-    "",
-    `通过。全部必验对照运行均达到预期，运行覆盖的提交等于批次 batch/reconcile.json 的 commit（${reconcileCommit}）。`,
-    "",
-  ].join("\n");
-}
-
 /** 模拟已完成的对账证据 reconcile.json（数据模型的对账证据形态，commit 为对账留下的 SHA）。 */
 function reconcileFixture(batchDir, commit) {
   return {
@@ -250,10 +229,10 @@ function reconcileFixture(batchDir, commit) {
 
 /**
  * 建立同批次回归夹具：在 .tmp/orchestration/t018-run/ 创建输出目录，用
- * evidence-store 输出目录原语写入 batch/reconcile.json（缺省含 commit SHA）与
- * batch/cases/<caseId>.md。回调结束后整目录清理。返回的 reconcileCommit 是测试
- * 从与案例同目录的 batch/reconcile.json 实读回的对账 SHA；文件缺失或 commit 为
- * 空时返回 ""（对账未完成）。
+ * evidence-store 输出目录原语写入 batch/reconcile.json（缺省含 commit SHA）。
+ * 回调结束后整目录清理。返回的 reconcileCommit 是测试从同目录
+ * batch/reconcile.json 实读回的对账 SHA；文件缺失或 commit 为空时返回 ""
+ * （对账未完成）。
  */
 async function withRegressionBatch(
   { caseId, coveredSha, reconcileCommit, withReconcile = true },
@@ -262,11 +241,6 @@ async function withRegressionBatch(
   const batchDir = tempBatchDir(caseId);
   await fs.mkdir(batchDir, { recursive: true });
   try {
-    await writeOutputCaseFile({
-      outputDir: batchDir,
-      caseName: `${caseId}.md`,
-      data: caseDraftText(caseId, coveredSha, reconcileCommit),
-    });
     if (withReconcile) {
       await writeOutputFile({
         outputDir: batchDir,
@@ -715,14 +689,21 @@ async function satisfyingLedger(coveredSha, caseId = "reg-batch-close") {
   current = observe(current, {
     runNo: 1,
     status: "pass",
+    inputRef: "r-1",
     result: `对照运行 #1 通过（覆盖 ${coveredSha}）`,
   });
   current = observe(current, {
     runNo: 2,
     status: "pass",
+    inputRef: "r-2",
     result: `对照运行 #2 通过（覆盖 ${coveredSha}）`,
   });
-  return current;
+  return observe(current, {
+    runNo: 3,
+    status: "pass",
+    inputRef: "r-4",
+    result: `对照运行 #3 通过（覆盖 ${coveredSha}）`,
+  });
 }
 
 await scenario(
@@ -735,7 +716,7 @@ await scenario(
         reconcileCommit: RECONCILE_SHA,
       },
       async ({ batchDir, caseId, reconcileCommit }) => {
-        // 输出目录根只有 batch/（其下为 reconcile.json 与 cases/），不放置任何
+        // 输出目录根只有 batch/（其下为 reconcile.json），不放置任何
         // acceptance/ 接收记录或例外补核产物。
         const rootEntries = await fs.readdir(batchDir).catch(() => []);
         assert(
@@ -760,7 +741,7 @@ await scenario(
           reconcileCommit,
           "关闭记录关联的 SHA 必须等于同批次 batch/reconcile.json 的 commit SHA"
         );
-        assertEqual(close.record.runCount, 2, "关闭记录须关联对照运行");
+        assertEqual(close.record.runCount, 3, "关闭记录须关联对照运行");
         assert(
           close.record.regressionResult &&
             typeof close.record.regressionResult.recordedAt === "string" &&
@@ -889,6 +870,39 @@ await scenario("关闭条件：缺基线/必验未运行/不稳定时保持待�
   const closeUnstable = checkRegressionClose(unstable, { reconcileCommit: RECONCILE_SHA });
   assertEqual(closeUnstable.closeStatus, "pending-verification", "结果不稳定时保持待验证");
   assertProblemCode(closeUnstable, PROBLEM_CODES.unstable, "结果不稳定断言保持待验证");
+});
+
+await scenario("关闭条件：运行次数达标后仍须覆盖当前计划中的每个必验输入", async () => {
+  const { ledger } = freezeLedger("reg-close-by-pass");
+  const check = (current) => checkRegressionClose(current, { reconcileCommit: RECONCILE_SHA });
+  let current = observe(ledger, { runNo: 1, inputRef: "r-1", status: "pass" });
+  current = observe(current, { runNo: 2, inputRef: "r-1", status: "pass" });
+  current = observe(current, { runNo: 3, inputRef: "rg-hist", status: "pass" });
+  current = observe(current, { runNo: 4, status: "pass" });
+  current = observe(current, { runNo: 5, inputRef: "r-2", status: "pending-review" });
+
+  const incomplete = check(current);
+  assertEqual(incomplete.closeStatus, "pending-verification", "重复触发运行不能补足必验边界");
+  assertProblemCode(incomplete, PROBLEM_CODES.mandatoryNotRun, "缺少可裁定的边界观察须标记");
+  assert(
+    incomplete.problems
+      .find((problem) => problem.code === PROBLEM_CODES.mandatoryNotRun)
+      .detail.includes("rg-neg-b"),
+    "诊断须指出缺失的必验条目"
+  );
+
+  current = observe(current, { runNo: 6, inputRef: "r-2", status: "pass" });
+  assertEqual(check(current).closeStatus, "closed-verified", "补齐当前计划的必验边界后可关闭");
+
+  const revised = reviseRegressionPlan(current, {
+    changes: { run: { runCount: 3 } },
+    reason: "调整运行次数后重新验证",
+    recordedAt: RECORDED_AT,
+  });
+  let rerun = observe(revised.ledger, { runNo: 1, inputRef: "r-1", status: "pass" });
+  rerun = observe(rerun, { runNo: 2, inputRef: "r-4", status: "pass" });
+  rerun = observe(rerun, { runNo: 3, inputRef: "r-1", status: "pass" });
+  assertProblemCode(check(rerun), PROBLEM_CODES.mandatoryNotRun, "旧版边界观察不能覆盖新版");
 });
 
 // -- T018 红清单：关闭路径源码不再出现接收版本/例外补核标识 ----------------------

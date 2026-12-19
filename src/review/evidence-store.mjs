@@ -7,8 +7,7 @@
 // 并发提交不会覆盖已保存版本。仅使用 Node.js 标准库，不引入新依赖。
 //
 // 输出目录原语（T003）：固定输出目录内的路径 audit-input.md、batch/original.md、
-// batch/work.md、batch/context.json、batch/trace.md、batch/reconcile.json 与
-// batch/cases/；解析或写入这些路径时，结果必须落在给定输出目录之内。绝对路径、
+// batch/work.md、batch/reconcile.json；旧批次的 batch/context.json 仍可读取。解析或写入这些路径时，结果必须落在给定输出目录之内。绝对路径、
 // ..、符号链接逃逸或输出目录之外的目标一律拒绝，且不创建该目标。边界是输出
 // 目录本身，不是旧的「只以 batch 目录为根」。不再登记 report.md 与
 // review-summary.md（report 职能由输出目录根上的 audit-input.md 承担）。
@@ -265,17 +264,16 @@ export async function createEvidenceStore(root) {
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // 一个输出目录对应一次审阅交接，形式为
-// .tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>/（见
+// .wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss>/（见
 // specs/003-retain-case-evidence/data-model.md 与
 // contracts/review-evidence-cli.md）。固定产物白名单在前，所有路径解析都强制
-// 落在输出目录之内：固定文件名必须是白名单成员，cases/ 产物必须严格位于
-// <outputDir>/batch/cases/ 之内，任何目录穿越、子路径逃逸、绝对路径逃逸或
+// 落在输出目录之内：固定文件名必须是白名单成员，任何目录穿越、子路径逃逸、绝对路径逃逸或
 // 非白名单文件名都会抛出携带明确错误码的 EvidenceStoreError。写入前还会通过
 // realpath 检查已存在祖先目录没有经符号链接逃出输出目录。所有写入采用同目录
 // 临时文件 + 原子重命名，并在落盘后回读校验字节一致。
 //
-// 边界是输出目录本身，不是旧的「只以 batch 目录为根」。白名单只包含上述七个
-// 路径，不再登记 report.md 与 review-summary.md。
+// 边界是输出目录本身，不是旧的「只以 batch 目录为根」。白名单只包含上述固定
+// 路径，不再登记 report.md、review-summary.md 与 trace.md。
 
 /** 输出目录内批次子目录名。 */
 export const OUTPUT_BATCH_DIR = "batch";
@@ -287,20 +285,11 @@ export const OUTPUT_AUDIT_INPUT_NAME = "audit-input.md";
 export const OUTPUT_ORIGINAL_NAME = "batch/original.md";
 export const OUTPUT_WORK_NAME = "batch/work.md";
 export const OUTPUT_CONTEXT_NAME = "batch/context.json";
-export const OUTPUT_TRACE_NAME = "batch/trace.md";
 export const OUTPUT_RECONCILE_NAME = "batch/reconcile.json";
-export const OUTPUT_REVISION_PLAN_NAME = "batch/revision-plan.json";
 export const OUTPUT_REVISION_BASELINE_NAME = "batch/revision-baseline.diff";
 export const OUTPUT_MANUAL_EDITS_NAME = "batch/manual-edits.diff";
 
-const IMMUTABLE_REVISION_FILES = new Set([
-  OUTPUT_REVISION_PLAN_NAME,
-  OUTPUT_REVISION_BASELINE_NAME,
-  OUTPUT_MANUAL_EDITS_NAME,
-]);
-
-/** 批次内案例目录名（相对输出目录）；案例文件必须严格位于其下。 */
-export const OUTPUT_CASES_DIR = "batch/cases";
+const IMMUTABLE_REVISION_FILES = new Set([OUTPUT_REVISION_BASELINE_NAME, OUTPUT_MANUAL_EDITS_NAME]);
 
 /** 输出目录内固定文件白名单（确定性命令共用的固定产物名，相对输出目录）。 */
 export const OUTPUT_FILES = Object.freeze([
@@ -308,13 +297,12 @@ export const OUTPUT_FILES = Object.freeze([
   OUTPUT_ORIGINAL_NAME,
   OUTPUT_WORK_NAME,
   OUTPUT_CONTEXT_NAME,
-  OUTPUT_TRACE_NAME,
   OUTPUT_RECONCILE_NAME,
   ...IMMUTABLE_REVISION_FILES,
 ]);
 
-/** 输出目录的固定文件与 cases/ 目录。 */
-export const OUTPUT_ARTIFACTS = Object.freeze([...OUTPUT_FILES, OUTPUT_CASES_DIR]);
+/** 输出目录的固定文件。 */
+export const OUTPUT_ARTIFACTS = Object.freeze([...OUTPUT_FILES]);
 
 const OUTPUT_FILES_SET = new Set(OUTPUT_FILES);
 const OUTPUT_ARTIFACTS_SET = new Set(OUTPUT_ARTIFACTS);
@@ -332,12 +320,12 @@ export function normalizeOutputDir(outputDir) {
   return path.resolve(outputDir);
 }
 
-/** 判断名称是否为输出目录固定产物白名单成员（六个固定文件或 cases/ 目录）。 */
+/** 判断名称是否为输出目录固定产物白名单成员。 */
 export function isOutputArtifactName(name) {
   return typeof name === "string" && OUTPUT_ARTIFACTS_SET.has(name);
 }
 
-/** 判断名称是否为输出目录内的固定文件（不含 cases/ 目录）。 */
+/** 判断名称是否为输出目录内的固定文件。 */
 export function isOutputFileName(name) {
   return typeof name === "string" && OUTPUT_FILES_SET.has(name);
 }
@@ -364,9 +352,8 @@ export function assertInsideOutput(outputDir, targetPath) {
 }
 
 /**
- * 解析输出目录固定产物路径：名称必须是固定产物白名单成员（六个固定文件或
- * cases/），解析结果必须严格位于输出目录之内（防御目录穿越、绝对路径与 ..
- * 逃逸）。cases/ 目录名按其目录路径解析，案例文件请使用 resolveOutputCasePath。
+ * 解析输出目录固定产物路径：名称必须是固定产物白名单成员，解析结果必须严格
+ * 位于输出目录之内（防御目录穿越、绝对路径与 .. 逃逸）。
  */
 export function resolveOutputPath(outputDir, name) {
   const base = normalizeOutputDir(outputDir);
@@ -377,29 +364,6 @@ export function resolveOutputPath(outputDir, name) {
     });
   }
   return assertInsideOutput(base, path.resolve(base, name));
-}
-
-/**
- * 解析输出目录内案例文件路径：必须严格位于 <outputDir>/batch/cases/ 之下。
- * 空名称、目录穿越（../）、子路径逃逸或绝对路径逃逸都会被拒绝。
- */
-export function resolveOutputCasePath(outputDir, caseName) {
-  const base = normalizeOutputDir(outputDir);
-  const relative = String(caseName ?? "").trim();
-  if (relative === "" || relative === ".") {
-    throw new EvidenceStoreError("案例文件名必须提供且非空", {
-      code: "EVIDENCE_INVALID_ARTIFACT",
-    });
-  }
-  const casesDir = path.resolve(base, OUTPUT_CASES_DIR);
-  const target = path.resolve(casesDir, relative);
-  if (!isInsideRoot(casesDir, target)) {
-    throw new EvidenceStoreError(
-      `案例路径越出批次案例目录：${caseName}（应位于 ${OUTPUT_CASES_DIR}/ 之内）`,
-      { code: "EVIDENCE_PATH_OUTSIDE", target }
-    );
-  }
-  return target;
 }
 
 /** 读取目录真实路径；目录不存在或无法解析时返回输入路径本身。 */
@@ -486,7 +450,7 @@ async function readOptional(target) {
  *
  * @param {object} options
  * @param {string} options.outputDir 输出目录（不存在则按需创建）。
- * @param {string} options.name 固定产物名（OUTPUT_FILES 之一，不含 cases/）。
+ * @param {string} options.name 固定产物名（OUTPUT_FILES 之一）。
  * @param {string|Uint8Array} options.data 写入内容（UTF-8 字符串或字节数据）。
  * @returns {Promise<object>} { path, name, size, digest, reused }
  *           reused=true 表示本次写入复用了已存在的相同字节。
@@ -530,7 +494,10 @@ export async function writeOutputFile({ outputDir, name, data } = {}) {
       throw new EvidenceStoreError(
         `批次产物 ${name} 已保存不同内容，拒绝覆盖（已保存 ${existingDigest}，本次 ${versionOf(bytes)}）`,
         {
-          code: name === OUTPUT_ORIGINAL_NAME ? "EVIDENCE_ORIGINAL_CONFLICT" : "EVIDENCE_REVISION_CONFLICT",
+          code:
+            name === OUTPUT_ORIGINAL_NAME
+              ? "EVIDENCE_ORIGINAL_CONFLICT"
+              : "EVIDENCE_REVISION_CONFLICT",
           target,
         }
       );
@@ -553,28 +520,6 @@ export async function readOutputFile({ outputDir, name } = {}) {
   return await readOptional(target);
 }
 
-/**
- * 把案例文件原子写入 <outputDir>/batch/cases/：写入前强制校验案例路径边界与
- * 符号链接边界，落盘后回读校验字节一致。子目录按需创建。
- *
- * @returns {Promise<object>} { path, caseName, size, digest }。
- */
-export async function writeOutputCaseFile({ outputDir, caseName, data } = {}) {
-  const base = normalizeOutputDir(outputDir);
-  const target = resolveOutputCasePath(base, caseName);
-  await assertOutputRealpathInside(base, target);
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  const written = await atomicWriteVerified(target, toByteView(data));
-  return { path: target, caseName, size: written.size, digest: written.digest };
-}
-
-/** 读取输出目录案例文件字节；文件不存在返回 null。 */
-export async function readOutputCaseFile({ outputDir, caseName } = {}) {
-  const base = normalizeOutputDir(outputDir);
-  const target = resolveOutputCasePath(base, caseName);
-  return await readOptional(target);
-}
-
 /** 确保输出目录存在并返回其绝对路径。 */
 export async function ensureOutputDir(outputDir) {
   const base = normalizeOutputDir(outputDir);
@@ -590,14 +535,6 @@ export async function ensureOutputBatchDir(outputDir) {
   return batchDir;
 }
 
-/** 确保案例目录 <outputDir>/batch/cases/ 存在并返回其绝对路径。 */
-export async function ensureOutputCaseDir(outputDir) {
-  const base = normalizeOutputDir(outputDir);
-  const casesDir = path.join(base, OUTPUT_CASES_DIR);
-  await fs.mkdir(casesDir, { recursive: true });
-  return casesDir;
-}
-
 /**
  * 创建绑定输出目录的审阅输出存储：输出根在创建时冻结，所有读写仍逐次强制执行
  * 文件名白名单、路径边界与符号链接边界校验，任何写到输出目录之外的请求都会
@@ -608,19 +545,14 @@ export async function createOutputStore(outputDir) {
   return {
     root: resolved,
     batchDir: path.join(resolved, OUTPUT_BATCH_DIR),
-    casesDir: path.join(resolved, OUTPUT_CASES_DIR),
     isInsideOutput: (target) => isInsideOutput(resolved, target),
     isOutputArtifactName,
     isOutputFileName,
     resolveOutputPath: (name) => resolveOutputPath(resolved, name),
-    resolveOutputCasePath: (caseName) => resolveOutputCasePath(resolved, caseName),
     assertInsideOutput: (target) => assertInsideOutput(resolved, target),
     assertOutputRealpathInside: (target) => assertOutputRealpathInside(resolved, target),
     writeFile: (options) => writeOutputFile({ outputDir: resolved, ...options }),
     readFile: (options) => readOutputFile({ outputDir: resolved, ...options }),
-    writeCaseFile: (options) => writeOutputCaseFile({ outputDir: resolved, ...options }),
-    readCaseFile: (options) => readOutputCaseFile({ outputDir: resolved, ...options }),
     ensureBatchDir: () => ensureOutputBatchDir(resolved),
-    ensureCaseDir: () => ensureOutputCaseDir(resolved),
   };
 }

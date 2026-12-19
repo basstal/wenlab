@@ -46,9 +46,9 @@ const REVIEW_EVIDENCE_CLI = path.join(repoRoot, "src", "review-evidence.mjs");
 const TEMP_ROOT = path.join(repoRoot, ".tmp", "orchestration", "t006-run");
 
 /** 交接指针 output 值：相对目标仓库根，符合输出目录形式 output-<yyyyMMddTHHmmss>。 */
-const OUTPUT_VALUE = ".tmp/wenlab-docs-audit/output-20261218T101500";
+const OUTPUT_VALUE = ".wenlab/wenlab-docs-audit/output-20261218T101500";
 
-const REVIEW_PLACEHOLDER = "/*确认缺陷｜确认误报｜证据不足｜范围外*/";
+const REVIEW_PLACEHOLDER = "/*确认缺陷｜确认误报｜确认漏报｜证据不足｜范围外*/";
 // 夹具工作稿相对 original.md 派生基线的四个原字段已有措辞差异，按 review-markdown
 // 契约视为「实质改写」，人工说明必须填写（未填会触发 EXPLANATION_REQUIRED 阻塞
 // 校验）。此处预填不表达「暂缓/重复」信号、不改变必改项判定，只让工作稿通过校验。
@@ -72,7 +72,7 @@ function draftText(review) {
     "   - 位置：",
     "     [AGENTS.md:84-140](file:///absolute/path/AGENTS.md)",
     "   - 判定依据：",
-    "     AGENTSmd写作规范.md",
+    "     docs/rules/l2/AGENTSmd写作规范.md R9",
     "     「应当：只把项目最底层、最高频的约束写进 `AGENTS.md`。不要写那些低频或步骤较多的流程。」",
     "   - 判定证据：",
     "     第 84–140 行分别为审计配置、初始化、词典、依赖、审阅包、其他脚本及缺陷修复列出专用触发条件与测试步骤。",
@@ -232,31 +232,42 @@ async function makeReviewCase(repo, { review, auditedSha, landedSha }) {
   const batchDir = path.join(outputDir, "batch");
   await fs.mkdir(batchDir, { recursive: true });
 
-  const auditInput = "# 审阅报告汇总\n\n链接：[batch/work.md](batch/work.md)\n";
+  const context = JSON.parse((await fs.readFile(CONTEXT_FIXTURE, "utf8")).replace(/^\uFEFF/, ""));
+  const runtimeModel = context?.models?.runtime?.model ?? "";
+  const demoItemId = context?.fixture?.demoItemId ?? "";
+  const auditInput = [
+    "# 审阅报告汇总",
+    "",
+    "链接：[batch/work.md](batch/work.md)",
+    "",
+    "## 审阅上下文",
+    "",
+    `- 仓库根：\`${repo.replace(/\\/g, "/")}\``,
+    `- 复核 SHA：\`${auditedSha}\``,
+    "- 工作稿格式版本：无",
+    `- 模型来源：${runtimeModel === "" || runtimeModel === null ? "无" : runtimeModel}`,
+    "- 思考强度：无",
+    `- 演示条目标识：\`${demoItemId || "无"}\``,
+    "",
+    "### 审阅文档",
+    "",
+    "| 文档 | 文章类型 | L1 | L2 | L3 |",
+    "| --- | --- | --- | --- | --- |",
+    "| `AGENTS.md` | AGENTS.md | 无 | 无 | 无 |",
+    "",
+    "### 条目登记",
+    "",
+    "| 条目标识 | 模型来源 | 思考强度 |",
+    "| --- | --- | --- |",
+    "| 无 | 无 | 无 |",
+    "",
+  ].join("\n");
   await fs.writeFile(path.join(outputDir, "audit-input.md"), auditInput, "utf8");
 
   const originalBytes = await fs.readFile(ORIGINAL_FILE);
   await fs.writeFile(path.join(batchDir, "original.md"), originalBytes);
 
   await fs.writeFile(path.join(batchDir, "work.md"), draftText(review), "utf8");
-
-  const context = JSON.parse((await fs.readFile(CONTEXT_FIXTURE, "utf8")).replace(/^\uFEFF/, ""));
-  context.target.document = "AGENTS.md";
-  context.target.auditedVersion = {
-    commit: auditedSha,
-    commitDate: new Date().toISOString(),
-    verification: "T006 停点测试：自建临时目标仓库的复核基线。",
-  };
-  context.target.fixVersion = {
-    commit: landedSha,
-    commitDate: new Date().toISOString(),
-    verification: "T006 停点测试：自建临时目标仓库的修复提交。",
-  };
-  await fs.writeFile(
-    path.join(batchDir, "context.json"),
-    `${JSON.stringify(context, null, 2)}\n`,
-    "utf8"
-  );
 
   const pointerDir = path.join(repo, ".wenlab");
   await fs.mkdir(pointerDir, { recursive: true });
@@ -357,17 +368,14 @@ try {
     }
   );
 
-  await scenario(
-    "灯具自检：无关提交差异不含 AGENTS.md；合并提交有两个父提交",
-    async () => {
-      const { repo, base, irrelevant } = await buildIrrelevantRepo();
-      const names = await gitDiffNames(repo, base, irrelevant);
-      assert(!names.includes("AGENTS.md"), "无关提交相对父提交的差异不得包含 AGENTS.md");
-      const { repo: mergeRepo, mergeSha } = await buildMergeRepo();
-      const parents = await gitParents(mergeRepo, mergeSha);
-      assertEqual(parents.length, 2, "合并提交必须有两个父提交");
-    }
-  );
+  await scenario("灯具自检：无关提交差异不含 AGENTS.md；合并提交有两个父提交", async () => {
+    const { repo, base, irrelevant } = await buildIrrelevantRepo();
+    const names = await gitDiffNames(repo, base, irrelevant);
+    assert(!names.includes("AGENTS.md"), "无关提交相对父提交的差异不得包含 AGENTS.md");
+    const { repo: mergeRepo, mergeSha } = await buildMergeRepo();
+    const parents = await gitParents(mergeRepo, mergeSha);
+    assertEqual(parents.length, 2, "合并提交必须有两个父提交");
+  });
 
   // ── 通过场景（对账成功）：合格单父提交。当前命令体尚未接线，预期红灯。──
 
@@ -375,10 +383,11 @@ try {
     "对账通过时：合格单父提交应退出 0 并创建 batch/reconcile.json，且不改写 audit-input.md 与 batch/original.md、不生成 report.md/review-summary.md",
     async () => {
       const { repo, base, fix } = await buildFixRepo();
-      const { outputDir, batchDir, auditInputBytes, originalBytes } = await makeReviewCase(
-        repo,
-        { review: "确认缺陷", auditedSha: base, landedSha: fix }
-      );
+      const { outputDir, batchDir, auditInputBytes, originalBytes } = await makeReviewCase(repo, {
+        review: "确认缺陷",
+        auditedSha: base,
+        landedSha: fix,
+      });
       const beforeAudit = await fs.readFile(path.join(outputDir, "audit-input.md"));
       const beforeOriginal = await fs.readFile(path.join(batchDir, "original.md"));
       assert(
@@ -397,7 +406,6 @@ try {
         await fileExists(path.join(batchDir, "reconcile.json")),
         "对账合格必须创建 batch/reconcile.json"
       );
-
       const afterAudit = await fs.readFile(path.join(outputDir, "audit-input.md"));
       const afterOriginal = await fs.readFile(path.join(batchDir, "original.md"));
       assert(

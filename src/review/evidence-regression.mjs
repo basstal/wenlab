@@ -2,7 +2,7 @@
 // 观察记录、结果解析与关闭核验。
 //
 // 本模块在案例模型（T023 / evidence-cases.mjs）之上提供 US3 回归证据留存的冻结与
-// 记录能力，是 T029（结果解析）、T030（关闭核验）与 T031（verify-case 注册）的
+// 记录能力，是 T029（结果解析）与 T030（关闭核验）的
 // 共同基座；T028 只冻结与记录，不判定关闭（FR-009/FR-015/FR-016/FR-025/FR-030）：
 //
 //   - 冻结回归计划（freezeRegressionPlan）：对照输入（文档、片段、基准/候选版本、
@@ -27,12 +27,10 @@
 //   - T030 关闭核验（checkRegressionClose）：核对 FR-031 全部关闭条件（计划就绪
 //     与预期确认、对账留下的 commit SHA（同批次 reconcile.json 的 commit）与运行
 //     覆盖 SHA 一致、对照运行与基线、稳定性和通过条件、同时变化的受控验证、
-//     复发重开），记录已验证关闭或待验证并生成关闭记录；只读纯计算，不写台账
-//     （T031 才注册 verify-case 写入命令入口）。关闭只绑定批次目录
-//     reconcile.json 的 commit SHA。
+//     复发重开），记录已验证关闭或待验证并生成关闭记录；只读纯计算，不写台账。
+//     关闭只绑定批次目录 reconcile.json 的 commit SHA。
 //
-// 本模块为只读纯计算模块：不访问文件系统（持久化布局由 T029/T030/verify-case
-// 接入时决定），不注册命令（T031 才注册 verify-case）；仅使用 Node.js 标准库与
+// 本模块为只读纯计算模块：不访问文件系统，不注册命令；仅使用 Node.js 标准库与
 // 本仓库既有模块（evidence-identity 的身份约束、evidence-cases 的案例记录归一化），
 // 不引入新依赖。依赖 T023 仅通过 normalizeCaseRecord（单一方向，无循环 import）。
 //
@@ -46,8 +44,8 @@
 //   - spec.md FR-015/FR-016/FR-025：运行回归前固定必需证据清单和语义判定条件；
 //     预先记录运行次数和判定方式并保留每次结果；分别记录历史观察和对照回归；保留
 //     基线和复跑实际使用的模型标识及可得版本，来源未核验不计入已确认模型统计。
-//   - contracts/review-markdown.md「案例草稿」：唯一人工字段为「回归结果」，预期与
-//     冻结计划由材料生成；只有可定位到全部必验运行、与冻结计划及同批次
+//   - contracts/review-markdown.md：回归结果若填写，从同批次工作稿、对账证据和
+//     提交历史回查来源；只有可定位到全部必验运行、与冻结计划及同批次
 //     reconcile.json 的 commit SHA 一致且符合关闭条件的结果才可能关闭（关闭核验
 //     由 T030 执行）。
 //
@@ -1165,7 +1163,7 @@ function classifyTextStatus(text) {
 /**
  * 解析「回归结果」人工字段（T029 入口）。
  *
- * 「回归结果」是案例草稿的唯一人工字段（contracts/review-markdown.md），人工
+ * 「回归结果」由维护者根据运行观察填写（contracts/review-markdown.md），人工
  * 填写结论、实际观察并关联运行证据。本函数对该字段做确定性解析：
  *   - 结论（verdict）：通过 / 未通过 / 无法判定；
  *   - 特殊归类（classification）：无法重跑 / 未复现 / 不稳定（FR-016），由文本
@@ -1593,7 +1591,7 @@ function deriveChangeConditions(
  * @param {object} [options]
  * @param {number} [options.planVersion] 指定计划版本（缺省取最新）。
  * @param {string|object} [options.regressionResult] 「回归结果」正文或 { value }
- *   对象（通常来自解析后的案例草稿，T031 verify-case 接入时传入）。
+ *   对象。
  * @param {boolean} [options.modelChanged] 显式声明模型是否变化（缺省按计划推导）。
  * @param {boolean} [options.normsChanged] 显式声明规范是否变化（缺省按计划推导）。
  * @param {boolean} [options.controlledValidation] 是否有控制其他条件的验证
@@ -1729,7 +1727,7 @@ export function summarizeRegressionRuns(
 //     的 commit（对账未完成）时同样不得关闭，给出可定位的缺项问题
 //     （missing-reconcile）；
 //   - 对照运行与基线（条件 3/4）：至少有一次对照运行，仅历史观察或单填通过保持
-//     待验证（missing-run）；记录运行数须达到冻结运行次数（mandatory-not-run）；
+//     待验证（missing-run）；运行次数须达标，且每个必验输入都须有可裁定的观察（mandatory-not-run）；
 //     无法重跑/未复现时基线未确认（missing-baseline）；
 //   - 稳定性与通过条件（条件 3/4）：多次运行不一致或结果不稳定时断言保持待验证
 //     （unstable）；对照回归须达到已确认的通过条件（not-passed）；
@@ -1759,7 +1757,7 @@ function latestObservationRecordedAt(observations) {
   return latest;
 }
 
-/** 解析可选的「回归结果」输入（T031 verify-case 接入时可传入；非法输入返回 null）。 */
+/** 解析可选的「回归结果」输入（非法输入返回 null）。 */
 function resolveRegressionResult(value) {
   if (value === undefined || value === null) {
     return null;
@@ -1791,11 +1789,11 @@ function resolveRegressionResult(value) {
  * @param {object} [options]
  * @param {number} [options.planVersion] 指定计划版本（缺省取最新）。
  * @param {string} [options.reconcileCommit] 同批次 reconcile.json 的 commit SHA
- *   （T016 起的对账留下的提交；T031 verify-case 从批次目录读取后传入）。
+ *   （对账留下的提交，由调用方从批次目录读取后传入）。
  * @param {string} [options.batchReconcileCommit] reconcileCommit 的别名（兼容
  *   调用方命名），任一提供即生效。
  * @param {string|object} [options.regressionResult] 人工「回归结果」正文或
- *   { value, filled }（T031 verify-case 接入时传入；缺省按运行观察派生）。
+ *   { value, filled }（缺省按运行观察派生）。
  * @param {boolean} [options.modelChanged] 显式声明模型是否变化（缺省按计划推导）。
  * @param {boolean} [options.normsChanged] 显式声明规范是否变化（缺省按计划推导）。
  * @param {boolean} [options.controlledValidation] 是否有控制其他条件的验证。
@@ -1836,8 +1834,7 @@ export function checkRegressionClose(
   };
 
   // 对账留下的 commit SHA 只来自案例所在批次目录的 reconcile.json（commit 字段）。
-  // reconcileCommit / batchReconcileCommit 为可选参数；T031 verify-case 从批次
-  // 目录读取后传入。
+  // reconcileCommit / batchReconcileCommit 为可选参数，由调用方从批次目录读取后传入。
   const binding =
     [
       typeof reconcileCommit === "string" ? reconcileCommit.trim() : "",
@@ -1942,11 +1939,36 @@ export function checkRegressionClose(
       );
     }
   } else {
+    const observedInputs = new Set(
+      observations
+        .filter((observation) => {
+          const status = effectiveStatus.get(observation.observationId);
+          return status === OBSERVATION_STATUSES.pass || status === OBSERVATION_STATUSES.fail;
+        })
+        .map((observation) => observation.inputRef)
+        .filter(Boolean)
+    );
+    const missingRequired = (plan.scope ?? []).filter(
+      (entry) =>
+        entry?.required === true &&
+        !observedInputs.has(entry.entryId) &&
+        !observedInputs.has(entry.inputRef)
+    );
+    const missingRuns = [];
     if (requiredRuns !== null && recordedRuns < requiredRuns) {
-      addProblem(
-        "mandatory-not-run",
-        `必验案例未全部运行：冻结 ${requiredRuns} 次运行，仅记录 ${recordedRuns} 次（FR-030：必验项未运行该轮未完成）`
+      missingRuns.push(`冻结 ${requiredRuns} 次运行，仅记录 ${recordedRuns} 次`);
+    }
+    if (missingRequired.length > 0) {
+      missingRuns.push(
+        `缺少当前计划的可裁定观察：${missingRequired
+          .map((entry) =>
+            entry.inputRef ? `${entry.entryId}（${entry.inputRef}）` : entry.entryId
+          )
+          .join("、")}`
       );
+    }
+    if (missingRuns.length > 0) {
+      addProblem("mandatory-not-run", `必验案例未全部完成：${missingRuns.join("；")}（FR-030）`);
     }
     if (baselineUnconfirmed.length > 0) {
       addProblem(

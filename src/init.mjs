@@ -8,6 +8,8 @@ import { locateWorktreeRoot } from "./core/git-worktree.mjs";
 const PRODUCT_NAMES = ["l3.yaml", "docs-audit.yaml", "dictionary.txt"];
 const GITIGNORE_NAME = ".gitignore";
 const REVIEW_POINTER_RULE = "review-pointer.json";
+const AUDIT_OUTPUT_RULE = "wenlab-docs-audit/";
+const GITIGNORE_RULES = [REVIEW_POINTER_RULE, AUDIT_OUTPUT_RULE];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Init 唯一源模板为本仓库 `.wenlab/`，不再读取 `templates/init/`。
@@ -87,14 +89,14 @@ function placeProduct(settingsDirectory, name) {
 }
 
 /**
- * Ensure `.wenlab/.gitignore` carries the `review-pointer.json` rule.
+ * Ensure `.wenlab/.gitignore` carries the review pointer and audit output rules.
  *
- * A missing file is created with the single rule; an existing file only ever
- * gets the rule appended and its original bytes are never rewritten, so other
- * rules stay byte-for-byte identical. When the rule is already present on its
- * own line, nothing is appended. A directory occupying the ignore path is
- * reported as a failure without touching it.
- * Returns `{ status: "created" | "appended" | "preserved" | "failed", label, reason? }`.
+ * A missing file is created with the required rules; an existing file only ever
+ * gets missing rules appended and its original bytes are never rewritten, so
+ * other rules stay byte-for-byte identical. When every required rule is already
+ * present on its own line, nothing is appended. A directory occupying the
+ * ignore path is reported as a failure without touching it.
+ * Returns `{ status: "created" | "appended" | "preserved" | "failed", label, reason?, added? }`.
  */
 function ensureReviewPointerIgnore(settingsDirectory) {
   const target = path.join(settingsDirectory, GITIGNORE_NAME);
@@ -119,25 +121,26 @@ function ensureReviewPointerIgnore(settingsDirectory) {
     }
   }
 
-  if (content !== null) {
-    const existingText = content.toString("utf8");
-    const hasRule = existingText
-      .split("\n")
-      .some((line) => line.replace(/\r$/, "") === REVIEW_POINTER_RULE);
-    if (hasRule) {
-      return { status: "preserved", label };
-    }
+  const existingLines =
+    content === null
+      ? []
+      : content
+          .toString("utf8")
+          .split("\n")
+          .map((line) => line.replace(/\r$/, ""));
+  const missingRules = GITIGNORE_RULES.filter((rule) => !existingLines.includes(rule));
+  if (content !== null && missingRules.length === 0) {
+    return { status: "preserved", label, added: [] };
   }
 
   try {
     if (content === null || content.length === 0) {
-      fs.writeFileSync(target, `${REVIEW_POINTER_RULE}\n`, "utf8");
-    } else if (!content.toString("utf8").endsWith("\n")) {
-      fs.appendFileSync(target, `\n${REVIEW_POINTER_RULE}\n`, "utf8");
-    } else {
-      fs.appendFileSync(target, `${REVIEW_POINTER_RULE}\n`, "utf8");
+      fs.writeFileSync(target, `${GITIGNORE_RULES.join("\n")}\n`, "utf8");
+      return { status: "created", label, added: [...GITIGNORE_RULES] };
     }
-    return { status: content === null ? "created" : "appended", label };
+    const prefix = content.toString("utf8").endsWith("\n") ? "" : "\n";
+    fs.appendFileSync(target, `${prefix}${missingRules.join("\n")}\n`, "utf8");
+    return { status: "appended", label, added: missingRules };
   } catch (error) {
     return { status: "failed", label, reason: `${label} 写入失败: ${error.message}` };
   }
@@ -205,14 +208,15 @@ async function main() {
     console.error(`失败: ${item.reason}`);
   }
 
-  // 忽略指针规则：尽力而为，失败只警告，不阻塞常规产物初始化。
+  // 忽略指针与审阅输出目录：尽力而为，失败只警告，不阻塞常规产物初始化。
   const ignoreResult = ensureReviewPointerIgnore(settingsDirectory);
+  const ignoreSummary = GITIGNORE_RULES.join("、");
   if (ignoreResult.status === "created") {
-    console.log(`创建: ${ignoreResult.label}（忽略 ${REVIEW_POINTER_RULE}）`);
+    console.log(`创建: ${ignoreResult.label}（忽略 ${ignoreSummary}）`);
   } else if (ignoreResult.status === "appended") {
-    console.log(`更新: ${ignoreResult.label}（补写 ${REVIEW_POINTER_RULE}）`);
+    console.log(`更新: ${ignoreResult.label}（补写 ${ignoreResult.added.join("、")}）`);
   } else if (ignoreResult.status === "preserved") {
-    console.log(`保留: ${ignoreResult.label}（已忽略 ${REVIEW_POINTER_RULE}）`);
+    console.log(`保留: ${ignoreResult.label}（已忽略 ${ignoreSummary}）`);
   } else {
     console.error(`警告: ${ignoreResult.reason}`);
   }

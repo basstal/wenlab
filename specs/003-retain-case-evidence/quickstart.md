@@ -1,6 +1,6 @@
 # Quickstart: C2 审阅证据验收
 
-以下为实现后的验收步骤。当前计划阶段只验证了历史原文与仓库差异。以 Node.js ≥22.18.0 和已有仓库依赖为前提。输出目录由脚本创建在被审仓库的 `.tmp/wenlab-docs-audit/` 下。
+以下为实现后的验收步骤。当前计划阶段只验证了历史原文与仓库差异。以 Node.js ≥22.18.0 和已有仓库依赖为前提。输出目录由脚本创建在被审仓库的 `.wenlab/wenlab-docs-audit/` 下。
 
 ## 1. 准备真实触发案例
 
@@ -16,10 +16,11 @@ node ./src/review-evidence.mjs capture --report .tmp/c2-issues.md --context .tmp
 node ./src/review-evidence.mjs validate
 ```
 
-`.wenlab/review-pointer.json` 只能是 `{ "output": ".tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>" }`。再分别改成绝对路径、多写 `runId`、或让 `output` 含 `..`，确认对账因此不开始。`.wenlab/.gitignore` 应忽略 `review-pointer.json`。
+`.wenlab/review-pointer.json` 只能是 `{ "output": ".wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss>" }`。再分别改成绝对路径、多写 `runId`、或让 `output` 含 `..`，确认对账因此不开始。`.wenlab/.gitignore` 应忽略 `review-pointer.json` 与 `wenlab-docs-audit/`。
 
 审阅技能在输出目录根写入「审阅报告汇总」`audit-input.md`，链接 `batch/work.md`。
 模型来源按模型自述写入汇总「执行记录」的「模型来源」字段，无法取得全称时写「未知模型」。
+所用版本写入同一节的「所用版本」字段，与「模型来源」并列，记录本轮判定所用规范的完整提交 SHA；无法核实时写「版本未核实」。
 `batch/original.md` 与 `batch/work.md` 只含内容质量问题。原始快照保持问题稿字节。
 工作稿按[契约](contracts/review-markdown.md)保留原 C2 编号及四个问题字段，使用现行标题格式并追加复核字段。
 第一次校验应定位 C2 的「人工复核」占位。填写 `确认缺陷`，保留可选说明为空或保留其原占位，再校验一次。
@@ -41,19 +42,22 @@ git diff --name-only 21e4adc^ 21e4adc -- AGENTS.md
 node ./src/review-evidence.mjs reconcile --commit 21e4adc
 ```
 
-`git diff` 的输出应包含 `AGENTS.md`。指针所记目录下的 `batch/reconcile.json` 应记下 `21e4adc` 和父提交 `43ab04f`，`batch/trace.md` 没有待填写项，并能回查同目录的 `original.md` 与 `work.md`。这些文件不得出现在该输出目录之外。`audit-input.md` 与 `batch/original.md` 的字节保持审阅技能写出的版本。重复执行时事件数量不增加。不把修订建议和差异正文做对照。
+`git diff` 的输出应包含 `AGENTS.md`。
+指针所记目录下的 `batch/reconcile.json` 应记下 `21e4adc` 和父提交 `43ab04f`，并能回查同目录的 `original.md` 与 `work.md`。
+对账不生成 `trace.md`。这些文件不得出现在该输出目录之外。`audit-input.md` 与 `batch/original.md` 的字节保持审阅技能写出的版本。
+重复执行时复用已有 `reconcile.json`。不把修订建议和差异正文做对照。
 
-再分别确认下列情况退出码为 1，且不新增 `reconcile.json`：工作稿仍是占位、不带 `--commit`、`--commit` 指向一个不含 `AGENTS.md` 的提交、目标路径有未提交修改。把人工复核改成「确认误报」后不带 `--commit` 再运行；只有目标文档相对 `context.json` 里的复核 SHA 没有新差异时才通过。命令帮助中不再出现 `accept` 或 `compose`。
+再分别确认下列情况退出码为 1，且不新增 `reconcile.json`：工作稿仍是占位、不带 `--commit`、`--commit` 指向一个不含 `AGENTS.md` 的提交、目标路径有未提交修改。把人工复核改成「确认误报」后不带 `--commit` 再运行；只有目标文档相对 `audit-input.md` 里的复核 SHA 没有新差异时才通过。命令帮助中不再出现 `accept` 或 `compose`。
 
 ## 4. 验证汇总、内容质量稿和对账留存
 
-对普通审阅、分篇审阅和仅格式质量三种输入分别完成审阅技能的写出，再运行 `validate-report`。三种都有标题为「审阅报告汇总」的 `audit-input.md`。有内容质量时，`batch/original.md` 与 `batch/work.md` 只含问题，汇总指向 `batch/work.md` 的链接可解析。仅格式质量时不生成这两份问题稿。对账之后不出现 `report.md` 或 `review-summary.md`。再引入坏链接、重复覆盖、未填占位和校验后改写，确认该轮都不记为对账完成，已有的 `reconcile.json` 仍在，汇总和原始快照未被改写。
+对普通审阅和分篇审阅两种输入分别完成审阅技能的写出，再运行 `validate-report`。两种都同时执行格式质量和内容质量审阅，都有标题为「审阅报告汇总」的 `audit-input.md`，且 `batch/original.md` 与 `batch/work.md` 只含问题，汇总指向 `batch/work.md` 的链接可解析。对账之后不出现 `report.md` 或 `review-summary.md`。再引入坏链接、重复覆盖、未填占位和校验后改写，确认该轮都不记为对账完成，已有的 `reconcile.json` 仍在，汇总和原始快照未被改写。
 
 以同一组文档准备两个输入。一组是单次审阅结果，另一组是按文档拆分的结果，各分篇可有相同的本地问题编号。在相同规则下分别定稿。两份内容质量稿的条目字段和统一编号一致。汇总不重列问题全文，也没有父子 Agent 报告链接。移除任一分篇结果，汇总标明覆盖未完成。
 
 ## 5. 回归并关闭或继续待验证
 
-从 `batch/cases/` 里的案例草稿核对旧版、新版，以及删除指南链接的边界变体。先固定模型、候选版本、必验案例和预期，再通过写作或语义审阅的正常入口运行对照。人工仅填写「回归结果」，然后对草稿执行 `verify-case`。
+从同批次 `original.md`、`work.md`、`reconcile.json` 和提交历史核对旧版、新版，以及删除指南链接的边界变体。先固定模型、候选版本、必验案例和预期，再通过写作或语义审阅的正常入口运行对照。
 
 若只有历史 C2 报告和提交差异、旧模型无法执行或边界案例未跑，预期保持待验证。全部必验对照符合条件且覆盖的提交等于对账留下的 `21e4adc` 时，才能生成已验证关闭。检查同一案例可在复发时追加证据并重新打开。
 
@@ -92,9 +96,7 @@ npm test
 ### 7.3 真实且已确认的漏报：缺项（SC-001、SC-003 缺口）
 
 - 未取得「真实且已确认的漏报」：2026-12-16 审计未检出、后经人工确认的真实问题缺乏记录；修复提交之后没有新增审计轮次可供对照。因此本仓历史与试点中没有可复核的真实漏报。
-- 回归演示 `.tmp/verify-demo/` 覆盖的原案例为 C2 确认缺陷：
-  - `cases/reg-demo.md` 的「回归结果」由演示运行证据填写为「通过」；
-  - `cases/reg-c2-historical.md` 因历史模型未复跑，保持在 `pending-verification`（待验证），与第 5 节预期一致。
+- 回归演示 `.tmp/verify-demo/` 覆盖的原案例为 C2 确认缺陷。演示运行证据把「回归结果」记为「通过」；历史 C2 因历史模型未复跑，保持待验证，与第 5 节预期一致。
 - 缺项记录：SC-001 的「真实且已确认的漏报」本次缺项；SC-003 要求的确认漏报对照回归（含相邻边界案例）未满足。
 
 ### 7.4 结论与后续

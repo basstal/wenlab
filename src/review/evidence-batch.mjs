@@ -5,7 +5,7 @@
 // 交接指针是被审 git 仓库内唯一的一份 `.wenlab/review-pointer.json`。JSON 只含
 // `output` 一个字段，值是最近一次审阅输出目录相对该 git 仓库根的路径：使用 `/`
 // 分隔，不以 `/` 开头，不含 `..`，目录还必须符合
-// `.tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>` 这一输出形式。
+// `.wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss>` 这一输出形式。
 //
 // 本文件已从旧的 draft 绝对路径模型改为 output 相对路径模型，draft 不再作为合法
 // 字段。旧导出 parseHandoffPointerText / validateHandoffPointer /
@@ -32,8 +32,8 @@ export const POINTER_FAILURE_EXIT_CODE = 1;
 /** 交接指针相对 git 仓库根的固定路径（被审项目内唯一）。 */
 export const POINTER_RELATIVE_PATH = ".wenlab/review-pointer.json";
 
-/** 输出目录必须符合的形式：.tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>。 */
-export const OUTPUT_DIR_FORM = /^\.tmp\/wenlab-docs-audit\/output-\d{8}T\d{6}$/;
+/** 输出目录必须符合的形式：.wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss>。 */
+export const OUTPUT_DIR_FORM = /^\.wenlab\/wenlab-docs-audit\/output-\d{8}T\d{6}$/;
 
 /** 稳定的错误码集合，供调用方与 CLI 区分失败类别。 */
 export const POINTER_ERRORS = Object.freeze({
@@ -193,7 +193,7 @@ export function validateOutputValue(value, repoRoot) {
   if (!OUTPUT_DIR_FORM.test(value)) {
     return failureResult(
       POINTER_ERRORS.OUTPUT_DIR_FORM_INVALID,
-      `output 必须符合输出目录形式 .tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>，` +
+      `output 必须符合输出目录形式 .wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss>，` +
         `实际为 ${JSON.stringify(value)}`
     );
   }
@@ -278,7 +278,12 @@ export async function readOutputPointer(repoRoot) {
 
   const dirOk = await requireExistingOutputDir(output.outputDir);
   if (!dirOk.ok) {
-    return { ...dirOk, pointerPath, output: parsed.output, outputRelativePath: output.outputRelativePath };
+    return {
+      ...dirOk,
+      pointerPath,
+      output: parsed.output,
+      outputRelativePath: output.outputRelativePath,
+    };
   }
 
   return {

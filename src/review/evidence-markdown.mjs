@@ -39,7 +39,7 @@ export const PLACEHOLDER_RE = /\/\*[\s\S]*?\*\//;
 export const PLACEHOLDER_COMMENT_RE = /\/\*[\s\S]*?\*\//g;
 
 /** 人工复核的必填占位：固定列出允许取值，提示人工替换。 */
-export const REVIEW_PLACEHOLDER = "/*确认缺陷｜确认误报｜证据不足｜范围外*/";
+export const REVIEW_PLACEHOLDER = "/*确认缺陷｜确认误报｜确认漏报｜证据不足｜范围外*/";
 
 /** 人工说明的填写占位：提示改写、移除、补充、重复或暂缓时必须说明原因。 */
 export const REASON_PLACEHOLDER = "/*改写、移除、补充、判为重复或暂缓时说明原因；保留原项可留空*/";
@@ -56,8 +56,14 @@ export const HUMAN_FIELDS = Object.freeze(["人工复核", "人工说明"]);
 /** 工作稿允许的全部字段名（附加字段增补后参与解析）。 */
 export const DRAFT_FIELDS = Object.freeze([...CANONICAL_FIELDS, ...TOOL_FIELDS, ...HUMAN_FIELDS]);
 
-/** 人工复核允许的四个固定取值。 */
-export const REVIEW_VALUES = Object.freeze(["确认缺陷", "确认误报", "证据不足", "范围外"]);
+/** 人工复核允许的五个固定取值。误报与漏报只由该字段判定。 */
+export const REVIEW_VALUES = Object.freeze([
+  "确认缺陷",
+  "确认误报",
+  "确认漏报",
+  "证据不足",
+  "范围外",
+]);
 
 /** REVIEW_VALUES 的集合形态，供 O(1) 校验。 */
 const REVIEW_VALUE_SET = new Set(REVIEW_VALUES);
@@ -73,6 +79,12 @@ export const NOTE_REQUIRING_ACTIONS = Object.freeze([
   "duplicate",
   "defer",
 ]);
+
+/**
+ * 判定依据来源行：相对路径或文件名，后接条文编号或「无编号」。
+ * 与 templates/template.md「判定依据」写法一致。
+ */
+export const BASIS_SOURCE_RE = /^(\S+)\s+(R[0-9]+|无编号)$/;
 
 /** 本模块的输入或结构错误。 */
 export class EvidenceMarkdownError extends Error {
@@ -417,7 +429,9 @@ const FILE_URL_LINE_FRAGMENT_RE = /(file:\/\/\/[^\r\n<>]*?)#\d+(?=[)>]|[ \t]*$)/
  */
 function positionDiffersOnlyInLineNumbers(a, b) {
   const strip = (value) =>
-    String(value ?? "").replace(FILE_URL_LINE_FRAGMENT_RE, "$1").replace(LINE_RANGE_TOKEN_RE, "");
+    String(value ?? "")
+      .replace(FILE_URL_LINE_FRAGMENT_RE, "$1")
+      .replace(LINE_RANGE_TOKEN_RE, "");
   return strip(a) === strip(b);
 }
 
@@ -484,6 +498,8 @@ export function requiresExplanation(action) {
  *   UNKNOWN_ITEM_ID        条目标识不在登记集合内（registeredItemIds 提供时检查）。
  *   GENERATED_FIELD_CHANGED 工具字段被人工改写（originalItem 提供时检查）。
  *   SOURCE_VERSION_MISMATCH 运行模型来源声明已核验但无待核验说明。
+ *   BASIS_CLAUSE_ID_MISSING 判定依据来源行未带条文编号或「无编号」。
+ *   BASIS_CLAUSE_TEXT_MISSING 判定依据来源行之后缺少条文原文。
  *
  * @param {object} input
  * @param {object} input.draftItem 待校验的工作稿条目。
@@ -583,7 +599,69 @@ export function itemFieldIssues({ draftItem, originalItem, registeredItemIds = n
 }
 
 /**
- * 对照期望条目集合，报告整块被删除且无留痕说明的条目（待核对）。
+ * 校验判定依据是否按来源行带条文编号，并在下一行写出条文原文。
+ *
+ * 每条依据占相邻两行：`相对路径 R编号`（未编号时写「无编号」），下一行是条文原文。
+ * 缺编号、来源行与原文挤在同一行、或只有来源没有原文时，报告 BASIS_CLAUSE_ID_MISSING
+ * 或 BASIS_CLAUSE_TEXT_MISSING。字段整体缺失由 MISSING_FIELD 覆盖。
+ *
+ * @param {object} [input]
+ * @param {object} [input.draftItem] 待校验条目。
+ * @returns {Array<{code: string, ref: string, field: string, detail: string}>}
+ */
+export function basisClauseIssues({ draftItem } = {}) {
+  const issues = [];
+  const ref = draftItem?.ref ?? null;
+  const rawLines = draftItem?.fields?.["判定依据"];
+  if (!Array.isArray(rawLines)) {
+    return issues;
+  }
+  const lines = rawLines.map((line) => String(line ?? "").trim()).filter((line) => line !== "");
+  if (lines.length === 0) {
+    return issues;
+  }
+
+  let index = 0;
+  let citations = 0;
+  while (index < lines.length) {
+    const source = lines[index];
+    if (!BASIS_SOURCE_RE.test(source)) {
+      issues.push({
+        code: "BASIS_CLAUSE_ID_MISSING",
+        ref,
+        field: "判定依据",
+        detail: `判定依据来源行必须带条文编号或「无编号」：${source}`,
+      });
+      index += 1;
+      continue;
+    }
+    citations += 1;
+    index += 1;
+    if (index >= lines.length || BASIS_SOURCE_RE.test(lines[index])) {
+      issues.push({
+        code: "BASIS_CLAUSE_TEXT_MISSING",
+        ref,
+        field: "判定依据",
+        detail: `判定依据缺少条文原文：${source}`,
+      });
+      continue;
+    }
+    index += 1;
+  }
+
+  if (citations === 0 && issues.length === 0) {
+    issues.push({
+      code: "BASIS_CLAUSE_ID_MISSING",
+      ref,
+      field: "判定依据",
+      detail: "判定依据必须至少包含一条带来源和条文编号的依据",
+    });
+  }
+  return issues;
+}
+
+/**
+ * 对照期望条目集合，报告整块被删除且无工作稿说明的条目（待核对）。
  * @param {object} [input]
  * @param {Array} [input.expectedItems] 期望（原稿/前一工作稿）条目列表（需含 ref）。
  * @param {Array} [input.draftItems] 工作稿条目列表（需含 ref）。
@@ -598,7 +676,7 @@ export function removedItemIssues({ expectedItems = [], draftItems = [] } = {}) 
         code: "ITEM_REMOVED_PENDING_REVIEW",
         ref: item.ref,
         field: null,
-        detail: "条目整块被删除且未在留痕中记录移除意图，记录为待核对",
+        detail: "条目整块被删除且未在工作稿中记录移除意图，记录为待核对",
       });
     }
   }
@@ -671,6 +749,7 @@ export function draftIssues({ draftText, expectedText, registeredItemIds = null 
       registeredItemIds,
     });
     issues.push(...check.issues);
+    issues.push(...basisClauseIssues({ draftItem }));
   }
   issues.push(
     ...removedItemIssues({

@@ -5,10 +5,10 @@ import { locateWorktreeRoot } from "./core/git-worktree.mjs";
 import { readOutputPointer } from "./review/evidence-batch.mjs";
 import { fieldValue, scanReviewMarkdown } from "./review/evidence-markdown.mjs";
 import { extractDocumentPath, isRequiredRevision } from "./review/evidence-reconcile.mjs";
+import { readBatchContext } from "./review/evidence-audit-input.mjs";
 import {
   OUTPUT_MANUAL_EDITS_NAME,
   OUTPUT_REVISION_BASELINE_NAME,
-  OUTPUT_REVISION_PLAN_NAME,
   OUTPUT_WORK_NAME,
   readOutputFile,
   versionOf,
@@ -174,12 +174,25 @@ async function runRevision(command, commit) {
   const items = revisionItems(work, root);
   const documents = [...new Set(items.flatMap((item) => item.documents))];
   const head = git(root, ["rev-parse", "HEAD"]).toString("utf8").trim();
-  const savedPlan = await readOutputFile({ outputDir, name: OUTPUT_REVISION_PLAN_NAME });
-  const plan = { parent: head, workDigest: checked.digest, items };
+  const contextData = await readBatchContext(outputDir);
+  const reviewCommit = String(
+    contextData?.reviewCommit || contextData?.target?.auditedVersion?.commit || ""
+  ).trim();
+  const resolvedParent = git(root, ["rev-parse", reviewCommit || "HEAD"])
+    .toString("utf8")
+    .trim();
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(resolvedParent)) {
+    throw new Error("审阅上下文缺少可解析的复核 SHA");
+  }
+  const plan = { parent: resolvedParent, workDigest: checked.digest, items };
   const save = (name, data) => writeOutputFile({ outputDir, name, data });
 
-  if (command === "start" && savedPlan === null) {
-    assertTrackedDocuments(root, head, documents);
+  if (command !== "verify" && head !== plan.parent) {
+    throw new Error("当前 HEAD 已偏离复核 SHA，请核对批次");
+  }
+  assertTrackedDocuments(root, plan.parent, documents);
+
+  if (command === "start") {
     if (
       documents.length > 0 &&
       git(root, ["status", "--porcelain=v1", "--untracked-files=all", "--", ...documents]).length >
@@ -187,27 +200,6 @@ async function runRevision(command, commit) {
     ) {
       throw new Error("目标文档已有未提交修改，无法区分原有改动和本轮修订");
     }
-    await save(OUTPUT_REVISION_PLAN_NAME, `${JSON.stringify(plan, null, 2)}\n`);
-    return { outputDir, ...plan, documents };
-  }
-
-  if (savedPlan === null) {
-    throw new Error("未建立修订计划，请先执行 start");
-  }
-  const recorded = JSON.parse(savedPlan.toString("utf8"));
-  plan.parent = recorded.parent;
-  if (
-    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(plan.parent) ||
-    JSON.stringify(plan) !== JSON.stringify(recorded)
-  ) {
-    throw new Error("工作稿或必改文档与修订计划不一致，请核对批次");
-  }
-  if (command !== "verify" && head !== plan.parent) {
-    throw new Error("当前 HEAD 已偏离修订计划，请核对批次");
-  }
-  assertTrackedDocuments(root, plan.parent, documents);
-
-  if (command === "start") {
     if ((await readOutputFile({ outputDir, name: OUTPUT_REVISION_BASELINE_NAME })) !== null) {
       throw new Error("修订基线已冻结，请进入人工确认阶段");
     }
@@ -262,7 +254,7 @@ async function runRevision(command, commit) {
       changedPaths(root, confirmedTree, commit).length > 0 ||
       items.length === 0
     ) {
-      throw new Error("提交与人工确认版本不一致，或不是基于修订计划的单父提交");
+      throw new Error("提交与人工确认版本不一致，或不是基于复核 SHA 的单父提交");
     }
     return { outputDir, commit };
   });

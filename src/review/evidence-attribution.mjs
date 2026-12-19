@@ -32,7 +32,7 @@
 // 不做文件访问，只做确定性计算。
 //
 // T014（US2）新增批次目录归因入口 attributeBatchCases / findBatchAttributions：
-// 只从批次目录的 work.md、trace.md、reconcile.json 与 cases/（经
+// 只从批次目录的 work.md 与 reconcile.json（经
 // evidence-cases 的 readBatchEvidenceContext / collectCasesFromBatch 读取，
 // 所有读取目标都位于批次目录之内，不读取 acceptance/）生成或查找归因，并把
 // 归因决定直接绑定批次 reconcile.json 中的 commit SHA。
@@ -494,49 +494,11 @@ export function formatAttributionDecision(decision) {
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // attributeCase 是纯计算入口；批次目录入口 attributeBatchCases /
-// findBatchAttributions 只从批次目录的 work.md、trace.md、reconcile.json 与
-// cases/ 读取证据（经 evidence-cases 的 readBatchEvidenceContext /
-// collectCasesFromBatch，所有读取目标都位于批次目录之内），不再读取
-// acceptance/ 接收或例外记录。每条归因决定直接绑定批次 reconcile.json
-// 中的 commit SHA（含 reviewCommit），并返回证据来源清点。
-
-/** 案例草稿「影响范围」「历史规范」标签名（与 evidence-cases 渲染口径一致）。 */
-const DRAFT_LABEL_SCOPE = "影响范围";
-const DRAFT_LABEL_NORMS = "历史规范";
-
-/** 案例草稿「影响范围」标签中「规范/技能类：」段的前缀。 */
-const DRAFT_SCOPE_RULE_PREFIX = "规范/技能类：";
-
-/** 从案例草稿「影响范围」标签文本提取规范/技能/路由类文档路径。 */
-function scopeRuleDocsFromDraft(scopeLabel) {
-  const label = String(scopeLabel ?? "");
-  const segmentIndex = label.indexOf(DRAFT_SCOPE_RULE_PREFIX);
-  if (segmentIndex < 0) {
-    return [];
-  }
-  return label
-    .slice(segmentIndex + DRAFT_SCOPE_RULE_PREFIX.length)
-    .split(/[、；;]/)
-    .map((part) => part.trim())
-    .filter((part) => part !== "" && !part.startsWith("（") && !part.endsWith("）"));
-}
-
-/** 从案例草稿「历史规范」「影响范围」标签推导文章类型。 */
-function articleTypeFromDraft(normsLabel, scopeLabel) {
-  const norms = String(normsLabel ?? "");
-  const labeled = norms.match(/文章类型：([^\s；;、]+)/);
-  if (labeled) {
-    return labeled[1].trim();
-  }
-  const document = String(scopeLabel ?? "").match(/被审文档：([^\s；;、]+)/);
-  if (document) {
-    const base = document[1].trim().split("/").pop().replace(/\.md$/i, "");
-    if (base !== "") {
-      return base;
-    }
-  }
-  return "AGENTS.md";
-}
+// findBatchAttributions 只从批次目录的 work.md 与 reconcile.json 读取证据
+// （经 evidence-cases 的 readBatchEvidenceContext / collectCasesFromBatch，
+// 所有读取目标都位于批次目录之内），不再读取 acceptance/ 接收或例外记录。
+// 每条归因决定直接绑定批次 reconcile.json 中的 commit SHA（含 reviewCommit），
+// 并返回证据来源清点。
 
 /**
  * 从批次归因证据中的规范/技能/路由文档路径推导根因与判别输入。
@@ -578,8 +540,16 @@ function storedAttributionsFromReconcile(reconcile) {
   if (reconcile === null || typeof reconcile !== "object") {
     return stored;
   }
-  for (const event of Array.isArray(reconcile.Events) ? reconcile.Events : []) {
-    for (const candidate of Array.isArray(event?.candidateCases) ? event.candidateCases : []) {
+  const candidateLists = [
+    ...(Array.isArray(reconcile.candidateCases) ? [reconcile.candidateCases] : []),
+    ...(Array.isArray(reconcile.Events)
+      ? reconcile.Events.map((event) =>
+          Array.isArray(event?.candidateCases) ? event.candidateCases : []
+        )
+      : []),
+  ];
+  for (const candidates of candidateLists) {
+    for (const candidate of candidates) {
       if (!candidate || typeof candidate !== "object") {
         continue;
       }
@@ -594,27 +564,22 @@ function storedAttributionsFromReconcile(reconcile) {
 }
 
 /**
- * 从批次案例记录与案例草稿文本推导 attributeCase 的等价归因证据（T014）。
+ * 从批次案例记录推导 attributeCase 的等价归因证据（T014）。
  *
- * 结构化字段优先（record.impactScope.ruleDocs / historicalNorms.articleType，
- * 来自 reconcile.json 事件的条目）；草稿派生记录缺少结构时回退到案例草稿的
- * 「影响范围」「历史规范」标签文本。调用方可用 options.evidenceOverrides /
- * options.evidenceFor 覆盖判别输入（如 l3-scope 的 inScope=false、冲突未裁定
- * 的 conflict、信息不足的 appliedRulesVerified=false），从而支持规范冲突未
- * 裁定与信息不足保持开放的批次归因。
+ * 使用 record.impactScope.ruleDocs 与 historicalNorms.articleType。调用方可用
+ * options.evidenceOverrides / options.evidenceFor 覆盖判别输入（如 l3-scope 的
+ * inScope=false、冲突未裁定的 conflict、信息不足的 appliedRulesVerified=false），
+ * 从而支持规范冲突未裁定与信息不足保持开放的批次归因。
  */
-function batchEvidenceFor({ record, draftParsed, override }) {
-  const recordRuleDocs = ((record?.impactScope?.ruleDocs ?? []) || []).filter(
+function batchEvidenceFor({ record, override }) {
+  const ruleDocs = ((record?.impactScope?.ruleDocs ?? []) || []).filter(
     (doc) => typeof doc === "string" && doc.trim() !== ""
   );
-  const labels = draftParsed?.labels ?? {};
-  const ruleDocs =
-    recordRuleDocs.length > 0 ? recordRuleDocs : scopeRuleDocsFromDraft(labels[DRAFT_LABEL_SCOPE]);
   const articleType =
     typeof record?.historicalNorms?.articleType === "string" &&
     record.historicalNorms.articleType.trim() !== ""
       ? record.historicalNorms.articleType.trim()
-      : articleTypeFromDraft(labels[DRAFT_LABEL_NORMS], labels[DRAFT_LABEL_SCOPE]);
+      : "AGENTS.md";
   const evidence = {
     caseId: typeof record?.caseId === "string" ? record.caseId : "attribution",
     articleType,
@@ -640,24 +605,24 @@ function batchEvidenceFor({ record, draftParsed, override }) {
 /**
  * 从批次目录生成归因决定（T014）。
  *
- * 只读取批次目录内的 work.md、trace.md、reconcile.json 与 cases/；案例记录
- * 来自批次目录 cases/（与 reconcile.json 事件），归因决定按案例逐条生成或按
- * reconcile.json 已记录归因查找，并直接绑定 reconcile.json 的 commit SHA。
+ * 只读取批次目录内的 work.md 与 reconcile.json；案例记录来自工作稿确认项
+ * 与 reconcile.json，归因决定按案例逐条生成或按 reconcile.json 已记录归因
+ * 查找，并直接绑定 reconcile.json 的 commit SHA。
  *
  * 规则：
  *   - reconcile.json 已为某 caseId 记录归因（事件 candidateCases.attribution）
  *     时，查找并原样复用该归因（source=reconcile-attribution）；
- *   - 未记录时，从批次记录与案例草稿文本推导等价证据并调用 attributeCase
+ *   - 未记录时，从批次记录推导等价证据并调用 attributeCase
  *     （source=batch-derived），保持六类落点、冲突未裁定与信息不足的口径；
  *   - options.evidenceOverrides / options.evidenceFor 可覆盖/补充判别输入；
- *   - 所有文件读取都发生在批次目录之内（work.md / trace.md / reconcile.json /
- *     cases/），不会读取批次目录之外的文件。
+ *   - 所有文件读取都发生在批次目录之内（work.md / reconcile.json），
+ *     不会读取批次目录之外的文件。
  *
  * @param {string} batchDir 批次目录（工作稿路径的父目录）。
  * @param {object} [options]
  * @param {string[]} [options.caseIds] 只归因这些 caseId。
  * @param {object} [options.evidenceOverrides] caseId → 归因证据覆盖片段。
- * @param {Function} [options.evidenceFor] (record, draftParsed) → 归因证据补充片段。
+ * @param {Function} [options.evidenceFor] (record) → 归因证据补充片段。
  * @returns {Promise<object>} { schema, batchDir, runId, commitSha, reviewCommit,
  *           commitBound, sources, decisions }。
  */
@@ -684,10 +649,6 @@ export async function attributeBatchCases(batchDir, options = {}) {
     if (desired && !desired.has(record.caseId)) {
       continue;
     }
-    const draftParsed =
-      (context.caseDrafts ?? []).find(
-        (draft) => draft.parsed !== null && draft.parsed.caseId === record.caseId
-      )?.parsed ?? null;
     const storedDecision = stored.get(record.caseId) ?? null;
     let decision;
     let source;
@@ -725,10 +686,9 @@ export async function attributeBatchCases(batchDir, options = {}) {
       };
       source = "reconcile-attribution";
     } else {
-      const override =
-        overrides[record.caseId] ?? (evidenceFor ? evidenceFor(record, draftParsed) : null);
+      const override = overrides[record.caseId] ?? (evidenceFor ? evidenceFor(record) : null);
       try {
-        decision = attributeCase(batchEvidenceFor({ record, draftParsed, override }));
+        decision = attributeCase(batchEvidenceFor({ record, override }));
         decision.attributionSource = "batch-derived";
         source = "batch-derived";
       } catch {
@@ -759,8 +719,6 @@ export async function attributeBatchCases(batchDir, options = {}) {
       work: context.work !== null,
       trace: context.trace !== null,
       reconcile: context.reconcile !== null,
-      cases: context.caseDrafts.length,
-      caseFiles: context.caseDrafts.map((draft) => draft.relativePath),
     },
     decisions,
   };
