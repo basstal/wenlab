@@ -1,25 +1,3 @@
-// src/review/evidence-reconcile.mjs — T010（003-retain-case-evidence，Phase 3 / US1）对账。
-//
-// 本模块实现 reconcile 工作流（命令面改为读取固定指针，不再接受 --pointer）：
-//   - 只从命令启动目录定位目标 git 工作树，读取 `.wenlab/review-pointer.json`
-//     （唯一字段 output，指向输出目录），工作稿固定取指针下 `batch/work.md`；
-//   - 批次结构：`batch/original.md` 与审阅上下文必须已存在且可解析；
-//   - 工作稿必须已通过 validate（占位未填 → 退出码 1，不创建 reconcile.json）；
-//   - 人工复核为「确认缺陷」或「确认漏报」且非暂缓/重复/纯排版的条目是必改项：--commit 必须是
-//     目标仓库中的单父提交，且每个必改文档都出现在 `git diff <parent> <sha>
-//     --name-only` 中；合并提交、差异里没有必改文档、缺少 --commit 都是退出码 1；
-//   - 无必改项时不得带 --commit（否则退出码 1），并确认目标文档相对审阅上下文
-//     的复核 SHA 没有新差异、工作区也没有这些文档的未提交修改；
-//   - 通过后只在 batch/ 写 reconcile.json，
-//     不改写 audit-input.md 与 batch/original.md，不生成 report.md / review-summary.md；
-//   - 行号不参与通过判断；失败时不创建、不覆盖已有的 reconcile.json。
-//
-// 本模块完全自包含：只依赖 Node 标准库与本仓库可加载模块（evidence-batch /
-// evidence-store / evidence-markdown / evidence-workflow / git-worktree），不再
-// import evidence-cases / evidence-attribution（T016/T025 将按新契约重写它们，
-// 在此之前 reconcile 不依赖其加载状态）。批次读写全部经 evidence-store 的输出
-// 目录原语（readOutputFile / writeOutputFile），路径边界与回读校验由这些原语保证。
-
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -43,20 +21,16 @@ import { locateWorktreeRoot } from "../core/git-worktree.mjs";
 import { validateWorkingDraft } from "./evidence-workflow.mjs";
 import { readBatchContext } from "./evidence-audit-input.mjs";
 
-/** 统一对账证据文件名（reconcile 在批次目录内固定产物名）。 */
 export const RECONCILE_RECORD_NAME = "reconcile.json";
 
-/** 对账证据记录结构版本。 */
 export const RECONCILE_SCHEMA = "review-evidence-reconcile/v1";
 
-/** 正文修复状态：本命令只记录差异存在性，不做语义核对，统一保持未核验。 */
 export const BODY_FIX_STATUS = Object.freeze({
   fixedWithEvidence: "fixed-with-evidence",
   notFixed: "not-fixed",
   unverified: "unverified",
 });
 
-/** 条目对账处置状态（由人工复核取值派生）。 */
 export const DISPOSITIONS = Object.freeze({
   pendingReview: "pending-review",
   invalidReview: "invalid-review",
@@ -69,17 +43,6 @@ export const DISPOSITIONS = Object.freeze({
   confirmedMiss: "confirmed-miss",
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 通用基元
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * 区分批次目录内已有的 reconcile.json 是「不存在」「存在但损坏」还是「可解析」。
- * 返回 { status: "missing" } | { status: "corrupted" } | { status: "ok", record }。
- * 对账证据创建后不可改写（data-model「对账证据」：创建后不改写；重跑使用新的
- * 批次目录），因此必须能区分「没有对账证据」与「有但损坏」，避免把损坏文件当
- * 不存在而直接覆盖。
- */
 async function readExistingReconcileState(outputDir) {
   const filePath = path.join(outputDir, OUTPUT_RECONCILE_NAME);
   let raw;
@@ -95,14 +58,6 @@ async function readExistingReconcileState(outputDir) {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Git 只读原语（Node 内置 child_process，无 shell，不新增依赖）
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * 运行一次 Git 命令（无 shell）。返回 { exitCode, stdout, stderr, timedOut }；
- * spawn 失败按 exitCode 2 记录，超时按退出码 1 记录，调用方只读消费，不抛错。
- */
 async function runGit(args, { cwd, timeoutSeconds = 30 } = {}) {
   return await new Promise((resolve) => {
     let settled = false;
@@ -125,9 +80,7 @@ async function runGit(args, { cwd, timeoutSeconds = 30 } = {}) {
         } else {
           try {
             child.kill("SIGKILL");
-          } catch {
-            // 进程可能已退出。
-          }
+          } catch {}
         }
       },
       Math.max(1, Math.trunc(timeoutSeconds)) * 1000
@@ -159,7 +112,6 @@ async function runGit(args, { cwd, timeoutSeconds = 30 } = {}) {
   });
 }
 
-/** 解析 Git 修订为完整 SHA；不可解析返回 null（不抛错）。 */
 async function resolveGitRevision(ref, { cwd }) {
   if (!ref) {
     return null;
@@ -174,7 +126,6 @@ async function resolveGitRevision(ref, { cwd }) {
   return /^[0-9a-f]{40}$/i.test(sha) ? sha.toLowerCase() : null;
 }
 
-/** 读取提交的父提交列表；读取失败返回 null。 */
 async function gitRevParents(sha, { cwd }) {
   const { exitCode, stdout } = await runGit(["rev-list", "--parents", "-n", "1", sha], { cwd });
   if (exitCode !== 0) {
@@ -187,7 +138,6 @@ async function gitRevParents(sha, { cwd }) {
   return tokens.length > 0 ? tokens.slice(1) : null;
 }
 
-/** 读取一次提交相对另一提交的路径差异（NUL 分隔，避免引号转义干扰）。 */
 async function gitDiffNameOnly(from, to, { cwd }) {
   const { exitCode, stdout } = await runGit(["diff", "--name-only", "-z", from, to], { cwd });
   if (exitCode !== 0) {
@@ -199,11 +149,6 @@ async function gitDiffNameOnly(from, to, { cwd }) {
     .filter((value) => value !== "");
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// context.json 的仓库与审阅范围提取
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** 取首个非空字符串（全部为空或非字符串时返回空串）。 */
 function firstNonEmptyString(...values) {
   for (const value of values) {
     if (typeof value === "string" && value.trim() !== "") {
@@ -213,7 +158,6 @@ function firstNonEmptyString(...values) {
   return "";
 }
 
-/** 从来源上下文提取调用方显式指定的目标仓库路径（未指定时返回空串）。 */
 function explicitRepoPathFromContext(contextData) {
   const target =
     contextData !== null && typeof contextData === "object" && !Array.isArray(contextData)
@@ -228,7 +172,6 @@ function explicitRepoPathFromContext(contextData) {
   );
 }
 
-/** 收集 context.json 中声明的目标文档 / 审阅范围（POSIX 相对路径，去重）。 */
 function declaredScopeDocs(contextData) {
   if (contextData === null || typeof contextData !== "object" || Array.isArray(contextData)) {
     return [];
@@ -268,22 +211,12 @@ function declaredScopeDocs(contextData) {
   return [...new Set(out)];
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 目标文档路径解析（从「位置」字段，忽略行号）
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** 剥离「位置」文本末尾的起始行号或旧版行号范围。 */
 function stripLineRangeSuffix(value) {
   return String(value ?? "")
     .replace(/(?:#\d+|:\d+(?:\s*[-–—]\s*\d+)?)\s*$/u, "")
     .trim();
 }
 
-/**
- * 把单个文档候选规整为相对 repoRoot 的 POSIX 路径；无法规整时返回 null。
- * 支持 file:// 绝对路径、Windows 盘符路径与相对路径；绝对路径在 repoRoot 之外
- * 时回退为 basename（位置中的行号已剥离）。
- */
 function normalizeDocumentCandidate(value, repoRoot) {
   let raw = String(value ?? "").trim();
   if (raw.startsWith("[") && raw.endsWith("]")) {
@@ -315,12 +248,6 @@ function normalizeDocumentCandidate(value, repoRoot) {
   return normalized;
 }
 
-/**
- * 从条目的「位置」字段提取目标文档相对路径（POSIX）。兼容：
- *   - [AGENTS.md:84-140](file:///D:/repo/AGENTS.md#84) 与旧版无片段链接（优先链接文本，其次 URL）；
- *   - AGENTS.md:84-140、docs/foo.md 等裸文本（剥离行号后缀）。
- * 行号不参与对账是否通过的判断。无法提取时返回 null。
- */
 export function extractDocumentPath(locationText, repoRoot) {
   const candidates = [];
   const pushCandidate = (value) => {
@@ -351,7 +278,6 @@ export function extractDocumentPath(locationText, repoRoot) {
   return null;
 }
 
-/** 规范化 git 路径用于差异列表成员判定。 */
 function normalizeGitPath(value) {
   return String(value ?? "")
     .trim()
@@ -360,7 +286,6 @@ function normalizeGitPath(value) {
     .replace(/\/+$/, "");
 }
 
-/** 工作稿中必须形成目标文档差异的条目。确认缺陷与确认漏报都要改文档。 */
 export function isRequiredRevision(review, note) {
   const signal = isUnfilledPlaceholder(note) ? null : noteSignalsAction(note);
   return (
@@ -371,11 +296,6 @@ export function isRequiredRevision(review, note) {
   );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 条目处置与必改判定（行号不参与；判定只由人工字段派生）
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** 依据人工复核取值派生条目的处置（只读；误报与漏报只看人工复核）。 */
 function dispositionForReview({ reviewRaw, noteSignal, typography }) {
   if (reviewRaw === "证据不足") {
     return {
@@ -433,44 +353,6 @@ function dispositionForReview({ reviewRaw, noteSignal, typography }) {
   };
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 指针命令面对账（reconcile [+ --commit <sha>]）
-// ─────────────────────────────────────────────────────────────────────────────
-//
-// 契约依据（specs/003-retain-case-evidence/contracts/review-evidence-cli.md、
-// spec.md FR-013/FR-014/FR-027 与 research.md）：
-//   reconcile 读取固定指针 `.wenlab/review-pointer.json`（唯一字段 output，指向
-//   输出目录），工作稿取指针下 `batch/work.md`。先校验指针（失败退出码 1，不改写
-//   目标文档、不写批次目录），读取同目录 `batch/original.md` 与输出目录的审阅上下文
-//   （缺失或不可解析退出码 2，保留旧文件），再调用 validateWorkingDraft 只读校验
-//   工作稿（未通过退出码 1，绝不创建或覆盖 reconcile.json）。
-//   有必改项（人工复核「确认缺陷」或「确认漏报」且非暂缓/重复/纯排版）时必须带 --commit，该提交
-//   须在目标 git 仓库中解析（无法解析退出码 2）且恰好只有一个父提交（否则退出码
-//   1），每项必改目标文档必须出现在 `git diff <parent> <sha> --name-only` 中（否则
-//   退出码 1）。无必改项时不得带 --commit（否则退出码 1），并确认目标文档相对
-//   审阅上下文复核 SHA 没有新差异、工作区（含暂存区）也没有这些文档的未提交
-//   修改（否则退出码 1）。行号不参与判断。
-//   通过后只在批次目录写 reconcile.json；同一工作稿摘要与同一 SHA 重复执行时重用已有
-//   reconcile.json。验证或提交核对失败时绝不覆盖已有的
-//   reconcile.json。
-
-/**
- * T010：读取固定指针对账（reconcile [+ --commit <sha>]；不再接受 --pointer）。
- *
- * 退出码（contracts/review-evidence-cli.md）：
- *   0 = 对账通过，批次目录写入 reconcile.json（重复同输入重用）；
- *   1 = 指针不合约定、工作稿验证未通过、提交不是单父提交、必改文档不在差异、
- *       无必改项却带 --commit 或目标文档已有新差异（不写/不覆盖 reconcile.json）；
- *   2 = 输入或 git 读取失败，例如批次结构缺失、SHA 无法解析、目标不是 git 仓库。
- *
- * @param {object} input
- * @param {string} [input.startDirectory] 命令启动目录（默认 process.cwd()）。
- * @param {string} [input.commit] 对账技能的落地提交（--commit；有必改项时必填）。
- * @returns {Promise<object>} { exitCode, summary?, reconcilePath?,
- *           reused?, commit?, parent?,
- *           hasRequiredChanges?, noNewDiffVerified?, required?,
- *           record? }。
- */
 export async function reconcileFromStartDirectory({ startDirectory = process.cwd(), commit } = {}) {
   const fail = (exitCode, reason, extra = {}) => ({
     exitCode,
@@ -480,9 +362,6 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
     ...extra,
   });
 
-  // 1) 目标 git 仓库与固定指针：只从命令启动目录定位（不回落到其他仓库），读取
-  //    .wenlab/review-pointer.json。不是 git 工作树 → 退出码 2；指针不合约定 →
-  //    退出码 1。都不写批次目录。
   const start = path.resolve(String(startDirectory ?? process.cwd()));
   const located = await locateWorktreeRoot(start);
   if (!located.inGit || !located.root) {
@@ -496,7 +375,6 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
   const batchDir = path.join(outputDir, OUTPUT_BATCH_DIR);
   const draftPath = path.join(outputDir, OUTPUT_WORK_NAME);
 
-  // 2) 批次结构：original.md / 审阅上下文缺失或不可解析 → 退出码 2。
   let originalBytes;
   try {
     originalBytes = await readOutputFile({ outputDir, name: OUTPUT_ORIGINAL_NAME });
@@ -516,7 +394,6 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
     return fail(2, `输出目录缺少或无法解析审阅上下文：${outputDir}`);
   }
 
-  // 3) 工作稿只读校验：未通过 → 退出码 1；结构错误 → 退出码 2。都不写 reconcile.json。
   const draftValidation = await validateWorkingDraft({ draft: draftPath });
   if (draftValidation.exitCode !== 0) {
     return fail(
@@ -543,7 +420,6 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
   }
   const items = scanned.items;
 
-  // 4) 目标 git 仓库：context 的 repoRoot 字段优先；否则从批次目录向上定位。
   const explicit = explicitRepoPathFromContext(contextData);
   let repoRoot;
   if (explicit !== "") {
@@ -560,8 +436,6 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
     repoRoot = repoLocated.root;
   }
 
-  // 5) 复核 commit SHA：审阅上下文必须提供且可在目标仓库解析（否则退出码 2）。
-  //    target.auditedVersion.commit（测试夹具）与 reviewCommit（capture 写入）都要认。
   const contextTarget = contextData.target;
   const given = firstNonEmptyString(
     contextTarget?.auditedVersion?.commit,
@@ -577,11 +451,9 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
     );
   }
 
-  // 6) 条目处置与必改判定（行号不参与判断；误报与漏报只看人工复核）。
   const decisions = items.map((item) => {
     const reviewRaw = fieldValue(item, "人工复核").trim();
     const noteRaw = fieldValue(item, "人工说明").trim();
-    // 占位/空的「人工说明」只是填写提示，不表达暂缓或重复；真正填写内容才判信号。
     const noteSignal = isUnfilledPlaceholder(noteRaw) ? null : noteSignalsAction(noteRaw);
     const typography = /纯排版|排版/.test(noteRaw);
     const document = extractDocumentPath(fieldValue(item, "位置"), repoRoot);
@@ -615,7 +487,6 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
   const requiredDecisions = decisions.filter((decision) => decision.required);
   const hasRequiredChanges = requiredDecisions.length > 0;
 
-  // 7) 必改项判定与 Git 核对（FR-013 / FR-014）。
   const commitRef = typeof commit === "string" ? commit.trim() : "";
   let commitSha;
   let parentSha;
@@ -696,14 +567,6 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
     noNewDiffVerified = true;
   }
 
-  // 8) 已有 reconcile.json 只读守卫（FR-014/FR-028，data-model「对账证据」：
-  //    创建后不改写、重跑使用新的批次目录）：
-  //    - 同一工作稿摘要与同一 SHA 重复执行时复用已有 reconcile.json（退出码 0，
-  //      reused: true，不覆写文件、事件数不增）；
-  //    - 已有合法对账证据（非空 commit 或已记录对账证据）但本次 workDigest 或
-  //      commitSha 与已有记录不一致 → 拒绝覆盖（退出码 1），原 reconcile.json 已
-  //      绑定原 commit SHA，重新对账须使用新的批次目录；
-  //    - 已有 reconcile.json 但内容损坏不可解析为 JSON → 退出码 2，保留原文件不覆盖。
   const existingReconcileState = await readExistingReconcileState(outputDir);
   if (existingReconcileState.status === "corrupted") {
     return fail(
@@ -750,8 +613,6 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
   const now = new Date().toISOString();
   const runId = "run";
 
-  // 9) 组装对账证据（reconcile.json）。条目复核以 work.md 为准，这里只保留
-  //     无法从 original.md / work.md 对照得到的绑定事实。
   const reconcileRecord = {
     schema: RECONCILE_SCHEMA,
     runId,
@@ -793,10 +654,6 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
   };
 }
 
-/**
- * 把对账结果格式化为可定位的诊断文本（供命令入口输出，不写文件）。
- * 退出码 2 转由命令入口输出到 stderr。
- */
 export function formatReconcileCLIResult(result) {
   if (result.summary?.reason) {
     const lines = [`reconcile: ${result.summary.reason}`];

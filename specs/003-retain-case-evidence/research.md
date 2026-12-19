@@ -40,7 +40,7 @@
 
 - **决定**　审阅技能在对账前写三份文件。
   `audit-input.md` 放在输出目录根，标题为「审阅报告汇总」，记录范围、文章分类、适用规范、执行状态和其他过程数据，并链接 `batch/work.md`，不重列问题全文。
-  `capture` 把复核 SHA 与上下文写入同一份汇总的「审阅上下文」。
+  `capture` 把复核 SHA 与上下文写入同一份汇总的「执行记录」。
   `batch/original.md` 是内容质量问题的原始快照。`batch/work.md` 是只含这些问题的人工稿。
   对账不生成这两份，也不再生成 `report.md`、`review-summary.md` 或 `trace.md`。
   它只往 `batch/` 追加 `reconcile.json`。条目改写前后以原始快照和工作稿对照为准。

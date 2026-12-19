@@ -15,12 +15,9 @@ function terminateProcess(child) {
   }
   try {
     child.kill("SIGKILL");
-  } catch {
-    // The process may already have exited.
-  }
+  } catch {}
 }
 
-/** Run a Git or any short-lived command with only Node.js built-ins. */
 async function runGit({ command, args = [], timeoutSeconds = 30, cwd } = {}) {
   return await new Promise((resolve, reject) => {
     let settled = false;
@@ -74,14 +71,6 @@ async function runGit({ command, args = [], timeoutSeconds = 30, cwd } = {}) {
   });
 }
 
-/**
- * Locate the Git work tree containing a directory.
- *
- * Returns `{ git, inGit, root }` where `root` is the resolved top-level
- * directory when the scope is inside a work tree and `null` otherwise.
- * `runProcess` may be injected to route through a runtime or profiler; it must
- * accept the same options shape and return `{ exitCode, stdout, stderr, timedOut }`.
- */
 export async function locateWorktreeRoot(
   scopeDirectory,
   { git = "git", runProcess = runGit, cwd, timeoutSeconds = 30 } = {}
@@ -101,12 +90,10 @@ export async function locateWorktreeRoot(
   };
 }
 
-/** Resolve the effective document root for a scope directory. */
 export function effectiveRoot(scopeDirectory, located) {
   return located.inGit ? located.root : path.resolve(scopeDirectory);
 }
 
-/** Throw when a scope lies outside its resolved document root. */
 export function assertInsideWorktree(scope, docRoot) {
   const relative = path.relative(docRoot, scope);
   if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
@@ -114,7 +101,6 @@ export function assertInsideWorktree(scope, docRoot) {
   }
 }
 
-/** Compare two resolved paths, case-insensitively on Windows. */
 export function sameResolvedPath(left, right) {
   const a = path.resolve(left).replace(/[\\/]+$/, "");
   const b = path.resolve(right).replace(/[\\/]+$/, "");

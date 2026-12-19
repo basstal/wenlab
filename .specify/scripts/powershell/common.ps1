@@ -1,14 +1,8 @@
 #!/usr/bin/env pwsh
-# Common PowerShell functions analogous to common.sh
 
-
-# Find repository root by searching upward for .specify directory
-# This is the primary marker for spec-kit projects
 function Find-SpecifyRoot {
     param([string]$StartDir = (Get-Location).Path)
 
-    # Normalize to absolute path to prevent issues with relative paths
-    # Use -LiteralPath to handle paths with wildcard characters ([, ], *, ?)
     $resolved = Resolve-Path -LiteralPath $StartDir -ErrorAction SilentlyContinue
     $current = if ($resolved) { $resolved.Path } else { $null }
     if (-not $current) { return $null }
@@ -25,44 +19,19 @@ function Find-SpecifyRoot {
     }
 }
 
-# Resolve an explicit SPECIFY_INIT_DIR project override (the directory that
-# *contains* .specify/), for non-interactive / CI use -- e.g. running a Spec Kit
-# command against a member project from a monorepo root without cd.
-#
-# Precondition: $env:SPECIFY_INIT_DIR is set. Returns the validated project root,
-# or writes an error and exits 1 unless -ReturnNullOnError is set. Strict by
-# design: the path must exist and
-# contain .specify/, with no silent fallback. (An empty string is falsy, so the
-# caller's `if ($env:SPECIFY_INIT_DIR)` guard treats empty as unset.)
-#
-# This is the single resolver: bundled extensions inherit it by sourcing core
-# (e.g. the git extension's create-new-feature-branch) rather than duplicating it.
 function Resolve-SpecifyInitDir {
     param([switch]$ReturnNullOnError)
 
     $initDir = $env:SPECIFY_INIT_DIR
-    # Normalize: relative paths resolve against the current directory.
     if (-not [System.IO.Path]::IsPathRooted($initDir)) {
         $initDir = Join-Path (Get-Location).Path $initDir
     }
     $resolved = Resolve-Path -LiteralPath $initDir -ErrorAction SilentlyContinue
-    # Resolve-Path also succeeds for files, so check the resolved path is a
-    # directory; otherwise a file value would slip through to the less accurate
-    # "not a Spec Kit project" error below.
     if (-not $resolved -or -not (Test-Path -LiteralPath $resolved.Path -PathType Container)) {
         [Console]::Error.WriteLine("ERROR: SPECIFY_INIT_DIR does not point to an existing directory: $($env:SPECIFY_INIT_DIR)")
         if ($ReturnNullOnError) { return $null }
         exit 1
     }
-    # Resolve-Path echoes back any trailing separator from the input; trim it so
-    # the returned root matches the bash resolver, whose `cd && pwd` never yields
-    # one. TrimEnd (not [Path]::TrimEndingDirectorySeparator, which is .NET Core
-    # only) keeps this working on Windows PowerShell 5.1 / .NET Framework, as
-    # Get-FeaturePathsEnv already does below. Unlike a bare TrimEnd, the
-    # GetPathRoot check preserves a path that *is* its own root ('C:\' must not
-    # become 'C:', which every later API re-resolves against the current
-    # directory instead of the drive root). No-op on a path with no trailing
-    # separator.
     $initRoot = $resolved.Path.TrimEnd('/', '\')
     if ($initRoot.Length -lt [System.IO.Path]::GetPathRoot($resolved.Path).Length) {
         $initRoot = $resolved.Path
@@ -75,51 +44,35 @@ function Resolve-SpecifyInitDir {
     return $initRoot
 }
 
-# Get repository root, prioritizing .specify directory
-# This prevents using a parent repository when spec-kit is initialized in a subdirectory
 function Get-RepoRoot {
     param([switch]$ReturnNullOnError)
 
-    # Explicit project override wins (see Resolve-SpecifyInitDir).
     if ($env:SPECIFY_INIT_DIR) {
         return (Resolve-SpecifyInitDir -ReturnNullOnError:$ReturnNullOnError)
     }
 
-    # First, look for .specify directory (spec-kit's own marker)
     $specifyRoot = Find-SpecifyRoot
     if ($specifyRoot) {
         return $specifyRoot
     }
 
-    # Final fallback to script location
-    # Use -LiteralPath to handle paths with wildcard characters
     return (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "../../..")).Path
 }
 
 function Get-CurrentBranch {
-    # Return feature name from explicit state only.
-    # Feature state is set by SPECIFY_FEATURE (from create-new-feature or
-    # the git extension) or implicitly via .specify/feature.json.
     if ($env:SPECIFY_FEATURE) {
         return $env:SPECIFY_FEATURE
     }
 
-    # No explicit feature set - return empty to signal "unknown".
     return ""
 }
 
-
-
-# Persist a feature_directory value to .specify/feature.json.
-# Writes only when the file is missing or the value differs from what's stored.
 function Save-FeatureJson {
     param(
         [Parameter(Mandatory = $true)][string]$RepoRoot,
         [Parameter(Mandatory = $true)][string]$FeatureDirectory
     )
 
-    # Strip repo root prefix if the value is absolute and under repo root.
-    # Use case-insensitive comparison on Windows only (case-sensitive filesystems elsewhere).
     $prefix = $RepoRoot + [System.IO.Path]::DirectorySeparatorChar
     if ($null -ne $IsWindows) { $onWin = $IsWindows } else { $onWin = $true }
     if ($onWin) {
@@ -133,7 +86,6 @@ function Save-FeatureJson {
 
     $fjPath = Join-Path (Join-Path $RepoRoot '.specify') 'feature.json'
 
-    # Read current value and skip write when unchanged
     if (Test-Path -LiteralPath $fjPath -PathType Leaf) {
         try {
             $raw = [System.IO.File]::ReadAllText($fjPath, [System.Text.Encoding]::UTF8)
@@ -142,54 +94,37 @@ function Save-FeatureJson {
                 return
             }
         } catch {
-            # File is corrupt or unreadable - overwrite it
         }
     }
 
-    # Ensure .specify/ directory exists
     $specifyDir = Join-Path $RepoRoot '.specify'
     if (-not (Test-Path -LiteralPath $specifyDir -PathType Container)) {
         New-Item -ItemType Directory -Path $specifyDir -Force | Out-Null
     }
 
-    # Write feature.json
     $json = @{ feature_directory = $FeatureDirectory } | ConvertTo-Json -Compress
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($fjPath, $json, $utf8NoBom)
 }
 
 function Get-FeaturePathsEnv {
-    # Read-only callers (e.g. check-prerequisites.ps1 -PathsOnly) pass -NoPersist
-    # so pure path resolution never writes .specify/feature.json, which would
-    # dirty the working tree or overwrite a pinned value (issue #3025).
     param(
         [switch]$NoPersist,
         [switch]$ReturnNullOnError
     )
 
-    # SPECIFY_FEATURE_NO_PERSIST is the environment-level equivalent of -NoPersist,
-    # letting an orchestrator (multi-agent runner, CI matrix) guarantee that no
-    # script invocation in the process tree writes .specify/feature.json, even
-    # scripts that don't pass -NoPersist themselves (#4128).
     $noPersist = [bool]$NoPersist -or $env:SPECIFY_FEATURE_NO_PERSIST -eq '1' -or $env:SPECIFY_FEATURE_NO_PERSIST -eq 'true'
 
     $repoRoot = Get-RepoRoot -ReturnNullOnError:$ReturnNullOnError
     if (-not $repoRoot) { return $null }
     $currentBranch = Get-CurrentBranch
 
-    # Resolve feature directory.  Priority:
-    #   1. SPECIFY_FEATURE_DIRECTORY env var (explicit override)
-    #   2. .specify/feature.json "feature_directory" key (persisted by specify command)
-    #   3. Error - no feature context available
     $featureJson = Join-Path $repoRoot '.specify/feature.json'
     if ($env:SPECIFY_FEATURE_DIRECTORY) {
         $featureDir = $env:SPECIFY_FEATURE_DIRECTORY
-        # Normalize relative paths to absolute under repo root
         if (-not [System.IO.Path]::IsPathRooted($featureDir)) {
             $featureDir = Join-Path $repoRoot $featureDir
         }
-        # Persist to feature.json so future sessions without the env var still
-        # work - unless the caller opted out for read-only resolution (#3025).
         if (-not $noPersist) {
             Save-FeatureJson -RepoRoot $repoRoot -FeatureDirectory $env:SPECIFY_FEATURE_DIRECTORY
         }
@@ -204,7 +139,6 @@ function Get-FeaturePathsEnv {
         }
         if ($featureConfig.feature_directory) {
             $featureDir = $featureConfig.feature_directory
-            # Normalize relative paths to absolute under repo root
             if (-not [System.IO.Path]::IsPathRooted($featureDir)) {
                 $featureDir = Join-Path $repoRoot $featureDir
             }
@@ -219,13 +153,7 @@ function Get-FeaturePathsEnv {
         exit 1
     }
 
-    # When no branch context exists (no SPECIFY_FEATURE, feature resolved via
-    # SPECIFY_FEATURE_DIRECTORY or feature.json), fall back to the feature
-    # directory basename so CURRENT_BRANCH is a usable identifier rather than
-    # an empty, misleading value (issue #3026).
     if (-not $currentBranch) {
-        # TrimEnd (not [Path]::TrimEndingDirectorySeparator, which is .NET Core
-        # only) keeps this working on Windows PowerShell 5.1 / .NET Framework.
         $featureDirTrimmed = $featureDir.TrimEnd('/', '\')
         $currentBranch = Split-Path -Leaf $featureDirTrimmed
     }
@@ -257,12 +185,6 @@ function Test-FileExists {
 
 function Test-DirHasFiles {
     param([string]$Path, [string]$Description)
-    # A directory counts as non-empty when Get-ChildItem returns any entry
-    # (files or subdirectories) -- matching the JSON contracts checks in
-    # check-prerequisites.ps1 / setup-tasks.ps1, and treating a directory whose
-    # only contents are subdirectories (e.g. contracts/v1/openapi.yaml) as
-    # non-empty like bash check_dir. Filtering out subdirectories would
-    # mis-report such a directory as empty.
     if ((Test-Path -LiteralPath $Path -PathType Container) -and (Get-ChildItem -LiteralPath $Path -ErrorAction SilentlyContinue | Select-Object -First 1)) {
         Write-Output "  [OK] $Description"
         return $true
@@ -324,11 +246,7 @@ function Format-SpecKitCommand {
     return "`$speckit$separator$name"
 }
 
-# Find a usable Python 3 executable (python3, python, or py -3).
-# Returns the command/arguments as an array, or $null if none found.
 function Get-Python3Command {
-    # SPECKIT_PYTHON_EXECUTABLE is the canonical override; SPECKIT_PYTHON is
-    # kept as a deprecated fallback (still used by update-agent-context.sh).
     $override = if ($env:SPECKIT_PYTHON_EXECUTABLE) { $env:SPECKIT_PYTHON_EXECUTABLE } else { $env:SPECKIT_PYTHON }
     if ($override -and (Get-Command $override -ErrorAction SilentlyContinue)) {
         $ver = & $override --version 2>&1
@@ -372,11 +290,6 @@ function Get-SortedExtensionIds {
     $registeredNames = @()
     $ranked = @()
     $registryFile = Join-Path $ExtensionsDir '.registry'
-    # Detect any filesystem entry at the registry path without following symlinks.
-    # Test-Path follows links and reports $false for a dangling symlink, so a
-    # broken .registry symlink would otherwise bypass this guard and let the
-    # directory scan below enable every on-disk extension. Enumerating the parent
-    # directory still observes a broken symlink as an entry.
     $registryEntry = Get-ChildItem -LiteralPath $ExtensionsDir -Force -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -eq '.registry' } |
         Select-Object -First 1
@@ -425,11 +338,6 @@ function Get-SortedExtensionIds {
     return $ranked | Sort-Object Priority, Id | ForEach-Object { $_.Id }
 }
 
-# Resolve a template name to a file path using the priority stack:
-#   1. .specify/templates/overrides/
-#   2. .specify/presets/<preset-id>/templates/ (sorted by priority from .registry)
-#   3. .specify/extensions/<ext-id>/templates/
-#   4. .specify/templates/ (core)
 function Resolve-Template {
     param(
         [Parameter(Mandatory=$true)][string]$TemplateName,
@@ -440,11 +348,9 @@ function Resolve-Template {
 
     $base = Join-Path $RepoRoot '.specify/templates'
 
-    # Priority 1: Project overrides
     $override = Join-Path $base "overrides/$TemplateName.md"
     if (Test-Path $override) { return $override }
 
-    # Priority 2: Installed presets (sorted by priority from .registry)
     $presetsDir = Join-Path $RepoRoot '.specify/presets'
     if (Test-Path $presetsDir) {
         $registryFile = Join-Path $presetsDir '.registry'
@@ -497,7 +403,6 @@ function Resolve-Template {
                 if (Test-Path $candidate) { return $candidate }
             }
         } else {
-            # Fallback: alphabetical directory order
             foreach ($preset in Get-ChildItem -Path $presetsDir -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '.*' } | Sort-Object Name) {
                 $candidate = Join-Path $preset.FullName "templates/$TemplateName.md"
                 if (Test-Path $candidate) { return $candidate }
@@ -507,7 +412,6 @@ function Resolve-Template {
         }
     }
 
-    # Priority 3: Extension-provided templates
     $extDir = Join-Path $RepoRoot '.specify/extensions'
     if (Test-Path $extDir) {
         foreach ($extensionId in Get-SortedExtensionIds -ExtensionsDir $extDir) {
@@ -519,16 +423,12 @@ function Resolve-Template {
         }
     }
 
-    # Priority 4: Core templates
     $core = Join-Path $base "$TemplateName.md"
     if (Test-Path $core) { return $core }
 
     return $null
 }
 
-# Resolve a template name to composed content using composition strategies.
-# Reads strategy metadata from preset manifests and composes content
-# from multiple layers using prepend, append, or wrap strategies.
 function Resolve-TemplateContent {
     param(
         [Parameter(Mandatory=$true)][string]$TemplateName,
@@ -541,11 +441,9 @@ function Resolve-TemplateContent {
 
     $base = Join-Path $RepoRoot '.specify/templates'
 
-    # Collect all layers (highest priority first)
     $layerPaths = @()
     $layerStrategies = @()
 
-    # Priority 1: Project overrides (always "replace")
     $override = Join-Path $base "overrides/$TemplateName.md"
     if (Test-Path $override) {
         return [System.IO.File]::ReadAllText(
@@ -556,7 +454,6 @@ function Resolve-TemplateContent {
 
     $effectiveBaseFound = $false
 
-    # Priority 2: Installed presets (sorted by priority from .registry)
     $presetsDir = Join-Path $RepoRoot '.specify/presets'
     if (Test-Path $presetsDir) {
         $registryFile = Join-Path $presetsDir '.registry'
@@ -610,7 +507,6 @@ function Resolve-TemplateContent {
 
         $pyCmd = @(Get-Python3Command)
         foreach ($presetId in $sortedPresets) {
-                # Read strategy and file path from preset manifest
                 $strategy = 'replace'
                 $manifestFilePath = ''
                 $manifestDeclared = $false
@@ -620,7 +516,6 @@ function Resolve-TemplateContent {
                 }
                 if (Test-Path $manifest) {
                     try {
-                        # Use Python to parse YAML manifest for strategy and file path
                         $pyArgs = if ($pyCmd.Count -gt 1) { $pyCmd[1..($pyCmd.Count-1)] } else { @() }
                         $pyStderrFile = [System.IO.Path]::GetTempFileName()
                         $stratResult = & $pyCmd[0] @pyArgs -c @"
@@ -696,10 +591,8 @@ except Exception as exc:
                         throw
                     }
                 }
-                # Try manifest file path first, then convention path
                 $candidate = $null
                 if ($manifestFilePath) {
-                    # Reject absolute paths and parent traversal
                     if ([System.IO.Path]::IsPathRooted($manifestFilePath) -or $manifestFilePath -match '\.\.[\\/]') {
                         $manifestFilePath = ''
                     }
@@ -727,7 +620,6 @@ except Exception as exc:
             }
     }
 
-    # Priority 3: Extension-provided templates (always "replace")
     $extDir = Join-Path $RepoRoot '.specify/extensions'
     if (-not $effectiveBaseFound -and (Test-Path $extDir)) {
         foreach ($extensionId in Get-SortedExtensionIds -ExtensionsDir $extDir) {
@@ -744,7 +636,6 @@ except Exception as exc:
         }
     }
 
-    # Priority 4: Core templates (always "replace")
     $core = Join-Path $base "$TemplateName.md"
     if (-not $effectiveBaseFound -and (Test-Path $core)) {
         $layerPaths += $core
@@ -753,13 +644,10 @@ except Exception as exc:
 
     if ($layerPaths.Count -eq 0) { return $null }
 
-    # If the top (highest-priority) layer is replace, it wins entirely --
-    # lower layers are irrelevant regardless of their strategies.
     if ($layerStrategies[0] -eq 'replace') {
         return [System.IO.File]::ReadAllText($layerPaths[0], [System.Text.Encoding]::UTF8)
     }
 
-    # Check if any layer uses a non-replace strategy
     $hasComposition = $false
     foreach ($s in $layerStrategies) {
         if ($s -ne 'replace') { $hasComposition = $true; break }
@@ -769,8 +657,6 @@ except Exception as exc:
         return [System.IO.File]::ReadAllText($layerPaths[0], [System.Text.Encoding]::UTF8)
     }
 
-    # Find the effective base: scan from highest priority (index 0) downward
-    # to find the nearest replace layer. Only compose layers above that base.
     $baseIdx = -1
     for ($i = 0; $i -lt $layerPaths.Count; $i++) {
         if ($layerStrategies[$i] -eq 'replace') {

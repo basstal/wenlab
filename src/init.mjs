@@ -12,19 +12,8 @@ const AUDIT_OUTPUT_RULE = "wenlab-docs-audit/";
 const GITIGNORE_RULES = [REVIEW_POINTER_RULE, AUDIT_OUTPUT_RULE];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// Init 唯一源模板为本仓库 `.wenlab/`，不再读取 `templates/init/`。
 const templateDirectory = path.join(here, "..", ".wenlab");
 
-/**
- * Place one initialization product under `.wenlab`.
- *
- * Existing regular files are preserved byte-for-byte; a directory occupying a
- * product path is reported as a failure of that item so a later run can retry.
- * Before copying, the single source in this repo's `.wenlab/` must exist as a
- * regular readable file; otherwise that item fails without creating anything
- * and a later run can retry once the template is provided at that path.
- * Returns `{ status: "created" | "preserved" | "failed", label, reason? }`.
- */
 function placeProduct(settingsDirectory, name) {
   const target = path.join(settingsDirectory, name);
   const label = `.wenlab/${name}`;
@@ -70,7 +59,6 @@ function placeProduct(settingsDirectory, name) {
     };
   }
   try {
-    // Exclusive copy: never overwrite a file created concurrently.
     fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
     return { status: "created", label };
   } catch (error) {
@@ -79,25 +67,13 @@ function placeProduct(settingsDirectory, name) {
         if (fs.statSync(target).isDirectory()) {
           return { status: "failed", label, reason: `${label} 位置已被目录占用` };
         }
-      } catch {
-        // The target disappeared or cannot be read; treat as preserved below.
-      }
+      } catch {}
       return { status: "preserved", label };
     }
     return { status: "failed", label, reason: `${label} 写入失败: ${error.message}` };
   }
 }
 
-/**
- * Ensure `.wenlab/.gitignore` carries the review pointer and audit output rules.
- *
- * A missing file is created with the required rules; an existing file only ever
- * gets missing rules appended and its original bytes are never rewritten, so
- * other rules stay byte-for-byte identical. When every required rule is already
- * present on its own line, nothing is appended. A directory occupying the
- * ignore path is reported as a failure without touching it.
- * Returns `{ status: "created" | "appended" | "preserved" | "failed", label, reason?, added? }`.
- */
 function ensureReviewPointerIgnore(settingsDirectory) {
   const target = path.join(settingsDirectory, GITIGNORE_NAME);
   const label = `.wenlab/${GITIGNORE_NAME}`;
@@ -208,7 +184,6 @@ async function main() {
     console.error(`失败: ${item.reason}`);
   }
 
-  // 忽略指针与审阅输出目录：尽力而为，失败只警告，不阻塞常规产物初始化。
   const ignoreResult = ensureReviewPointerIgnore(settingsDirectory);
   const ignoreSummary = GITIGNORE_RULES.join("、");
   if (ignoreResult.status === "created") {

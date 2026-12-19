@@ -29,7 +29,6 @@ export async function resolveAuditConfiguration(source, request) {
       files.add(plugin);
     }
   }
-  // Record EditorConfig inputs as well as the resolved effective options.
   for (let directory = path.dirname(source); ; directory = path.dirname(directory)) {
     const editorConfig = path.join(directory, ".editorconfig");
     try {

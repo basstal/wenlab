@@ -90,9 +90,6 @@ try {
   );
   console.log("PASS: real Vale applies brand rules without over-correcting Chinese words");
 
-  // Numbers inside link addresses are identifiers, not quantities: the
-  // ThousandsSeparator rule must never report or reformat them, so a format
-  // pass cannot turn DOI digits like 037401 into 037,401.
   const thousandsDocument = path.join(project, "thousands-separator.md");
   await writeFile(
     thousandsDocument,
@@ -157,10 +154,6 @@ try {
     "Vale should pass when numbers only appear inside link addresses or are already formatted"
   );
   console.log("PASS: real Vale passes numbers inside link addresses");
-  // Half-width parentheses only need to become full-width when both of the
-  // immediately adjacent characters are Han or full-width (a Chinese
-  // annotation). Formulas, pure-English identifiers, LaTeX math delimiters
-  // (`\(...\)`), inline code and Markdown link destinations keep half-width.
   const parenAnnotation = path.join(project, "parentheses-annotation.md");
   await writeFile(
     parenAnnotation,
@@ -221,8 +214,6 @@ try {
     "Vale must not flag formulas, English identifiers, LaTeX delimiters, or link destinations"
   );
   console.log("PASS: real Vale keeps formulas and English parentheses half-width");
-  // AbsolutePaths was removed from format-quality checks; absolute path
-  // usage is now reviewed in the semantic content/editorial pass, not by Vale.
   const pathDocument = path.join(project, "paths.md");
   await writeFile(
     pathDocument,
@@ -255,8 +246,6 @@ try {
   );
   console.log("PASS: absolute paths are no longer reported by the format-quality Gate");
 
-  // AbsolutePaths removed from format quality: root-relative links no longer
-  // fail through Vale. Their target existence is still checked by lychee.
   const rootLinkProject = path.join(project, "root-link");
   await writeFile(path.join(rootLinkProject, "docs", "guide.md"), "# 1. Guide\n\nText.\n");
   await writeFile(
@@ -413,8 +402,6 @@ try {
   assertEqual(md026.length, 5, "MD026 should report five pause marks and allow ！ and ？");
   console.log("PASS: real rumdl reports structure and CJK heading punctuation");
 
-  // MD025 and MD041 stay off: untitled lead paragraphs and multiple H1 sections
-  // are allowed. Headings do not need a numeric prefix.
   const headingRulesGood = path.join(project, "heading-rules-good.md");
   await writeFile(
     headingRulesGood,
@@ -651,8 +638,6 @@ try {
     }
     await new Promise((resolve) => server.close(resolve));
   }
-  // 段落行机械拆行：真实工具下，超长段落行经 LocalGate 拆行检查报 FAIL 并给出建议；
-  // 表格行、代码块与已拆好的段落行不报。应用机械拆行建议后再次审计应通过。
   const wrapCase = path.join(project, "linewrap-case");
   await fs.mkdir(wrapCase, { recursive: true });
   const longText =

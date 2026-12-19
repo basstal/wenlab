@@ -141,9 +141,7 @@ function terminateProcess(child) {
   }
   try {
     child.kill("SIGKILL");
-  } catch {
-    // The process may already have exited.
-  }
+  } catch {}
 }
 
 export async function runProcessReal({

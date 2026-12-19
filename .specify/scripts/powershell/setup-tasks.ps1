@@ -10,8 +10,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Help wins over unknown-argument validation to match the Bash/Python
-# variants, which stop at --help and exit 0.
 if ($Help) {
     Write-Output "Usage: setup-tasks.ps1 [-Json] [-Help]"
     exit 0
@@ -22,10 +20,8 @@ if ($RemainingArgs.Count -gt 0) {
     exit 1
 }
 
-# Source common functions
 . "$PSScriptRoot/common.ps1"
 
-# Get feature paths
 $paths = Get-FeaturePathsEnv -ReturnNullOnError
 if (-not $paths) {
     [Console]::Error.WriteLine("ERROR: Failed to resolve feature paths")
@@ -46,7 +42,6 @@ if (-not (Test-Path -LiteralPath $paths.FEATURE_SPEC -PathType Leaf)) {
     exit 1
 }
 
-# Build available docs list
 $docs = @()
 if (Test-Path -LiteralPath $paths.RESEARCH) { $docs += 'research.md' }
 if (Test-Path -LiteralPath $paths.DATA_MODEL) { $docs += 'data-model.md' }
@@ -55,7 +50,6 @@ if ((Test-Path -LiteralPath $paths.CONTRACTS_DIR) -and (Get-ChildItem -LiteralPa
 }
 if (Test-Path -LiteralPath $paths.QUICKSTART) { $docs += 'quickstart.md' }
 
-# Resolve tasks template through override stack
 $tasksTemplate = Resolve-Template -TemplateName 'tasks-template' -RepoRoot $paths.REPO_ROOT
 $tasksTemplateContent = Resolve-TemplateContent -TemplateName 'tasks-template' -RepoRoot $paths.REPO_ROOT
 if ($null -eq $tasksTemplateContent) {
@@ -69,7 +63,6 @@ if ($tasksTemplate -and (Test-Path -LiteralPath $tasksTemplate -PathType Leaf)) 
     $tasksTemplate = ''
 }
 
-# Output results
 if ($Json) {
     [PSCustomObject]@{
         FEATURE_DIR    = $paths.FEATURE_DIR
@@ -81,11 +74,6 @@ if ($Json) {
     Write-Output "FEATURE_DIR: $($paths.FEATURE_DIR)"
     Write-Output "TASKS_TEMPLATE: $(if ($tasksTemplate) { $tasksTemplate } else { 'not found' })"
     Write-Output "AVAILABLE_DOCS:"
-    # These helpers report their line with Write-Output and ALSO return a
-    # bool, both on the Success stream, so 'Out-Null' discarded the report
-    # line along with the return value and left AVAILABLE_DOCS empty. Drop
-    # only the boolean so the per-document lines reach stdout like the
-    # bash and Python twins.
     Test-FileExists -Path $paths.RESEARCH -Description 'research.md' | Where-Object { $_ -isnot [bool] }
     Test-FileExists -Path $paths.DATA_MODEL -Description 'data-model.md' | Where-Object { $_ -isnot [bool] }
     Test-DirHasFiles -Path $paths.CONTRACTS_DIR -Description 'contracts/' | Where-Object { $_ -isnot [bool] }

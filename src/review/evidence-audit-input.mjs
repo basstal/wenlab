@@ -1,11 +1,6 @@
-// src/review/evidence-audit-input.mjs — 审阅报告汇总中的可解析上下文。
-//
-// audit-input.md 同时给人阅读范围与结论，并给工具读取复核 SHA、仓库根、
-// 模型来源、审阅文档和条目登记。capture 把 --context 与复核 SHA 写入
-// 「## 审阅上下文」。旧批次若仍有 batch/context.json，读取方可回退。
-
 import { OUTPUT_AUDIT_INPUT_NAME, OUTPUT_CONTEXT_NAME, readOutputFile } from "./evidence-store.mjs";
 
+export const AUDIT_RECORD_HEADING = "## 执行记录";
 export const AUDIT_CONTEXT_HEADING = "## 审阅上下文";
 
 const FIELD_RE = /^-\s+([^：:]+)[：:]\s*(.*)$/u;
@@ -91,41 +86,6 @@ function parseTable(lines) {
   return rows;
 }
 
-function documentsFromContext(contextData) {
-  const documents = [];
-  const push = (entry) => {
-    if (typeof entry === "string" && entry.trim() !== "") {
-      documents.push({ document: entry.trim().replace(/\\/g, "/") });
-      return;
-    }
-    if (entry !== null && typeof entry === "object" && typeof entry.document === "string") {
-      documents.push({
-        document: entry.document.trim().replace(/\\/g, "/"),
-        articleType: entry.articleType ?? "",
-        L1: Array.isArray(entry.L1) ? entry.L1 : entry.L1 ? [entry.L1] : [],
-        L2: entry.L2 ?? "",
-        L3: entry.L3 ?? "",
-      });
-    }
-  };
-  if (Array.isArray(contextData?.documents)) {
-    for (const entry of contextData.documents) {
-      push(entry);
-    }
-  }
-  if (typeof contextData?.target?.document === "string") {
-    push(contextData.target.document);
-  }
-  const seen = new Set();
-  return documents.filter((entry) => {
-    if (entry.document === "" || seen.has(entry.document)) {
-      return false;
-    }
-    seen.add(entry.document);
-    return true;
-  });
-}
-
 function itemsFromContext(contextData) {
   if (!Array.isArray(contextData?.items)) {
     return [];
@@ -139,61 +99,127 @@ function itemsFromContext(contextData) {
     }));
 }
 
-/** 把上下文对象写成 audit-input.md 中的「## 审阅上下文」节。 */
-export function renderAuditContextSection(contextData) {
-  const documents = documentsFromContext(contextData);
-  const items = itemsFromContext(contextData);
-  const runtimeModel =
-    typeof contextData?.models?.runtime?.model === "string"
-      ? contextData.models.runtime.model.trim()
-      : "";
-  const runtimeThinking =
-    typeof contextData?.models?.runtime?.thinking === "string"
-      ? contextData.models.runtime.thinking.trim()
-      : "";
-  const demoItemId =
-    typeof contextData?.fixture?.demoItemId === "string"
-      ? contextData.fixture.demoItemId.trim()
-      : "";
-  const lines = [
-    AUDIT_CONTEXT_HEADING,
-    "",
-    fieldLine("仓库根", contextData?.repoRoot ?? ""),
-    fieldLine(
-      "复核 SHA",
-      contextData?.reviewCommit ?? contextData?.target?.auditedVersion?.commit ?? ""
-    ),
-    fieldLine("工作稿格式版本", contextData?.workFormatVersion ?? ""),
-    fieldLine("模型来源", runtimeModel),
-    fieldLine("思考强度", runtimeThinking),
-    fieldLine("演示条目标识", demoItemId),
-    "",
-    "### 审阅文档",
-    "",
-    "| 文档 | 文章类型 | L1 | L2 | L3 |",
-    "| --- | --- | --- | --- | --- |",
-  ];
-  if (documents.length === 0) {
-    lines.push("| 无 | 无 | 无 | 无 | 无 |");
-  } else {
-    for (const entry of documents) {
-      const l1 = Array.isArray(entry.L1) && entry.L1.length > 0 ? entry.L1.join("、") : "无";
-      lines.push(
-        `| \`${entry.document}\` | ${entry.articleType || "无"} | ${l1} | ${entry.L2 || "无"} | ${
-          entry.L3 || "无"
-        } |`
-      );
+function runtimeModelOf(contextData) {
+  return typeof contextData?.models?.runtime?.model === "string"
+    ? contextData.models.runtime.model.trim()
+    : "";
+}
+
+function runtimeThinkingOf(contextData) {
+  return typeof contextData?.models?.runtime?.thinking === "string"
+    ? contextData.models.runtime.thinking.trim()
+    : "";
+}
+
+function demoItemIdOf(contextData) {
+  return typeof contextData?.fixture?.demoItemId === "string"
+    ? contextData.fixture.demoItemId.trim()
+    : "";
+}
+
+function reviewCommitOf(contextData) {
+  return contextData?.reviewCommit ?? contextData?.target?.auditedVersion?.commit ?? "";
+}
+
+function renderItemRegistry(items) {
+  const lines = ["### 条目登记", "", "| 条目标识 | 模型来源 | 思考强度 |", "| --- | --- | --- |"];
+  for (const entry of items) {
+    lines.push(
+      `| \`${entry.itemId || "无"}\` | ${entry.modelSource || "无"} | ${entry.thinking || "无"} |`
+    );
+  }
+  return lines;
+}
+
+function fieldLabelOf(line) {
+  const match = String(line ?? "")
+    .trim()
+    .match(FIELD_RE);
+  return match ? match[1].trim() : "";
+}
+
+function upsertField(sectionLines, label, value, { overwrite = true } = {}) {
+  const nextLine = fieldLine(label, value);
+  const index = sectionLines.findIndex((line) => fieldLabelOf(line) === label);
+  if (index >= 0) {
+    if (overwrite) {
+      sectionLines[index] = nextLine;
+    }
+    return;
+  }
+  let insertAt = sectionLines.length;
+  for (let cursor = 0; cursor < sectionLines.length; cursor += 1) {
+    if (/^###\s+/u.test(sectionLines[cursor].trim())) {
+      insertAt = cursor;
+      break;
     }
   }
-  lines.push("", "### 条目登记", "", "| 条目标识 | 模型来源 | 思考强度 |", "| --- | --- | --- |");
-  if (items.length === 0) {
-    lines.push("| 无 | 无 | 无 |");
-  } else {
-    for (const entry of items) {
-      lines.push(
-        `| \`${entry.itemId || "无"}\` | ${entry.modelSource || "无"} | ${entry.thinking || "无"} |`
-      );
+  while (insertAt > 0 && sectionLines[insertAt - 1].trim() === "") {
+    insertAt -= 1;
+  }
+  sectionLines.splice(insertAt, 0, nextLine);
+}
+
+function replaceItemRegistry(sectionLines, items) {
+  const start = sectionLines.findIndex((line) => line.trim() === "### 条目登记");
+  if (start >= 0) {
+    let end = sectionLines.length;
+    for (let index = start + 1; index < sectionLines.length; index += 1) {
+      if (/^###\s+/u.test(sectionLines[index].trim())) {
+        end = index;
+        break;
+      }
     }
+    sectionLines.splice(start, end - start);
+  }
+  if (items.length === 0) {
+    return;
+  }
+  while (sectionLines.length > 0 && sectionLines[sectionLines.length - 1].trim() === "") {
+    sectionLines.pop();
+  }
+  sectionLines.push("", ...renderItemRegistry(items));
+}
+
+function dropSection(lines, heading) {
+  const start = lines.findIndex((line) => line.trim() === heading);
+  if (start < 0) {
+    return lines;
+  }
+  let end = lines.length;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^##\s+/u.test(lines[index])) {
+      end = index;
+      break;
+    }
+  }
+  const next = [...lines.slice(0, start), ...lines.slice(end)];
+  while (next.length > 0 && next[next.length - 1].trim() === "") {
+    next.pop();
+  }
+  return next;
+}
+
+export function renderAuditContextSection(contextData) {
+  const items = itemsFromContext(contextData);
+  const runtimeThinking = runtimeThinkingOf(contextData);
+  const demoItemId = demoItemIdOf(contextData);
+  const lines = [
+    AUDIT_RECORD_HEADING,
+    "",
+    fieldLine("项目根目录", contextData?.repoRoot ?? ""),
+    fieldLine("复核 SHA", reviewCommitOf(contextData)),
+    fieldLine("工作稿格式版本", contextData?.workFormatVersion ?? ""),
+    fieldLine("模型来源", runtimeModelOf(contextData)),
+  ];
+  if (runtimeThinking !== "") {
+    lines.push(fieldLine("思考强度", runtimeThinking));
+  }
+  if (demoItemId !== "") {
+    lines.push(fieldLine("演示条目标识", demoItemId));
+  }
+  if (items.length > 0) {
+    lines.push("", ...renderItemRegistry(items));
   }
   lines.push("");
   return lines.join("\n");
@@ -203,17 +229,19 @@ function defaultAuditInput() {
   return ["# 审阅报告汇总", "", "- 结论：详见 [batch/work.md](batch/work.md)。", ""].join("\n");
 }
 
-/** 把上下文写入已有汇总；没有汇总时生成带标题和工作稿链接的最小文本。 */
 export function mergeAuditInputContext(existingText, contextData) {
-  const section = renderAuditContextSection(contextData);
   const source =
     typeof existingText === "string" && existingText.trim() !== ""
       ? existingText.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n")
       : defaultAuditInput();
-  const lines = source.split("\n");
-  const start = lines.findIndex((line) => line.trim() === AUDIT_CONTEXT_HEADING);
+  const lines = dropSection(source.split("\n"), AUDIT_CONTEXT_HEADING);
+  const items = itemsFromContext(contextData);
+  const runtimeModel = runtimeModelOf(contextData);
+  const runtimeThinking = runtimeThinkingOf(contextData);
+  const demoItemId = demoItemIdOf(contextData);
+  const start = lines.findIndex((line) => line.trim() === AUDIT_RECORD_HEADING);
   if (start < 0) {
-    return `${source.trimEnd()}\n\n${section}`;
+    return `${lines.join("\n").trimEnd()}\n\n${renderAuditContextSection(contextData)}`;
   }
   let end = lines.length;
   for (let index = start + 1; index < lines.length; index += 1) {
@@ -222,18 +250,43 @@ export function mergeAuditInputContext(existingText, contextData) {
       break;
     }
   }
-  const next = [
-    ...lines.slice(0, start),
-    ...section.trimEnd().split("\n"),
-    "",
-    ...lines.slice(end),
-  ];
+  const sectionLines = lines.slice(start + 1, end);
+  if (contextData?.repoRoot) {
+    upsertField(sectionLines, "项目根目录", contextData.repoRoot, { overwrite: false });
+  }
+  upsertField(sectionLines, "复核 SHA", reviewCommitOf(contextData));
+  upsertField(sectionLines, "工作稿格式版本", contextData?.workFormatVersion ?? "");
+  if (runtimeModel !== "") {
+    upsertField(sectionLines, "模型来源", runtimeModel, { overwrite: false });
+  }
+  if (runtimeThinking !== "") {
+    upsertField(sectionLines, "思考强度", runtimeThinking, { overwrite: false });
+  }
+  if (demoItemId !== "") {
+    upsertField(sectionLines, "演示条目标识", demoItemId);
+  }
+  replaceItemRegistry(sectionLines, items);
+  const next = [...lines.slice(0, start + 1), ...sectionLines, ...lines.slice(end)];
   return `${next.join("\n").trimEnd()}\n`;
 }
 
-/** 从 audit-input.md 还原工具使用的上下文对象；缺少「## 审阅上下文」时返回 null。 */
+function contextSectionBody(text) {
+  const recordBody = sectionBody(text, AUDIT_RECORD_HEADING);
+  const legacyBody = sectionBody(text, AUDIT_CONTEXT_HEADING);
+  if (recordBody !== null) {
+    const recordFields = parseLabeledFields(recordBody);
+    if ((recordFields.get("复核 SHA") ?? "") !== "") {
+      return recordBody;
+    }
+  }
+  if (legacyBody !== null) {
+    return legacyBody;
+  }
+  return recordBody;
+}
+
 export function parseAuditInputContext(text) {
-  const body = sectionBody(text, AUDIT_CONTEXT_HEADING);
+  const body = contextSectionBody(text);
   if (body === null) {
     return null;
   }
@@ -267,7 +320,7 @@ export function parseAuditInputContext(text) {
       thinking: row["思考强度"] === "无" ? "" : row["思考强度"],
     }));
   const reviewCommit = fields.get("复核 SHA") ?? "";
-  const repoRoot = fields.get("仓库根") ?? "";
+  const repoRoot = fields.get("项目根目录") || fields.get("仓库根") || "";
   const workFormatVersionRaw = fields.get("工作稿格式版本") ?? "";
   const runtimeModel = fields.get("模型来源") ?? "";
   const runtimeThinking = fields.get("思考强度") ?? "";
@@ -303,10 +356,6 @@ export function parseAuditInputContext(text) {
   return context;
 }
 
-/**
- * 读取批次上下文：优先 audit-input.md 的「## 审阅上下文」，
- * 旧批次没有该节时回退 batch/context.json。
- */
 export async function readBatchContext(outputDir) {
   const auditBytes = await readOutputFile({ outputDir, name: OUTPUT_AUDIT_INPUT_NAME });
   if (auditBytes !== null) {

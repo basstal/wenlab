@@ -1,4 +1,3 @@
-// Read-only Prettier checks from an explicit JSON inventory.
 import fs from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";

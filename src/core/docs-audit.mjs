@@ -430,9 +430,7 @@ function getValeErrorText(stderr) {
     if (parsed && Object.hasOwn(parsed, "Text")) {
       return `${parsed.Code} 第 ${parsed.Line} 行：${parsed.Text}`;
     }
-  } catch {
-    // Fall back to the raw message.
-  }
+  } catch {}
   if (text.length > 500) {
     text = `${text.slice(0, 500)}…`;
   }

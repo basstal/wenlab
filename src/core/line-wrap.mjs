@@ -1,36 +1,20 @@
-// src/core/line-wrap.mjs
-// 段落行机械拆行检查。
-// 找出超过最大宽度的段落行（非表格、非嵌入内容段），在句读、空格或中文字符边界
-// 机械拆成不超过最大宽度的多行，输出拆行建议。拆行位置确定性强、可复现，
-// 不拆分行内代码、Markdown 链接、裸 URL 与英文单词/标识符等不可拆分片段。
-
 export const LINE_WRAP_DEFAULT_MAX_WIDTH = 100;
 
-// 句子句读：断点优先放在其后
 const SENTENCE_FINAL = new Set(["。", "！", "？", "!", "?"]);
 const CLAUSE = new Set(["；", "，", "、", "：", ";", ",", ":"]);
 const CLOSING = new Set(["）", "】", "》", "」", "』", ")", "]", "}", " ", "\t"]);
 const CJK = /^[\u3400-\u4DBF\u4E00-\u9FFF]$/u;
 
 const ATOM_PATTERNS = [
-  // 行内代码跨段
   { re: /`{1,}[^`\n]*`{1,}/g, type: "code" },
-  // 图片或 Markdown 链接 [label](url)、[label][ref]
   { re: /!?\[[^\]]*\]\([^)\n]*\)/g, type: "link" },
   { re: /!?\[[^\]]*\]\[[^\]]*\]/g, type: "link" },
-  // 裸 URL
   { re: /https?:\/\/[^\s），。；：、！？）】》」』]+/g, type: "url" },
-  // 英文单词/标识符/路径片段（含数字、点、下划线、连字符、斜杠、#、%、+、-）
   { re: /[A-Za-z0-9_][A-Za-z0-9_./#%+~-]*/g, type: "word" },
 ];
 
 function codePointLength(text) {
-  let count = 0;
-  // eslint-disable-next-line no-unused-vars
-  for (const _ of text) {
-    count += 1;
-  }
-  return count;
+  return Array.from(text).length;
 }
 
 function collectAtomSpans(text) {
@@ -44,7 +28,6 @@ function collectAtomSpans(text) {
       spans.push({ start: before, end: before + length, type });
     }
   }
-  // 去掉完全包含在更短片段中的重叠项（例如位于链接或 URL 内部的英文单词）
   spans.sort((left, right) => left.start - right.start || right.end - left.end);
   const kept = [];
   for (const span of spans) {
@@ -71,7 +54,6 @@ function isInsideAtom(spans, position) {
   return false;
 }
 
-// 计算断点在 position（下一行起始处）处的质量：数字越小越优先；0 表示不可断
 function breakQuality(chars, spans, position) {
   if (position <= 0 || position >= chars.length) {
     return 0;
@@ -96,8 +78,6 @@ function breakQuality(chars, spans, position) {
   return 0;
 }
 
-// 机械拆行：把 content 拆成若干行片段，每行（含续行前缀）不超过 maxWidth。
-// 返回 { chunks, oversize, note }。oversize 表示存在不可拆分的原子片段导致某行仍超宽。
 function wrapContent(content, maxWidth, continuationPrefix) {
   const prefixLength = continuationPrefix.length;
   const budget = () => Math.max(1, maxWidth - prefixLength);
@@ -119,7 +99,6 @@ function wrapContent(content, maxWidth, continuationPrefix) {
       break;
     }
     const end = position + lineLimit;
-    // 在 (position, end] 内收集可断点，按质量取最优，同质量取最后
     let bestPosition = -1;
     let bestQuality = Infinity;
     for (let candidate = position + 1; candidate <= end; candidate += 1) {
@@ -137,17 +116,14 @@ function wrapContent(content, maxWidth, continuationPrefix) {
       position = bestPosition;
       continue;
     }
-    // 窗口内没有可断点：处理被窗口切断的原子，或硬断
     const crossing = spans.find(
       (span) => span.start < end && span.end > end && span.end > position
     );
     if (crossing) {
       if (crossing.start > position) {
-        // 在原子之前断开，让原子整体换到下一行
         chunks.push(chars.slice(position, crossing.start).join("").trimEnd());
         position = crossing.start;
       } else {
-        // 原子从行首开始且自身超过可用宽度：整体保留，记为超宽
         if (crossing.end > chars.length) {
           chunks.push(chars.slice(position).join("").trimEnd());
           position = chars.length;
@@ -160,14 +136,12 @@ function wrapContent(content, maxWidth, continuationPrefix) {
       }
       continue;
     }
-    // 没有任何断点：在窗口末尾硬断
     chunks.push(chars.slice(position, end).join("").trimEnd());
     position = end;
   }
   return { chunks, oversize, note };
 }
 
-// 解析行首结构前缀：缩进、引用符号与列表标记；返回首个标志与续行标志。
 function extractPrefix(raw) {
   const indent = /^(\s*)/.exec(raw)[1];
   let rest = raw.slice(indent.length);
@@ -197,7 +171,6 @@ function extractPrefix(raw) {
   return { firstPrefix: indent + quoteSymbols + marker, continuationPrefix, content: rest };
 }
 
-// 找出内容中的超长段落行，返回查找结果数组。
 export function getLineWrapFindings(content, options = {}) {
   const maxWidth = options.maxWidth ?? LINE_WRAP_DEFAULT_MAX_WIDTH;
   if (!Number.isInteger(maxWidth) || maxWidth < 1) {
@@ -259,7 +232,6 @@ export function getLineWrapFindings(content, options = {}) {
     if (/^ {0,3}(?:-{3,}|\*{3,})\s*$/.test(raw)) {
       continue;
     }
-    // 缩进代码块（4 空格或制表符开头、且不是列表项）
     if (/^(?: {4,}|\t)/.test(raw) && !/^\s*(?:[-+*] |\d{1,9}[.)、] )/.test(raw)) {
       continue;
     }

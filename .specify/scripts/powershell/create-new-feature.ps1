@@ -1,5 +1,4 @@
 #!/usr/bin/env pwsh
-# Create a new feature
 [CmdletBinding()]
 param(
     [switch]$Json,
@@ -16,7 +15,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $maxBranchLength = 244
 
-# Show help if requested
 if ($Help) {
     Write-Host "Usage: ./create-new-feature.ps1 [-Json] [-DryRun] [-AllowExistingBranch] [-ShortName <name>] [-Number N] [-Timestamp] <feature description>"
     Write-Host ""
@@ -36,7 +34,6 @@ if ($Help) {
     exit 0
 }
 
-# Check if feature description provided
 if (-not $FeatureDescription -or $FeatureDescription.Count -eq 0) {
     Write-Error "Usage: ./create-new-feature.ps1 [-Json] [-DryRun] [-AllowExistingBranch] [-ShortName <name>] [-Number N] [-Timestamp] <feature description>"
     exit 1
@@ -44,7 +41,6 @@ if (-not $FeatureDescription -or $FeatureDescription.Count -eq 0) {
 
 $featureDesc = ($FeatureDescription -join ' ').Trim()
 
-# Validate description is not empty after trimming (e.g., user passed only whitespace)
 if ([string]::IsNullOrWhiteSpace($featureDesc)) {
     Write-Error "Error: Feature description cannot be empty or contain only whitespace"
     exit 1
@@ -56,7 +52,6 @@ function Get-HighestNumberFromSpecs {
     [long]$highest = 0
     if (Test-Path $SpecsDir) {
         Get-ChildItem -Path $SpecsDir -Directory | ForEach-Object {
-            # Match sequential prefixes (>=3 digits), but skip timestamp dirs.
             if ($_.Name -match '^(\d{3,})-' -and $_.Name -notmatch '^\d{8}-\d{6}-') {
                 [long]$num = 0
                 if ([long]::TryParse($matches[1], [ref]$num) -and $num -gt $highest) {
@@ -133,10 +128,8 @@ function Get-FittedBranchName {
 
     return $fittedName
 }
-# Load common functions (includes Get-RepoRoot and Resolve-Template)
 . "$PSScriptRoot/common.ps1"
 
-# Use common.ps1 functions which prioritize .specify
 $repoRoot = Get-RepoRoot
 
 Set-Location $repoRoot
@@ -146,11 +139,9 @@ if (-not $DryRun) {
     New-Item -ItemType Directory -Path $specsDir -Force | Out-Null
 }
 
-# Function to generate branch name with stop word filtering and length filtering
 function Get-BranchName {
     param([string]$Description)
 
-    # Common stop words to filter out
     $stopWords = @(
         'i', 'a', 'an', 'the', 'to', 'for', 'of', 'in', 'on', 'at', 'by', 'with', 'from',
         'is', 'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had',
@@ -159,51 +150,34 @@ function Get-BranchName {
         'want', 'need', 'add', 'get', 'set'
     )
 
-    # Lowercase ASCII and extract Unicode words, matching the shell variant.
     $cleanName = ConvertTo-UnicodeWords -Name $Description -Separator ' '
     $words = $cleanName -split '\s+' | Where-Object { $_ }
 
-    # Filter words: remove stop words and words shorter than 3 chars (unless they're uppercase acronyms in original)
     $meaningfulWords = @()
     foreach ($word in $words) {
-        # Skip stop words
         if ($stopWords -ccontains $word) { continue }
 
-        # Keep Unicode words even when short; ASCII words still need three
-        # characters or an uppercase acronym in the original.
         if ($word.Length -ge 3 -or $word -match '[^\x00-\x7F]') {
             $meaningfulWords += $word
         } elseif ($Description -cmatch "(?<![0-9A-Za-z_])$($word.ToUpper())(?![0-9A-Za-z_])") {
-            # Keep short words only if they appear as uppercase in original (likely
-            # acronyms). Use -cmatch so the comparison is case-sensitive, matching the
-            # bash script's case-sensitive grep; -match would be case-insensitive and
-            # would keep every short word. The boundaries are spelled out as ASCII
-            # because .NET's \b is Unicode-aware, so an accented letter next to the
-            # acronym would suppress the match that bash's LC_ALL=C grep still makes.
             $meaningfulWords += $word
         }
     }
 
-    # If we have meaningful words, use first 3-4 of them
     if ($meaningfulWords.Count -gt 0) {
         $maxWords = if ($meaningfulWords.Count -eq 4) { 4 } else { 3 }
         $result = ($meaningfulWords | Select-Object -First $maxWords) -join '-'
         return $result
     } else {
-        # Fallback to original logic if no meaningful words found
         $result = ConvertTo-CleanBranchName -Name $Description
-        # @() keeps this an array when the description contains only separators.
         $fallbackWords = @(($result -split '-') | Where-Object { $_ } | Select-Object -First 3)
         return [string]::Join('-', $fallbackWords)
     }
 }
 
-# Generate branch name
 if ($ShortName) {
-    # Use provided short name, just clean it up
     $branchSuffix = ConvertTo-CleanBranchName -Name $ShortName
 } else {
-    # Generate from description with smart filtering
     $branchSuffix = Get-BranchName -Description $featureDesc
 }
 
@@ -211,23 +185,17 @@ if (-not $branchSuffix) {
     [Console]::Error.WriteLine("[specify] Warning: Feature name is empty after removing unsupported characters. Use -ShortName with letters or digits (for example, user-auth).")
 }
 
-# Treat an explicit empty string as omitted, matching the bash and Python twins.
 $hasNumber = $PSBoundParameters.ContainsKey('Number') -and $Number -ne ''
 
-# Warn if -Number and -Timestamp are both specified.
 if ($Timestamp -and $hasNumber) {
     [Console]::Error.WriteLine("[specify] Warning: -Number is ignored when -Timestamp is used")
     $Number = ''
 }
 
-# Determine branch prefix
 if ($Timestamp) {
     $featureNum = Get-Date -Format 'yyyyMMdd-HHmmss'
     $branchName = "$featureNum-$branchSuffix"
 } else {
-    # Determine branch number from existing feature directories. Auto-detect only
-    # when -Number was not supplied; an explicit value (including 0) is honored,
-    # matching the bash twin's `[ -z "$BRANCH_NUMBER" ]` check.
     [long]$resolvedNumber = 0
     if (-not $hasNumber) {
         $highestNumber = Get-HighestNumberFromSpecs -SpecsDir $specsDir
@@ -246,8 +214,6 @@ if ($Timestamp) {
 
     $featureNum = ('{0:000}' -f $resolvedNumber)
 
-    # Treat an explicit number as a preference when its prefix is already used
-    # by a feature directory. Auto-detected numbers are already conflict-free.
     $specConflict = $false
     if ($hasNumber -and (Test-Path -LiteralPath $specsDir -PathType Container)) {
         $requestedBranchName = Get-FittedBranchName -FeatureNum $featureNum -BranchSuffix $branchSuffix
@@ -274,8 +240,6 @@ if ($Timestamp) {
 
 }
 
-# GitHub enforces a 244-byte limit on branch names
-# Validate and truncate if necessary
 $originalBranchName = "$featureNum-$branchSuffix"
 $branchName = Get-FittedBranchName -FeatureNum $featureNum -BranchSuffix $branchSuffix
 if ($branchName -ne $originalBranchName) {
@@ -310,21 +274,15 @@ if (-not $DryRun) {
             $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
             [System.IO.File]::WriteAllText($specFile, $content, $utf8NoBom)
         } else {
-            # Match the bash twin (create-new-feature.sh): warn on stderr that no
-            # spec template was found before creating an empty spec file, so the
-            # missing-template signal is not silently swallowed on Windows.
             [Console]::Error.WriteLine("Warning: Spec template not found; created empty spec file")
             New-Item -ItemType File -Path $specFile -Force | Out-Null
         }
     }
 
-    # Persist to .specify/feature.json so downstream commands can find the
-    # feature, unless the orchestrator opted out via SPECIFY_FEATURE_NO_PERSIST (#4129).
     if ($env:SPECIFY_FEATURE_NO_PERSIST -ne '1' -and $env:SPECIFY_FEATURE_NO_PERSIST -ne 'true') {
         Save-FeatureJson -RepoRoot $repoRoot -FeatureDirectory $featureDir
     }
 
-    # Set environment variables for the current session
     $env:SPECIFY_FEATURE = $branchName
     $env:SPECIFY_FEATURE_DIRECTORY = $featureDir
 

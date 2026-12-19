@@ -1,42 +1,3 @@
-// tests/test-review-evidence.mjs — T005（003-retain-case-evidence，Phase 3 / User Story 1 契约测试）
-//
-// 本文件是本阶段的红灯契约测试：先于 T007/T008 编写，把
-// specs/003-retain-case-evidence/contracts/review-evidence-cli.md 与
-// review-markdown.md 的「交接指针」「prepare」「capture」契约编码为可执行断言。
-//
-// 实现约束：
-//   - 通过子进程运行 node ./src/review-evidence.mjs，不再导入已删除的旧导出
-//     （validateHandoffPointer / resolveBatchDirFromDraft / BATCH_* /
-//     writeBatchFile 等）；本文件也不导入 src/review/* 的任何模块，只依赖
-//     Node.js 标准库与本仓库稳定的 tests/test-support.mjs。
-//   - 断言只落在契约行为表面（退出码、产物文件存在性、路径与内容），因此
-//     当前 prepare/capture 尚未按新契约实现时必然红灯，但测试本身可加载并
-//     执行到断言，不会因为导入已删除导出而无法启动。
-//
-// 覆盖断言（T005 原文）：
-//   1. 临时 git 仓库里，.wenlab/review-pointer.json 只接受
-//      { "output": ".wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss>" } 这种仓库
-//      相对路径；绝对路径、额外字段（runId）与含 .. 被拒绝（退出码 1），且不改写
-//      目标文档、不写输出目录。
-//   2. 被审文档放在不属于任何 git 工作树的目录时，prepare 退出码为 2：失败后该
-//      目录下没有新建 .wenlab/wenlab-docs-audit/，也不回落到当前工作目录或 wenlab
-//      仓库去创建输出目录。
-//   3. 审阅输出里 audit-input.md 的标题是「审阅报告汇总」，链接 batch/work.md，
-//      且不重列问题全文；batch/original.md 与 batch/work.md 只含内容质量问题，
-//      不含文章分类和过程汇报。使用固化的 tests/fixtures/review-evidence/
-//      c2-original.md 与 c2-context.json。
-//
-// 临时目录策略（任务限定：临时目录只能用 .tmp/orchestration/t005-run/）：
-//   - git 仓库场景建在 <repoRoot>/.tmp/orchestration/t005-run/ 下（嵌套 git 仓库
-//     是合法工作树，git 发现层会取嵌套仓库自己的 .git）；
-//   - 非 git 场景必须「不属于任何 git 工作树」，而 wenlab 工作树内的任何路径
-//     （含 .tmp/）git rev-parse --is-inside-work-tree 都返回 true，因此该场景用
-//     tests/test-support.mjs 的 createTempProject 放到操作系统临时目录，并在测试
-//     前置断言里用 git rev-parse 复核。其余一次性脚本与手工验证文件仍只放
-//     .tmp/orchestration/t005-run/。
-//
-// 运行：node ./tests/test-review-evidence.mjs
-// 退出码：0 = 全部契约场景通过（US1 落地后应达到）；1 = 存在失败（当前预期红灯）。
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -55,13 +16,10 @@ const FIXTURE_DIR = path.join(repoRoot, "tests", "fixtures", "review-evidence");
 const ORIGINAL_FIXTURE = path.join(FIXTURE_DIR, "c2-original.md");
 const CONTEXT_FIXTURE = path.join(FIXTURE_DIR, "c2-context.json");
 
-/** 任务限定：本任务临时目录根。 */
 const T005_RUN_ROOT = path.join(repoRoot, ".tmp", "orchestration", "t005-run");
 
-/** 契约规定的输出目录仓库相对形式（.wenlab/wenlab-docs-audit/output-<yyyyMMddTHHmmss>）。 */
 const OUTPUT_FORM = /^\.wenlab\/wenlab-docs-audit\/output-\d{8}T\d{6}$/;
 
-/** 输出目录在仓库根下的相对目录名（前置 .tmp/ 段）。 */
 const OUTPUT_RELATIVE_ROOT = ".wenlab/wenlab-docs-audit";
 
 const results = [];
@@ -87,15 +45,10 @@ async function fileExists(filePath) {
   }
 }
 
-/**
- * 运行 review-evidence CLI（子进程）。cwd 传入被审文档所在目录，命令本身按契约
- * 只从目录推导目标 git 仓库，不依赖仓库根。
- */
 async function runCli(args, { cwd = repoRoot } = {}) {
   return await run(process.execPath, [REVIEW_EVIDENCE_CLI, ...args], { cwd });
 }
 
-/** 取 CLI 输出首行有效内容，用于在断言消息中给出可定位诊断。 */
 function cliDetail(result) {
   const combined = `${result.stdout}\n${result.stderr}`.trim();
   const first = combined
@@ -106,7 +59,6 @@ function cliDetail(result) {
   return detail.length > 220 ? `${detail.slice(0, 220)}…` : detail;
 }
 
-/** 判断目录是否属于任意 git 工作树；git 不可用或返回非 true 都视为「不属于」。 */
 async function isInsideGitWorkTree(dir) {
   const result = await run("git", ["rev-parse", "--is-inside-work-tree"], { cwd: dir });
   if (result.code !== 0) {
@@ -115,7 +67,6 @@ async function isInsideGitWorkTree(dir) {
   return result.stdout.trim() === "true";
 }
 
-/** 创建并返回一个可用的临时 git 仓库（本地提交所需配置一并写好）。 */
 async function makeTempRepo(label) {
   const id = crypto.randomUUID().replaceAll("-", "");
   const repoDir = path.join(T005_RUN_ROOT, `${label}-${id}`);
@@ -127,7 +78,6 @@ async function makeTempRepo(label) {
   return repoDir;
 }
 
-/** 在仓库内写一个文件并做初始提交，使仓库有可解析的 HEAD。 */
 async function commitStarterFile(repoDir, relativePath, contents) {
   await writeFile(path.join(repoDir, relativePath), contents);
   await run("git", ["add", "-A"], { cwd: repoDir });
@@ -135,7 +85,6 @@ async function commitStarterFile(repoDir, relativePath, contents) {
   assertEqual(commit.code, 0, `初始提交失败：${commit.stderr}`);
 }
 
-/** 读取交接指针并把 output 解析为仓库内绝对路径；指针缺失时返回 null。 */
 async function readPointerOutputDir(repoDir) {
   const pointerPath = path.join(repoDir, ".wenlab", "review-pointer.json");
   if (!(await fileExists(pointerPath))) {
@@ -148,16 +97,11 @@ async function readPointerOutputDir(repoDir) {
   return path.join(repoDir, parsed.output.split("/").join(path.sep));
 }
 
-// ---------------------------------------------------------------------------
-// 契约场景
-// ---------------------------------------------------------------------------
-
 const cleanups = [];
 
 try {
   await fs.mkdir(T005_RUN_ROOT, { recursive: true });
 
-  // 场景 1a：prepare 在临时 git 仓库写出只含 output 的仓库相对指针。
   await scenario(
     "指针契约（T005）：prepare 在临时 git 仓库写出的 .wenlab/review-pointer.json 只接受 { output: 仓库相对路径 }",
     async () => {
@@ -179,7 +123,9 @@ try {
       try {
         parsed = JSON.parse(pointerText);
       } catch (failure) {
-        throw new Error(`指针必须是合法 JSON（${failure.message}）：${pointerText}`);
+        throw new Error(`指针必须是合法 JSON（${failure.message}）：${pointerText}`, {
+          cause: failure,
+        });
       }
       assertEqual(
         Object.keys(parsed).join(","),
@@ -201,8 +147,6 @@ try {
     }
   );
 
-  // 场景 1b：绝对路径、额外字段（runId）、含 .. 的指针被拒绝，退出码 1，
-  // 且不改写目标文档、不写输出目录、不改写指针本身。
   await scenario(
     "指针契约（T005）：绝对路径、额外字段、含 .. 的 output 被拒绝（退出码 1），不改写目标文档也不写输出目录",
     async () => {
@@ -249,14 +193,11 @@ try {
     }
   );
 
-  // 场景 2：被审文档不在任何 git 工作树时，prepare 退出码 2，不创建输出目录，
-  // 不回落到当前工作目录或 wenlab 仓库。
   await scenario(
     "非 git 目标（T005）：被审文档不在任何 git 工作树时 prepare 退出码 2，不创建输出目录也不回落工作目录",
     async () => {
       const temp = await createTempProject("t005-nongit");
       cleanups.push({ kind: "temp", project: temp.project, prefix: "t005-nongit", id: temp.id });
-      // 测试前提：先用 git rev-parse 复核该目录不属于任何 git 工作树。
       assertEqual(
         await isInsideGitWorkTree(temp.project),
         false,
@@ -264,7 +205,6 @@ try {
       );
       await writeFile(path.join(temp.project, "AGENTS.md"), "# 被审文档\n");
 
-      // 记录 wenlab 仓库既有输出目录集合，用于检测「回落到 wenlab 仓库」。
       const wenlabAuditRoot = path.join(repoRoot, OUTPUT_RELATIVE_ROOT);
       const beforeEntries = await fs.readdir(wenlabAuditRoot).catch(() => null);
 
@@ -299,10 +239,6 @@ try {
     }
   );
 
-  // 场景 3：审阅输出契约——audit-input.md 的标题与链接、batch/original.md 与
-  // batch/work.md 只含内容质量问题。audit-input.md 由审阅技能写入（T013），
-  // 测试按 contracts/review-markdown.md 的形态模拟这一步，capture 的 batch 产物
-  // 由 CLI 读取指针写入。
   await scenario(
     "审阅输出（T005）：audit-input.md 标题为「审阅报告汇总」并链接 batch/work.md 且不重列问题全文，batch 只含内容质量问题",
     async () => {
@@ -323,9 +259,6 @@ try {
       const outputDir = await readPointerOutputDir(repo);
       assert(outputDir !== null, "prepare 必须写出可解析的交接指针");
 
-      // 审阅技能在图 2 节写出的 audit-input.md（contracts/review-markdown.md）：
-      // 标题为「审阅报告汇总」，记录审阅范围、文章分类、适用规范、执行状态、
-      // 覆盖与结论，链接 batch/work.md，不重列 C2 问题全文。
       const auditInput = [
         "# 审阅报告汇总",
         "",
@@ -339,7 +272,6 @@ try {
       ].join("\n");
       await writeFile(path.join(outputDir, "audit-input.md"), auditInput);
 
-      // capture 读取指针，在 batch/ 写入 original.md、work.md，并把上下文写入 audit-input.md。
       const capture = await runCli(
         ["capture", "--report", ORIGINAL_FIXTURE, "--context", CONTEXT_FIXTURE],
         { cwd: repo }
@@ -362,7 +294,6 @@ try {
         "audit-input.md 不得重列问题全文"
       );
 
-      // batch/original.md：原始快照保持问题稿字节，只含内容质量问题。
       const originalPath = path.join(outputDir, "batch", "original.md");
       assert(await fileExists(originalPath), "capture 必须写入 batch/original.md");
       const originalBytes = await fs.readFile(originalPath);
@@ -375,7 +306,6 @@ try {
       assert(!originalText.includes("文章分类"), "batch/original.md 不得含文章分类");
       assert(!originalText.includes("过程汇报"), "batch/original.md 不得含过程汇报");
 
-      // batch/work.md：同一批问题并附加人工字段，只含内容质量问题。
       const workPath = path.join(outputDir, "batch", "work.md");
       assert(await fileExists(workPath), "capture 必须写入 batch/work.md");
       const workText = await fs.readFile(workPath, "utf8");
@@ -390,9 +320,11 @@ try {
 
       const capturedAudit = await fs.readFile(path.join(outputDir, "audit-input.md"), "utf8");
       assert(
-        capturedAudit.includes("## 审阅上下文"),
-        "capture 必须把审阅上下文写入 audit-input.md"
+        capturedAudit.includes("## 执行记录"),
+        "capture 必须把工具字段写入 audit-input.md 的执行记录"
       );
+      assert(!capturedAudit.includes("## 审阅上下文"), "audit-input.md 不得再单列审阅上下文");
+      assert(!capturedAudit.includes("### 审阅文档"), "audit-input.md 不得再单列审阅文档");
       assert(capturedAudit.includes("复核 SHA"), "audit-input.md 必须记录复核 SHA");
       assert(
         !(await fileExists(path.join(outputDir, "batch", "context.json"))),
@@ -401,7 +333,6 @@ try {
     }
   );
 
-  // 场景 4：采集输入不得放在被审仓库的 .wenlab/wenlab-docs-audit/ 内。
   await scenario(
     "采集输入路径：--report 或 --context 位于 .wenlab/wenlab-docs-audit/ 时 capture 退出码 2，不写批次产物",
     async () => {
@@ -472,10 +403,6 @@ try {
   }
   await fs.rm(T005_RUN_ROOT, { recursive: true, force: true });
 }
-
-// ---------------------------------------------------------------------------
-// 汇总与退出码
-// ---------------------------------------------------------------------------
 
 const passed = results.filter((result) => result.status === "PASS").length;
 const failed = results.filter((result) => result.status === "FAIL");

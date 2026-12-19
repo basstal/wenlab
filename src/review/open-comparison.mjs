@@ -151,9 +151,7 @@ function waitForExit(child, timeoutMs, message) {
       settled = true;
       try {
         child.kill("SIGKILL");
-      } catch {
-        // Ignore a process that already exited.
-      }
+      } catch {}
       reject(new Error(message));
     }, timeoutMs);
     child.on("error", (error) => {

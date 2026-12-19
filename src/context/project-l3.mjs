@@ -6,7 +6,6 @@ import { pathExists } from "../core/audit-runtime.mjs";
 
 const markdownExtensions = new Set([".md", ".markdown"]);
 
-// ---- process-level caches: Git roots, per-repository pointers and specs ----
 const worktreeCache = new Map();
 const pointerCache = new Map();
 const specificationCache = new Map();
@@ -33,7 +32,6 @@ function failureText(failure) {
   return failure instanceof Error ? failure.message : String(failure);
 }
 
-/** Strip the Windows extended-length prefix and unify case for boundary checks. */
 function canonicalReal(value) {
   let text = String(value)
     .replace(/^\\\\\?\\/, "")
@@ -57,8 +55,6 @@ function realPathInside(root, candidate) {
 function describeDiagnostic(configPath, field, reason) {
   return { Path: configPath, Field: field, Reason: reason };
 }
-
-// ---- pointer validation (T011) ----
 
 const unsupportedGlobCharacters = /[?[\]{}]/;
 
@@ -308,8 +304,6 @@ async function loadRepositoryPointer(projectRoot) {
   }
 }
 
-// ---- matching (T012) ----
-
 function isHiddenSegment(segment) {
   return segment.length > 0 && segment.startsWith(".");
 }
@@ -355,11 +349,6 @@ function matchSegments(candidate, pattern, candidateIndex = 0, patternIndex = 0)
   return matchSegments(candidate, pattern, candidateIndex + 1, patternIndex + 1);
 }
 
-/**
- * Match a complete repository-relative file path against validated include
- * patterns. `*` stays inside one path segment, `**` spans whole segments only,
- * matching is case-insensitive and hidden segments require an explicit dot.
- */
 export function matchProjectL3Path(relativePosixPath, patterns) {
   const candidate = relativePosixPath.split("/").filter(Boolean);
   for (const pattern of patterns) {
@@ -369,8 +358,6 @@ export function matchProjectL3Path(relativePosixPath, patterns) {
   }
   return false;
 }
-
-// ---- specification verification (T012) ----
 
 async function verifySpecification(projectRoot, specification) {
   const key = `${cacheKey(projectRoot)}\0${specification}`;
@@ -425,9 +412,6 @@ async function doVerifySpecification(projectRoot, specificationPath) {
   return { ok: true, specificationPath };
 }
 
-// ---- per-document evaluation ----
-
-/** Resolve the nearest existing ancestor directory of a planned file. */
 export async function findNearestExistingParent(documentPath) {
   let anchor = path.dirname(documentPath);
   while (!(await pathExists(anchor, "directory"))) {
@@ -451,11 +435,6 @@ async function locateDocumentRoot(documentPath, git) {
   return located;
 }
 
-/**
- * Evaluate project L3 for a list of absolute document paths. Returns one
- * result per input in the same order. `contextRoot` supplies the repository
- * relative base only when a document has no Git work tree.
- */
 export async function evaluateProjectL3({ documentPaths, contextRoot, git = "git" }) {
   const results = [];
   for (const documentPath of documentPaths) {

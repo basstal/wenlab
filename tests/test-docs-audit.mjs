@@ -365,7 +365,6 @@ assertEqual(emptyCode, 2, "Empty scope did not return ERROR");
 console.log(
   `All ${cases.length} contract scenarios passed. CLI responses were simulated; this is not real six-tool acceptance.`
 );
-// ---- 段落行机械拆行检查（getLineWrapFindings）单元测试 ----
 {
   const text =
     "这是一个用于验证拆行检查的长段落行，它整体超过一百个字符，应当在句读处断开成多行并且每行都不超过限制。这段文字只是测试样本，需要足够长才会触发检查。".repeat(
