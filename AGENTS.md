@@ -3,8 +3,7 @@
 ## 仓库地图
 
 - `docs/` — 写作规范与审计工具说明，也是格式质量门禁的默认检查范围
-  - `docs/rules/` — 按 `l1/`、`l2/` 存放写作规范。选用哪几篇以[文章类型路由](docs/文章类型路由.md)为准
-  - L3 不设仓库内规范文件。项目 L3 由目标仓库 `.wenlab/l3.yaml` 登记；当次任务约束由当次任务给出
+  - `docs/rules/` — 只收录 L1、L2 写作规范。选用哪几篇以[文章类型路由](docs/文章类型路由.md)为准
   - [`docs/文章类型路由.md`](docs/文章类型路由.md) — 按文章类型给出应启用的 L1、L2 规范文档；本身不是审阅规范
   - [`docs/规范候选条文审查要点.md`](docs/规范候选条文审查要点.md) — 审查拟新增或拟修订规范条文的层级、去重与可判定性
   - [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md) — 格式质量门禁的参数、检查内容、退出码与报告结构
@@ -14,7 +13,7 @@
 - `.wenlab/` — 各检查工具与审阅包的基础配置，审阅任何项目时都从这里读取；同时也是 wenlab 仓库自身的项目级审计配置。其他项目的配置放在各自根目录的 `.wenlab/` 下
   - `.wenlab/dictionary.txt` — CSpell 词典，审阅任何项目时都作为兜底词典加载
   - `.wenlab/docs-audit.yaml` — 项目级审计配置，字段见 [`docs/格式质量门禁说明.md`](docs/格式质量门禁说明.md#项目级配置)
-  - `.wenlab/l3.yaml` — 项目级 L3 指针。
+  - `.wenlab/l3.yaml` — 登记本仓库的项目 L3 规范来源。
     与 L1、L2 及当次任务约束的并行与冲突处理见
     [wenlab-docs-audit](.agents/skills/wenlab-docs-audit/SKILL.md)、
     [wenlab-docs-write](.agents/skills/wenlab-docs-write/SKILL.md) 与
