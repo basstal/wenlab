@@ -19,7 +19,7 @@ node ./src/review-evidence.mjs validate
 `.wenlab/review-pointer.json` 只能是 `{ "output": ".tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>" }`。再分别改成绝对路径、多写 `runId`、或让 `output` 含 `..`，确认对账因此不开始。`.wenlab/.gitignore` 应忽略 `review-pointer.json`。
 
 审阅技能在输出目录根写入「审阅报告汇总」`audit-input.md`，链接 `batch/work.md`。
-模型来源按模型自述写入汇总的「模型来源」节，无法取得全称时写「未知模型」。
+模型来源按模型自述写入汇总「执行记录」的「模型来源」字段，无法取得全称时写「未知模型」。
 `batch/original.md` 与 `batch/work.md` 只含内容质量问题。原始快照保持问题稿字节。
 工作稿按[契约](contracts/review-markdown.md)保留原 C2 编号及四个问题字段，使用现行标题格式并追加复核字段。
 第一次校验应定位 C2 的「人工复核」占位。填写 `确认缺陷`，保留可选说明为空或保留其原占位，再校验一次。
