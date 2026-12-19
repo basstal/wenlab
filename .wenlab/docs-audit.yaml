@@ -99,6 +99,7 @@ exclude:
   - specs
   - .agents/skills/speckit-*/**
   - .specify
+  - tests/fixtures/**
 archiveLinks:
   enabled: true
   directoryNames:
