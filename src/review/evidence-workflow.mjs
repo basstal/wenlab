@@ -1,31 +1,40 @@
-// src/review/evidence-workflow.mjs — T006/T007（003-retain-case-evidence，Phase 3 / US1）
+// src/review/evidence-workflow.mjs — T007/T008（003-retain-case-evidence，Phase 3 / US1）
 // 采集与只读工作稿校验。
 //
-// 本模块把 evidence-markdown、evidence-provenance、evidence-store 批次原语与
-// git-worktree 接入两条命令工作流：
+// 本模块把 evidence-markdown、evidence-provenance、evidence-store 输出目录原语、
+// evidence-batch 指针原语与 git-worktree 接入两条命令工作流：
 //
-//   1. captureReviewEvidence —— 采集（T006 批次版）：在通过目标仓库 git 校验后，
-//      只在 --batch 批次目录写入 original.md（原始语义报告逐字节保留）、work.md
-//      （省略标题旧严重度、保留原编号与四个问题字段、分配稳定条目 ID、附加工具
-//      与人工占位字段）和 context.json（保留原上下文并含可验证的 repoRoot 与
-//      复核 reviewCommit SHA）。相同原稿可复用；原稿不同时拒绝覆盖（保留旧文件）。
-//      目标仓库不是 git 仓库或复核 SHA 无法解析时返回退出码 2 且不创建批次目录。
-//   2. validateWorkingDraft —— 只读工作稿校验（T007 批次版）：只依据 --draft
-//      <work.md> 与其所在批次目录工作。--draft 必须是指向已存在 work.md 的绝对
-//      路径，父目录即批次目录（evidence-batch 的批次规则，失败退出码 1）；从批次
-//      目录读取 original.md 与 context.json（缺失等结构错误退出码 2），由二者重放
-//      期望工作稿作登记与生成字段基线，定位占位未填、人工复核取值无效、改写说明
-//      未填、生成字段改写、编号冲突、复制冲突 ID 与未经处置的整项删除。不改写
-//      任何文件，不写正式产物，绝不创建或改写 reconcile.json。
+//   1. captureReviewEvidence —— 采集（T008 指针版）：只从命令启动目录用
+//      locateWorktreeRoot 定位目标 git 仓库，读取其 .wenlab/review-pointer.json 交接
+//      指针；指针合法时只在指针所指输出目录的 batch/ 写入 original.md（与 --report
+//      逐字节相同）、work.md（同一批内容质量问题，标题省略旧严重度、保留原编号与
+//      四个问题字段、附人工复核与人工说明占位）和 context.json（保留 --context 可
+//      核验内容并写入目标仓库当前 HEAD 的复核 commit SHA，不是交接指针）。相同原稿
+//      可复用；原稿不同时拒绝覆盖（保留旧文件）。目标不是 git 仓库或 HEAD 无法解析
+//      时退出码 2；指针不合约定时退出码 1，不改写指针、不改写目标文档、不创建
+//      输出目录。
+//   2. validateWorkingDraft —— 只读工作稿校验（T009 指针版）：validate 无路径参数，
+//      只从命令启动目录用 locateWorktreeRoot 定位目标 git 仓库，再经 readOutputPointer
+//      读取其 .wenlab/review-pointer.json 交接指针，工作稿固定取指针所指输出目录下
+//      的 batch/work.md。不是 git 工作树 → 退出码 2（不创建目录、不回落到其他仓库）；
+//      指针不合约定 → 退出码 1（不写文件）。从同批次目录只读 original.md 与
+//      context.json（缺失等结构错误退出码 2），由二者重放期望工作稿作登记与生成
+//      字段基线，定位占位未填、人工复核取值无效、改写说明未填、生成字段改写、
+//      编号冲突、复制冲突 ID 与未经处置的整项删除。不改写任何文件，不写正式产物，
+//      绝不创建或改写 reconcile.json，不改写 audit-input.md、original.md、work.md。
 //
 // 命令入口的注册（capture/validate 挂到 src/review-evidence.mjs）属于命令入口，
 // 不在本模块实现；本模块只提供入口可调用的确定性工作流函数与退出码判定。
 //
 // 契约依据（specs/003-retain-case-evidence/）：
-//   - contracts/review-evidence-cli.md：capture 参数为 --batch <dir> --report <file>
-//     --context <file>，在批次目录写入 original.md、work.md 和 context.json；记录
-//     目标仓库当前的复核 SHA；相同原稿可重用，原稿不同时拒绝覆盖；目标仓库不是
-//     git 仓库时拒绝；validate 只读检查，不写正式产物。退出码 0/1/2 语义沿用同一契约。
+//   - contracts/review-evidence-cli.md：capture 参数为 --report <file> --context
+//     <file>，从命令启动目录定位 git 仓库并读取 .wenlab/review-pointer.json 交接
+//     指针，只在指针所指输出目录的 batch/ 写入 original.md、work.md 和 context.json
+//     （含目标仓库当前 HEAD 的复核 commit SHA）；相同原稿可重用，原稿不同时拒绝
+//     覆盖；目标不是 git 仓库时退出码 2，指针不合约定时退出码 1；validate 无路径
+//     参数，从命令启动目录定位 git 仓库、读取交接指针、只读检查指针下 batch/work.md
+//     的条目、占位和来源，不读文档差异、不写对账留存、不创建或改写 reconcile.json。
+//     退出码 0/1/2 语义沿用同一契约。
 //   - contracts/review-markdown.md「占位与校验规则」：必填人工字段仍为占位/空白/缺失 →
 //     该项待填写；保留原项说明可留空；实质改写且说明未填 → 说明必填；无效枚举、重复
 //     字段、生成字段被改、已登记 ID 缺失/未知、复制冲突 ID 或来源版本不一致 →
@@ -41,16 +50,16 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { resolveBatchDirFromDraft } from "./evidence-batch.mjs";
+import { readOutputPointer, writeOutputPointer } from "./evidence-batch.mjs";
 import {
-  BATCH_CONTEXT_NAME,
-  BATCH_ORIGINAL_NAME,
-  BATCH_WORK_NAME,
   EvidenceStoreError,
-  createBatchStore,
-  readBatchFile,
-  toByteView,
+  OUTPUT_BATCH_DIR,
+  OUTPUT_CONTEXT_NAME,
+  OUTPUT_ORIGINAL_NAME,
+  OUTPUT_WORK_NAME,
+  readOutputFile,
   versionOf,
+  writeOutputFile,
 } from "./evidence-store.mjs";
 import { locateWorktreeRoot } from "../core/git-worktree.mjs";
 import {
@@ -68,6 +77,9 @@ import { normalizeItemId, stableItemId } from "./evidence-identity.mjs";
 import {
   MODEL_SOURCE_KINDS,
   PROVENANCE_GAPS,
+  UNKNOWN_MODEL_LABEL,
+  formatModelSourceLabel,
+  normalizeModelSourceLabel,
   parseModelSourceText,
   verifyModelSource,
 } from "./evidence-provenance.mjs";
@@ -130,15 +142,17 @@ async function readJsonFile(filePath) {
 /**
  * 从提供的上下文与扫描结果分配每个条目的稳定 ID、模型来源与来源核验记录。
  *
- * 优先级（与 data-model.md「问题项」一致，itemId 可为工具分配的稳定 ID 或导入的
- * 原条目标识）：
- *   1. context.items[i] 显式提供的 itemId / modelSource 优先；
+ * 条目标识优先级（与 data-model.md「问题项」一致，itemId 可为工具分配的稳定 ID
+ * 或导入的原条目标识）：
+ *   1. context.items[i] 显式提供的 itemId 优先；
  *   2. 单一条目且 context.fixture.demoItemId 存在时，沿用导入的原条目标识；
  *   3. 否则由条目原始内容摘要派生稳定 ID（不由显示编号推导），同内容用 index 消歧。
  *
- * 模型来源文本按证明强度构造（contracts/review-markdown.md「模型来源」）：
- *   派发记录 → 「派发记录 <model>，实际运行待核验」；已核验运行 → 「实际运行
- *   <model>（已核验）」；其余保留空值并记入来源缺口。
+ * 模型来源不沿用派发记录。条目上已写的模型来源先收成全称；收不成时用运行模型全称。
+ * 上下文给出思考强度且全称后还没有思考强度时，写在全称之后。仍然没有全称则写「未知模型」。
+ *
+ * 模型来源字段只写运行模型全称；上下文给出思考强度时，在全称后加中文逗号和思考强度。
+ * 无法取得运行模型全称时写「未知模型」。不写未审阅、未核验或「实际运行」。
  */
 function assignItemMetadata(contextData, scanned, text) {
   const contextItems = Array.isArray(contextData?.items) ? contextData.items : [];
@@ -147,15 +161,15 @@ function assignItemMetadata(contextData, scanned, text) {
     typeof contextData?.fixture?.demoItemId === "string"
       ? contextData.fixture.demoItemId.trim()
       : "";
-  const dispatchModel =
-    typeof contextData?.models?.dispatch?.model === "string"
-      ? contextData.models.dispatch.model.trim()
-      : "";
   const runtimeModel =
     typeof contextData?.models?.runtime?.model === "string"
       ? contextData.models.runtime.model.trim()
       : "";
   const runtimeVerified = contextData?.models?.runtime?.verified === true;
+  const runtimeThinking =
+    typeof contextData?.models?.runtime?.thinking === "string"
+      ? contextData.models.runtime.thinking.trim()
+      : "";
 
   return scanned.items.map((item, index) => {
     const originalRef = item.ref;
@@ -168,33 +182,36 @@ function assignItemMetadata(contextData, scanned, text) {
         (single && demoItemId ? demoItemId : stableItemId(rawItemContent(text, item), { index }))
     );
 
-    let modelSource =
+    const itemThinking =
+      typeof ctx.thinking === "string" && ctx.thinking.trim() !== ""
+        ? ctx.thinking.trim()
+        : runtimeThinking;
+    const explicitSource =
       typeof ctx.modelSource === "string" && ctx.modelSource.trim() !== ""
         ? ctx.modelSource.trim()
         : "";
+    let modelSource = "";
     let source = null;
     let model = null;
     let verified = false;
-    if (modelSource === "") {
-      if (dispatchModel) {
-        modelSource = `派发记录 ${dispatchModel}，实际运行待核验`;
-        model = dispatchModel;
-        source = MODEL_SOURCE_KINDS.dispatchRecord;
-      } else if (runtimeModel && runtimeVerified) {
-        modelSource = `实际运行 ${runtimeModel}（已核验）`;
-        model = runtimeModel;
-        source = MODEL_SOURCE_KINDS.runtimeRecord;
-        verified = true;
-      } else if (runtimeModel) {
-        modelSource = `实际运行 ${runtimeModel}（未核验）`;
-        model = runtimeModel;
-        source = MODEL_SOURCE_KINDS.runtimeRecord;
+    const normalizedExplicit =
+      explicitSource === "" ? "" : normalizeModelSourceLabel(explicitSource);
+    if (normalizedExplicit !== "" && normalizedExplicit !== UNKNOWN_MODEL_LABEL) {
+      modelSource = normalizedExplicit;
+      if (itemThinking !== "" && !modelSource.includes("，")) {
+        modelSource = formatModelSourceLabel(modelSource, itemThinking);
       }
-    } else {
-      const parsed = parseModelSourceText(modelSource);
+      const parsed = parseModelSourceText(explicitSource);
       model = parsed.model;
       source = parsed.source === MODEL_SOURCE_KINDS.unknown ? null : parsed.source;
       verified = parsed.verification === "verified";
+    } else if (runtimeModel) {
+      modelSource = formatModelSourceLabel(runtimeModel, itemThinking);
+      model = runtimeModel;
+      source = MODEL_SOURCE_KINDS.runtimeRecord;
+      verified = runtimeVerified;
+    } else {
+      modelSource = UNKNOWN_MODEL_LABEL;
     }
     const provenance = verifyModelSource({
       model,
@@ -221,33 +238,8 @@ function assignItemMetadata(contextData, scanned, text) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 目标仓库与复核 SHA（采集侧，T006）
+// 目标仓库与复核 SHA（采集侧，T008）
 // ─────────────────────────────────────────────────────────────────────────────
-
-/** 返回第一个非空字符串；全部为空或非字符串时返回空串。 */
-function firstNonEmptyString(...values) {
-  for (const value of values) {
-    if (typeof value === "string" && value.trim() !== "") {
-      return value.trim();
-    }
-  }
-  return "";
-}
-
-/** 从来源上下文提取调用方显式指定的目标仓库路径（未指定时返回空串）。 */
-function explicitRepoPathFromContext(contextData) {
-  const target =
-    contextData !== null && typeof contextData === "object" && !Array.isArray(contextData)
-      ? contextData.target
-      : null;
-  return firstNonEmptyString(
-    contextData?.repoRoot,
-    contextData?.projectRoot,
-    target?.repoRoot,
-    target?.path,
-    target?.projectRoot
-  );
-}
 
 /** 运行短生命周期 Git 命令；只返回输出，不抛错。 */
 function runGit({ args = [], cwd } = {}) {
@@ -284,85 +276,20 @@ function runGit({ args = [], cwd } = {}) {
   });
 }
 
-/** 从指定目录沿祖先链向上探测最近的 git 工作树根；找不到返回 null。 */
-async function probeWorktreeRoot(startDirectory) {
-  let current = path.resolve(String(startDirectory ?? process.cwd()));
-  while (true) {
-    const located = await locateWorktreeRoot(current);
-    if (located.inGit && located.root) {
-      return located.root;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) {
-      return null;
-    }
-    current = parent;
-  }
-}
-
 /**
- * 解析目标仓库与复核 commit SHA（T006）。
+ * 解析目标仓库当前 HEAD 的完整复核 commit SHA（T008）。
  *
- * 目标仓库定位优先级（contracts/review-evidence-cli.md 与任务约束）：
- *   1. --context JSON 中的 repoRoot / projectRoot / target.repoRoot /
- *      target.path 显式指定；该目录不是 git 仓库时直接拒绝（不回落）；
- *   2. 无显式指定时从 --batch 所在位置沿祖先向上探测；
- *   3. 仍未定位且未显式指定非 git 路径时结合 process.cwd()。
- * 定位到的工作树根必须能通过 `git rev-parse --show-toplevel` 验证为 git 仓库。
- *
- * 复核 SHA：context 提供 target.auditedVersion.commit / reviewCommit 时须能在
- * 目标 git 仓库中以 `git rev-parse --verify <sha>^{commit}` 解析为完整 commit
- * SHA；未提供时解析 HEAD 的完整 commit SHA。
+ * 契约（contracts/review-evidence-cli.md）：batch/context.json 记录「复核时的 commit
+ * SHA」，即目标仓库当前 HEAD；不是交接指针字段，也不取自 --context 的历史提交。
+ * 无法解析时返回 { ok: false }，由调用方映射退出码 2（SHA 无法解析，保留旧文件）。
  */
-async function resolveReviewTarget(contextData, batchDir) {
-  const explicit = explicitRepoPathFromContext(contextData);
-  let repoRoot = "";
-  let repoSource = "";
-  if (explicit !== "") {
-    const located = await locateWorktreeRoot(explicit);
-    if (!located.inGit || !located.root) {
-      return { ok: false, message: `--context 指定的目标路径不是 git 仓库：${explicit}` };
-    }
-    repoRoot = located.root;
-    repoSource = "--context";
-  } else {
-    const probed = await probeWorktreeRoot(batchDir);
-    if (probed) {
-      repoRoot = probed;
-      repoSource = `--batch 所在位置（${path.resolve(batchDir)}）`;
-    } else {
-      const cwdLocated = await locateWorktreeRoot(process.cwd());
-      if (cwdLocated.inGit && cwdLocated.root) {
-        repoRoot = cwdLocated.root;
-        repoSource = "当前工作目录";
-      }
-    }
-    if (repoRoot === "") {
-      return {
-        ok: false,
-        message: "目标仓库不是 git 仓库：批次目录所在位置与当前工作目录都不在任何 git 仓库内",
-      };
-    }
-  }
-
-  const target =
-    contextData !== null && typeof contextData === "object" && !Array.isArray(contextData)
-      ? contextData.target
-      : null;
-  const given = firstNonEmptyString(target?.auditedVersion?.commit, contextData?.reviewCommit);
-  const args =
-    given === ""
-      ? ["-C", repoRoot, "rev-parse", "HEAD"]
-      : ["-C", repoRoot, "rev-parse", "--verify", `${given}^{commit}`];
-  const result = await runGit({ args });
+async function resolveCurrentHead(repoRoot) {
+  const result = await runGit({ args: ["-C", repoRoot, "rev-parse", "HEAD"] });
   if (result.exitCode !== 0) {
     const detail = String(result.stderr ?? "").trim();
     return {
       ok: false,
-      message:
-        given === ""
-          ? `无法解析目标仓库 HEAD 的完整 commit SHA：${detail}`
-          : `复核 SHA 无法在目标 git 仓库中解析：${given}${detail !== "" ? `（${detail}）` : ""}`,
+      message: `无法解析目标仓库 HEAD 的完整 commit SHA：${detail}`,
     };
   }
   const sha = String(result.stdout ?? "")
@@ -371,110 +298,193 @@ async function resolveReviewTarget(contextData, batchDir) {
   if (!/^[0-9a-fA-F]{40}$/.test(sha)) {
     return { ok: false, message: `git rev-parse 返回了无法识别的 commit SHA：${sha}` };
   }
-  return { ok: true, repoRoot, repoSource, reviewCommit: sha.toLowerCase() };
+  return { ok: true, reviewCommit: sha.toLowerCase() };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 采集工作流（T006：批次目录版）
+// 审阅输出准备（T007：prepare）
+//
+// prepare 没有路径参数：命令启动时所在目录（process.cwd()）就是被审位置。只经
+// locateWorktreeRoot 从该目录定位 git 工作树根，不做祖先探测、不沿用 capture 的
+// --context/batch 探测链路，也绝不回落到脚本所在仓库或当前工作目录顶替。
+//
+// 定位失败（该目录不属于任何 git 工作树）→ 退出码 2，不创建
+// .tmp/wenlab-docs-audit/，不写 .wenlab/review-pointer.json。
+//
+// 定位成功 → 在该仓库根创建 .tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>/
+// 及其中的 batch/（先创建输出目录），再调用 evidence-batch 的 writeOutputPointer
+// 覆盖写入 .wenlab/review-pointer.json（JSON 只有 output，值为相对仓库根、使用 /、
+// 不以 / 开头、不含 .. 的路径）。
+
+/** 输出目录时间戳（本地时间 yyyyMMddTHhmmss，契约固定形式）。 */
+function outputDirectoryTimestamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return [
+    date.getFullYear(),
+    pad(date.getMonth() + 1),
+    pad(date.getDate()),
+    "T",
+    pad(date.getHours()),
+    pad(date.getMinutes()),
+    pad(date.getSeconds()),
+  ].join("");
+}
+
+/**
+ * prepare：创建审阅输出目录与 batch/ 并覆盖写入交接指针。
+ *
+ * @param {object} [input]
+ * @param {string} [input.startDirectory] 被审位置（默认命令启动时所在目录）。
+ * @returns {Promise<object>} { exitCode, message?, repoRoot?, outputDir?,
+ *   batchDir?, outputValue?, pointerPath? }；exitCode 0 = 成功，2 = 目标不是
+ *   git 工作树或目录/指针写入失败（不创建任何目录，不改写指针）。
+ */
+export async function prepareReviewOutput({ startDirectory = process.cwd() } = {}) {
+  const start = path.resolve(String(startDirectory ?? process.cwd()));
+  const located = await locateWorktreeRoot(start);
+  if (!located.inGit || !located.root) {
+    return {
+      exitCode: 2,
+      message: `目标不是 git 工作树：${start}（prepare 只从被审文档所在目录定位，不回落到当前工作目录或脚本所在仓库）`,
+    };
+  }
+  const repoRoot = located.root;
+  const stamp = outputDirectoryTimestamp();
+  const outputValue = `.tmp/wenlab-docs-audit/output-${stamp}`;
+  const outputDir = path.join(repoRoot, ".tmp", "wenlab-docs-audit", `output-${stamp}`);
+
+  // 先创建输出目录（含 batch/），再写指针；指针写入前目录必须已经存在。
+  try {
+    await fs.mkdir(path.join(outputDir, "batch"), { recursive: true });
+  } catch (failure) {
+    return {
+      exitCode: 2,
+      message: `无法创建审阅输出目录：${outputDir}（${failure instanceof Error ? failure.message : String(failure)}）`,
+    };
+  }
+
+  const written = await writeOutputPointer(repoRoot, outputValue);
+  if (!written.ok) {
+    return {
+      exitCode: 2,
+      message: `交接指针写入失败：${written.reason ?? ""}`.trim(),
+    };
+  }
+
+  return {
+    exitCode: 0,
+    repoRoot,
+    outputDir,
+    batchDir: path.join(outputDir, "batch"),
+    outputValue,
+    pointerPath: written.pointerPath,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 采集工作流（T008：指针版）
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * 采集：在通过 git 校验后，只在 --batch 批次目录写入三个固定产物
- *   original.md（原始语义报告逐字节保留，含历史标题严重度如 P1）、work.md
- *   （按 review-markdown 契约生成的工作稿：省略标题旧严重度、保留原编号与
- *   四个问题字段、分配稳定 itemId、附加工具与人工占位字段）、context.json
- *   （保留原上下文信息并含可验证的 repoRoot 与复核 reviewCommit SHA）。
+ * 采集：从命令启动目录定位目标 git 仓库并读取其交接指针
+ * `.wenlab/review-pointer.json`，指针合法时只在指针所指输出目录的 batch/ 写入
+ * 三个固定产物：
+ *   original.md（与 --report 文件逐字节相同，含历史标题严重度如 P1）、
+ *   work.md（按 review-markdown 契约生成的同一批内容质量问题工作稿：省略标题
+ *   旧严重度、保留原编号与四个问题字段、分配稳定 itemId、附加工具与人工占位
+ *   字段，原文证据中的 P0/P1 原样保留）、
+ *   context.json（保留 --context 可核验内容并写入目标仓库当前 HEAD 的复核
+ *   commit SHA；不是交接指针）。
  *
- * 目标仓库不是 git 仓库、或复核 SHA 无法在目标 git 仓库中解析时，返回
- * exitCode 2 且不创建或污染批次目录。相同原稿重复执行可复用；原稿不同时
- * 拒绝覆盖已有 original.md（exitCode 2）并保留旧文件。产物只写批次目录，
- * 名称白名单与路径边界由 evidence-store 的批次原语强制。
+ * 退出码（contracts/review-evidence-cli.md）：
+ *   0 = 完成（新建或复用相同原稿）；
+ *   1 = 指针不合约定（缺失、绝对路径、额外字段、含 ..、目录不存在或形式不符），
+ *       不改写指针、不改写目标文档、不创建输出目录；
+ *   2 = 目标不是 git 仓库、无法读取原报告/上下文、上下文不是对象、HEAD SHA 无法
+ *       解析，或原稿字节不同拒绝覆盖 batch/original.md（保留旧字节）。
+ *
+ * 产物只写指针所指输出目录，名称白名单与路径边界由 evidence-store 的输出目录
+ * 原语强制。不创建、不改写 .wenlab/review-pointer.json；不改写调用方已写好的
+ * audit-input.md；不生成 report.md 或 review-summary.md。
  *
  * @param {object} input
- * @param {string} input.batch 批次目录（--batch；允许尚不存在，git 校验通过后按需创建）。
- * @param {string} [input.report] 原始报告文件路径（与 reportText 二选一）。
- * @param {string} [input.reportText] 直接提供的原始报告文本（与 report 二选一）。
- * @param {string|object} [input.context] 来源上下文文件路径或已解析对象。
+ * @param {string} input.report 原始报告文件路径（--report，CLI 已校验存在）。
+ * @param {string|object} [input.context] 来源上下文文件路径或已解析对象（--context）。
+ * @param {string} [input.startDirectory] 命令启动目录（默认 process.cwd()）。
  * @returns {Promise<object>} 采集结果 { exitCode, conflict?, reused?, message?,
- *           batchDir?, repoRoot?, reviewCommit?, originalDigest?, draftDigest?,
- *           itemCount?, originalPath?, workPath?, contextPath?, keptDigest? }。
- *           exitCode 0 = 采集完成（新建或复用）；2 = 目标仓库非 git / 复核
- *           SHA 无法解析 / 原稿不同拒绝覆盖（保留旧文件）。
+ *           repoRoot?, outputDir?, batchDir?, reviewCommit?, originalDigest?,
+ *           draftDigest?, itemCount?, originalPath?, workPath?, contextPath?,
+ *           keptDigest? }。
  */
-export async function captureReviewEvidence({ batch, report, reportText, context } = {}) {
-  const batchDir = path.resolve(String(batch ?? ""));
-  if (String(batch ?? "").trim() === "") {
-    throw new WorkflowError("采集需要 --batch（批次目录）", {
-      code: "EVIDENCE_WORKFLOW_INPUT",
-    });
-  }
-  let batchStat = null;
-  try {
-    batchStat = await fs.stat(batchDir);
-  } catch {
-    // --batch 允许尚不存在：git 校验通过后再按需创建。
-  }
-  if (batchStat && !batchStat.isDirectory()) {
-    throw new WorkflowError(`指定的批次目录不是目录：${batchDir}`, {
-      code: "EVIDENCE_WORKFLOW_INPUT",
-      target: batchDir,
-    });
-  }
+export async function captureReviewEvidence({ report, context, startDirectory = process.cwd() } = {}) {
+  const failure = (exitCode, message, extra = {}) => ({
+    exitCode,
+    conflict: false,
+    reused: false,
+    message,
+    ...extra,
+  });
 
+  // 1) 目标仓库：只从命令启动目录用 locateWorktreeRoot 定位 git 工作树根，不做
+  //    祖先探测、不回落到当前工作目录或脚本所在仓库。不是 git 工作树时退出码 2，
+  //    不创建任何目录。
+  const start = path.resolve(String(startDirectory ?? process.cwd()));
+  const located = await locateWorktreeRoot(start);
+  if (!located.inGit || !located.root) {
+    return failure(
+      2,
+      `目标不是 git 工作树：${start}（capture 只从命令启动目录定位 git 仓库，不回落到当前工作目录或脚本所在仓库）`
+    );
+  }
+  const repoRoot = located.root;
+
+  // 2) 交接指针：读取并校验该仓库的 .wenlab/review-pointer.json（evidence-batch 的
+  //    readOutputPointer，严格只读）。指针缺失、绝对路径、额外字段、含 ..、目录
+  //    不存在或形式不符 → 退出码 1；不改写指针、不改写目标文档、不创建输出目录。
+  const pointer = await readOutputPointer(repoRoot);
+  if (!pointer.ok) {
+    return failure(pointer.exitCode, pointer.reason, { repoRoot });
+  }
+  const outputDir = pointer.outputDir;
+  const batchDir = path.join(outputDir, "batch");
+
+  // 3) 原始报告字节与来源上下文（--report / --context 为 CLI 已校验存在的输入文件）。
+  if (typeof report !== "string" || report.trim() === "") {
+    return failure(2, "采集需要 report（原始报告路径）");
+  }
   let rawBytes;
-  let text;
-  if (reportText !== undefined && reportText !== null) {
-    rawBytes = toByteView(reportText);
-    text = String(reportText);
-  } else {
-    if (typeof report !== "string" || report.trim() === "") {
-      throw new WorkflowError("采集需要 report（原始报告路径）或 reportText（原始文本）", {
-        code: "EVIDENCE_WORKFLOW_INPUT",
-      });
-    }
-    let loaded;
-    try {
-      loaded = await fs.readFile(path.resolve(report));
-    } catch (failure) {
-      throw new WorkflowError(`无法读取原报告：${report}（${failure.message}）`, {
-        code: "EVIDENCE_WORKFLOW_READ",
-        target: report,
-      });
-    }
-    rawBytes = loaded;
-    text = loaded.toString("utf8").replace(/^\uFEFF/, "");
+  try {
+    rawBytes = await fs.readFile(path.resolve(report));
+  } catch (readFailure) {
+    return failure(
+      2,
+      `无法读取原报告：${report}（${readFailure instanceof Error ? readFailure.message : String(readFailure)}）`
+    );
   }
   const originalDigest = versionOf(rawBytes);
+  const text = rawBytes.toString("utf8").replace(/^\uFEFF/, "");
 
   let contextData = context;
   if (typeof context === "string") {
     const parsedContext = await readJsonFile(path.resolve(context));
     if (parsedContext === null) {
-      throw new WorkflowError(`无法读取来源上下文：${context}`, {
-        code: "EVIDENCE_WORKFLOW_CONTEXT",
-        target: context,
-      });
+      return failure(2, `无法读取来源上下文：${context}（缺失、不可解析或不是对象）`);
     }
     contextData = parsedContext;
   }
   if (contextData === null || typeof contextData !== "object" || Array.isArray(contextData)) {
-    throw new WorkflowError("来源上下文必须是对象（文件路径或已解析对象）", {
-      code: "EVIDENCE_WORKFLOW_CONTEXT",
-    });
+    return failure(2, "来源上下文必须是对象（文件路径或已解析对象）");
   }
 
-  // 目标仓库与复核 SHA 校验先于任何批次目录写入：失败时退出码 2 且不创建批次目录。
-  const reviewTarget = await resolveReviewTarget(contextData, batchDir);
-  if (!reviewTarget.ok) {
-    return {
-      exitCode: 2,
-      conflict: false,
-      reused: false,
-      message: reviewTarget.message,
-      batchDir,
-    };
+  // 4) 目标仓库当前 HEAD 的复核 commit SHA：无法解析 → 退出码 2，保留旧文件。
+  const head = await resolveCurrentHead(repoRoot);
+  if (!head.ok) {
+    return failure(2, head.message, { repoRoot, batchDir });
   }
+  const reviewCommit = head.reviewCommit;
 
+  // 5) 生成工作稿：同一批内容质量问题，标题省略旧严重度、保留原编号与四个问题
+  //    字段、附人工复核与人工说明占位；原文证据中的 P0/P1 原样保留。
   const scanned = scanReviewMarkdown(text);
   const itemMeta = assignItemMetadata(contextData, scanned, text);
   const draft = buildWorkingDraft(text, {
@@ -483,36 +493,44 @@ export async function captureReviewEvidence({ batch, report, reportText, context
   });
   const draftDigest = versionOf(draft.lf);
 
-  const store = await createBatchStore(batchDir);
+  // 6) 只在指针所指输出目录的 batch/ 写入三个固定产物。batch/original.md 有防覆盖
+  //    保护：相同字节直接复用；已存在不同字节时拒绝覆盖（EVIDENCE_ORIGINAL_CONFLICT），
+  //    保留旧字节且不再写 work.md / context.json。
   let originalResult;
   try {
-    originalResult = await store.writeFile({ fileName: BATCH_ORIGINAL_NAME, data: rawBytes });
-  } catch (failure) {
-    if (failure instanceof EvidenceStoreError && failure.code === "EVIDENCE_ORIGINAL_CONFLICT") {
-      const kept = await readBatchFile({ batchDir, fileName: BATCH_ORIGINAL_NAME });
+    originalResult = await writeOutputFile({
+      outputDir,
+      name: OUTPUT_ORIGINAL_NAME,
+      data: rawBytes,
+    });
+  } catch (writeFailure) {
+    if (writeFailure instanceof EvidenceStoreError && writeFailure.code === "EVIDENCE_ORIGINAL_CONFLICT") {
+      const kept = await readOutputFile({ outputDir, name: OUTPUT_ORIGINAL_NAME });
       const keptDigest = kept ? versionOf(kept) : "";
       return {
         exitCode: 2,
         conflict: true,
         reused: true,
         batchDir,
+        repoRoot,
+        outputDir,
         originalDigest,
         keptDigest,
         message: `同一批次目录已保存不同原稿，拒绝覆盖已保存版本（已保存 ${keptDigest}，本次 ${originalDigest}）`,
       };
     }
-    throw failure;
+    throw writeFailure;
   }
 
-  const workResult = await store.writeFile({ fileName: BATCH_WORK_NAME, data: draft.lf });
-  const outputContext = {
-    ...contextData,
-    repoRoot: reviewTarget.repoRoot,
-    reviewCommit: reviewTarget.reviewCommit,
-  };
-  await store.writeFile({
-    fileName: BATCH_CONTEXT_NAME,
-    data: `${JSON.stringify(outputContext, null, 2)}\n`,
+  const workResult = await writeOutputFile({
+    outputDir,
+    name: OUTPUT_WORK_NAME,
+    data: draft.lf,
+  });
+  const contextResult = await writeOutputFile({
+    outputDir,
+    name: OUTPUT_CONTEXT_NAME,
+    data: `${JSON.stringify({ ...contextData, repoRoot, reviewCommit }, null, 2)}\n`,
   });
 
   return {
@@ -520,14 +538,15 @@ export async function captureReviewEvidence({ batch, report, reportText, context
     conflict: false,
     reused: originalResult.reused === true,
     batchDir,
-    repoRoot: reviewTarget.repoRoot,
-    reviewCommit: reviewTarget.reviewCommit,
+    repoRoot,
+    outputDir,
+    reviewCommit,
     originalDigest,
     draftDigest,
     itemCount: itemMeta.length,
-    originalPath: store.resolveBatchPath(BATCH_ORIGINAL_NAME),
+    originalPath: originalResult.path,
     workPath: workResult.path,
-    contextPath: store.resolveBatchPath(BATCH_CONTEXT_NAME),
+    contextPath: contextResult.path,
   };
 }
 
@@ -554,32 +573,32 @@ function deriveExpectedDraft(contextData, originalText) {
 }
 
 /**
- * 只读校验工作稿：只依据 `--draft <work.md>` 与其所在批次目录，定位字段缺失、
- * 占位未填、生成字段改写、编号冲突、复制 ID 与来源版本不符。
+ * 只读校验工作稿：无路径参数，只从命令启动目录定位目标 git 仓库并读取其交接
+ * 指针 `.wenlab/review-pointer.json`，工作稿固定取指针所指输出目录下的
+ * `batch/work.md`；同批次目录必须已有 original.md 与 context.json，用于重放期望
+ * 工作稿作登记 ID 与生成字段基线。校验定位字段缺失、占位未填、生成字段改写、
+ * 编号冲突、复制 ID 与来源版本不符。
  *
- * 输入约定（contracts/review-evidence-cli.md 与 evidence-batch）：
- *   - `--draft` 必须是已存在的 work.md 绝对路径，父目录即批次目录；文件名不是
- *     work.md、路径不存在或相对路径 → 退出码 1；
- *   - 批次目录必须已有 original.md 与 context.json（data-model「批次目录」固定
- *     包含）；原稿缺失等结构错误 → 退出码 2。
+ * 契约（contracts/review-evidence-cli.md 与 review-markdown.md）：
+ *   - 不是 git 工作树 → 退出码 2，不创建目录、不回落到其他仓库；
+ *   - 指针不合约定 → 退出码 1，不写任何文件；
+ *   - 批次结构错误（original.md / context.json 缺失或不可解析）→ 退出码 2；
+ *   - 工作稿仍是斜杠星占位、空白或缺失 → 该项待填写（退出码 1）；人工复核只接受
+ *     确认缺陷、确认误报、证据不足、范围外；四个原字段没有实质改写时人工说明可
+ *     留空，实质改写了结论、依据、证据或建议却没填说明 → 退出码 1。
  *
- * 阻塞问题（issue，任一存在 → 退出码 1）：
- *   PLACEHOLDER_UNFILLED / INVALID_REVIEW_ENUM / EXPLANATION_REQUIRED /
- *   MISSING_ITEM_ID / UNKNOWN_ITEM_ID / GENERATED_FIELD_CHANGED /
- *   SOURCE_VERSION_MISMATCH / DUPLICATE_FIELD / DUPLICATE_ITEM_ID /
- *   MISSING_FIELD / NUMBER_CONFLICT / ITEM_REMOVED_PENDING_REVIEW。
+ * 严格只读：不读目标仓库 git 差异、不写对账留存，也绝不创建或改写 reconcile.json，
+ * 不改写 audit-input.md、original.md、work.md。
  *
- * 非阻塞缺口（gap，只展示不计退出码）：模型来源未核验/未知（PROVENANCE_GAPS）。
- * 未核验的来源只在诊断中显示，不并入已核验模型。
- *
- * 严格只读：不读目标仓库 git 差异、不写正式产物，也绝不创建或改写 reconcile.json。
- *
- * @param {object} input
- * @param {string} input.draft 工作稿文件路径（--draft <work.md>）。
- * @returns {Promise<object>} { exitCode, issues, gaps, summary }；exitCode 0 = 通过，
- *           1 = 存在阻塞问题，2 = 输入或批次结构错误（保留旧状态）。
+ * @param {object} [input]
+ * @param {string} [input.startDirectory] 命令启动目录（默认 process.cwd()）。
+ * @param {string} [input.draft] 兼容调用面：非空时跳过仓库定位与指针读取，把该
+ *        work.md 绝对路径的父目录当作批次目录（尚未重写的 evidence-reconcile 仍以
+ *        { draft } 调用本函数；T009 命令面不再传该参数）。
+ * @returns {Promise<object>} { exitCode, issues, gaps, summary, digest, newlineStyle }；
+ *           exitCode 0 = 通过，1 = 存在阻塞问题，2 = 输入或批次结构错误（保留旧状态）。
  */
-export async function validateWorkingDraft({ draft } = {}) {
+export async function validateWorkingDraft({ draft, startDirectory = process.cwd() } = {}) {
   const failureResult = (exitCode, reason, extra = {}) => ({
     exitCode,
     issues: [],
@@ -590,24 +609,37 @@ export async function validateWorkingDraft({ draft } = {}) {
     ...extra,
   });
 
-  if (typeof draft !== "string" || draft.trim() === "") {
-    return failureResult(2, "缺少工作稿路径（--draft）");
+  // 1) 目标仓库与工作稿路径：优先兼容调用面给出的 --draft 绝对路径（父目录即批次
+  //    目录）；否则从命令启动目录定位 git 工作树根，读取交接指针并取指针下
+  //    batch/work.md。不是 git 工作树 → 退出码 2；指针不合约定 → 退出码 1。
+  let batchDir = "";
+  let draftPath = "";
+  if (typeof draft === "string" && draft.trim() !== "") {
+    draftPath = path.resolve(draft);
+    batchDir = path.dirname(draftPath);
+  } else {
+    const start = path.resolve(String(startDirectory ?? process.cwd()));
+    const located = await locateWorktreeRoot(start);
+    if (!located.inGit || !located.root) {
+      return failureResult(
+        2,
+        `目标不是 git 工作树：${start}（validate 只从命令启动目录定位 git 仓库，不回落到其他仓库）`
+      );
+    }
+    const repoRoot = located.root;
+    const pointer = await readOutputPointer(repoRoot);
+    if (!pointer.ok) {
+      return failureResult(pointer.exitCode, pointer.reason, { repoRoot });
+    }
+    batchDir = path.join(pointer.outputDir, OUTPUT_BATCH_DIR);
+    draftPath = path.join(batchDir, WORK_FILE_NAME);
   }
+  const outputDir = path.dirname(batchDir);
 
-  // 批次目录规则：--draft 必须是指向已存在 work.md 的绝对路径，父目录即批次目录。
-  const batch = await resolveBatchDirFromDraft(draft);
-  if (!batch.ok) {
-    return failureResult(batch.exitCode ?? 1, batch.reason, {
-      batchCode: batch.code,
-    });
-  }
-  const batchDir = path.resolve(batch.batchDir);
-  const draftPath = path.resolve(batch.draftPath);
-
-  // 批次结构：同目录必须已有 original.md 与 context.json；缺失属结构错误（退出码 2）。
+  // 2) 批次结构：同目录必须已有 original.md 与 context.json；缺失属结构错误（退出码 2）。
   let originalBytes;
   try {
-    originalBytes = await readBatchFile({ batchDir, fileName: BATCH_ORIGINAL_NAME });
+    originalBytes = await readOutputFile({ outputDir, name: OUTPUT_ORIGINAL_NAME });
   } catch (failure) {
     return failureResult(
       2,
@@ -617,13 +649,30 @@ export async function validateWorkingDraft({ draft } = {}) {
   if (originalBytes === null) {
     return failureResult(2, `批次目录缺少 original.md：${batchDir}`);
   }
-  const contextData = await readJsonFile(path.join(batchDir, BATCH_CONTEXT_NAME));
+  let contextBytes;
+  try {
+    contextBytes = await readOutputFile({ outputDir, name: OUTPUT_CONTEXT_NAME });
+  } catch (failure) {
+    return failureResult(
+      2,
+      `无法读取批次上下文 context.json：${batchDir}（${failure instanceof Error ? failure.message : String(failure)}）`
+    );
+  }
+  if (contextBytes === null) {
+    return failureResult(2, `批次目录缺少 context.json：${batchDir}`);
+  }
+  let contextData;
+  try {
+    contextData = JSON.parse(contextBytes.toString("utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    contextData = null;
+  }
   if (contextData === null || typeof contextData !== "object" || Array.isArray(contextData)) {
     return failureResult(2, `批次目录缺少或无法解析 context.json：${batchDir}`);
   }
   const originalText = originalBytes.toString("utf8").replace(/^\uFEFF/, "");
 
-  // 由 original.md 与 context.json 重放期望工作稿：登记 ID 与生成字段的比对基线。
+  // 3) 由 original.md 与 context.json 重放期望工作稿：登记 ID 与生成字段的比对基线。
   let expected;
   try {
     expected = deriveExpectedDraft(contextData, originalText);
@@ -634,6 +683,7 @@ export async function validateWorkingDraft({ draft } = {}) {
     );
   }
 
+  // 4) 工作稿 batch/work.md：缺失或读取失败属输入错误（退出码 2，保留旧状态）。
   let rawBytes;
   try {
     rawBytes = await fs.readFile(draftPath);
@@ -683,23 +733,31 @@ export async function validateWorkingDraft({ draft } = {}) {
     // 非阻塞来源缺口：未核验/未知的来源保留为证据但不阻止常规校验通过，
     // 也不把未核验来源计为已核验模型。
     const modelSource = fieldValue(draftItem, "模型来源");
-    if (modelSource !== "") {
+    if (modelSource !== "" && modelSource !== UNKNOWN_MODEL_LABEL) {
       const parsed = parseModelSourceText(modelSource);
-      if (parsed.verification === "unverified") {
+      const legacyStatus = /未审阅|未核验|待核验|已核验|实际运行|派发记录|模型自述/.test(modelSource);
+      if (parsed.verification === "unverified" && legacyStatus) {
         gaps.push({
           code: PROVENANCE_GAPS.unverified,
           ref: draftItem.ref,
           line,
-          detail: "模型来源未核验（派发记录或模型自述仅作为证据保留，不计入已确认模型统计）",
+          detail: "模型来源仍带有核验状态或运行定语，字段只应保留模型全称与思考强度",
         });
       } else if (parsed.verification === "unknown") {
         gaps.push({
           code: PROVENANCE_GAPS.unknown,
           ref: draftItem.ref,
           line,
-          detail: "模型来源无法核实或缺少运行证据",
+          detail: "模型来源无法取得运行模型全称",
         });
       }
+    } else if (modelSource === UNKNOWN_MODEL_LABEL) {
+      gaps.push({
+        code: PROVENANCE_GAPS.unknown,
+        ref: draftItem.ref,
+        line,
+        detail: "模型来源为未知模型",
+      });
     }
   }
 

@@ -1,37 +1,31 @@
-// tests/test-review-regression.mjs — T027（003-retain-case-evidence）回归契约与验收测试（US3）。
+// tests/test-review-regression.mjs — T018（Phase 5 / US3）关闭契约验收测试。
 //
-// 本文件把 specs/003-retain-case-evidence/spec.md 的 US3 验收场景、FR-009~FR-012、
-// FR-015~FR-016、FR-025、FR-029~FR-031、SC-003/SC-004/SC-006/SC-012 与 data-model.md
-// 的「回归计划及运行」实体编码为可执行断言，覆盖任务要求的十类回归场景：
-//   - 模型来源（FR-025/US3 场景 6）：基线与复跑保留模型标识及可得版本，可按模型查看
-//     规范适用判定、原文理解与证据、修订建议；来源未核验不计入已确认模型统计（SC-009）；
-//   - 历史观察与对照（FR-016）：历史观察与对照运行分库保存；仅关联历史审阅报告
-//     仍待验证，不能单独作为关闭依据；
-//   - 必验案例及排除理由（FR-030/US3 场景 8）：回归前冻结必验案例（required）与
-//     排除理由；必验项未运行则该轮未完成；
-//   - 改变计划（FR-030/US3 场景 7）：修改计划另起版本并逐字保留原计划与旧观察，
-//     旧结果不能关闭变更后的版次；
-//   - 结果不稳定（FR-016/边界场景）：多次运行结果不一致时保留运行次数与每次观察，
-//     由 T029 归类为不稳定并保持待验证；
-//   - 缺基线（FR-016/FR-031/SC-006）：运行次数、判定方式、通过条件、对照版本或模型
-//     缺失时标缺项并待验证；无法重跑、未复现分别记录；
-//   - 接收版本不符（FR-031/US3 场景 7）：验证未覆盖实际接收版本时须补验该版本；
-//   - 通过关闭（FR-031/SC-004/SC-012）：全部关闭条件满足才标记已验证关闭，关闭记录
-//     关联实际接收版本、对照运行、回归结果与记录时间；
-//   - 无需持久修订（FR-029/FR-011）：按无需持久修订单独结束并统计，不与回归验证
-//     关闭混同；
-//   - 复发重开（US3 场景 4/FR-004）：已关闭案例复发时重新打开并保留旧证据。
+// 本轮只写测试、不改回归实现。验收对象是 src/review/evidence-regression.mjs 的
+// 关闭路径对「同批次 batch/reconcile.json 的 commit SHA」的绑定契约；T019 将按
+// 此契约从关闭路径删除例外补核与接收版本残留，本文件的红色场景届时转绿。
 //
-// TDD 状态说明（TDD red OK until T028–T030 land）：工作区已落地 T023（evidence-cases
-// 案例状态）、T028（evidence-regression 的冻结/修订/观察/缺项）与 T029（结果解析、
-// 无法重跑/未复现/不稳定分类、按模型查看与统计），对应场景驱动真实实现并通过；
-// T030（checkRegressionClose 关闭核验，依赖 T017/T018/T024/T028/T029）仍为占位钩子，
-// 对应实现契约场景按 FR-031 契约断言，当前预期失败并在汇总中明确列出，待 T030
-// 落地后转绿。
+// T018 关闭契约（spec.md FR-031 条件 2 / data-model.md「回归计划及运行」）：
+//   - 关闭只绑定案例所在批次目录 batch/reconcile.json 的 commit SHA，覆盖 SHA
+//     必须等于该值才关闭；测试从与案例同目录的 batch/reconcile.json 实读该 SHA，
+//     且不把 receivedVersion /「实际接收版本」传给关闭函数来制造通过；
+//   - 覆盖 SHA 与同目录 batch/reconcile.json 的 commit SHA 不一致时保持待验证
+//     （version-mismatch），不得关闭；
+//   - 对账文件缺失或没有 commit SHA（对账未完成）时保持待验证（missing-reconcile），
+//     不得关闭；
+//   - 关闭路径源码不再出现「实际接收版本」、receivedVersion、exceptionFulfilled、
+//     exception-pending 标识。T019 删除前该断言为预期红（本任务验收即为退出码 1
+//     且失败原因是接收版本/例外补核仍在）。
+//
+// 本文件只在线性模块面（checkRegressionClose）做关闭契约断言：verify-case CLI
+// 属 T019 重写范围（其顶层动态导入仍引用已删除的 BATCH_* 导出，当前无法运行），
+// 本轮不依赖 CLI。旧的十类回归场景（模型来源、历史观察与对照、必验案例及排除
+// 理由、改变计划、结果不稳定、缺基线、无需持久修订、复发重开等）不依赖已删除
+// 导出，继续保留并直接断言真实模块。
 //
 // 运行：node ./tests/test-review-regression.mjs
-// 退出码：0 = 全部契约场景通过；1 = 存在未通过场景（含 T030 未落地时的预期红），
-// 汇总中列出清单。
+// 退出码：0 = 全部契约场景通过；1 = 存在未通过场景（汇总中列出清单）。
+// 预期（T019 之前）：仅「关闭路径不再出现接收版本/例外补核标识」场景为红。
+import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -49,11 +43,13 @@ import {
   summarizeRegressionRuns,
   validateRegressionPlan,
 } from "../src/review/evidence-regression.mjs";
+import { CASE_STATUS, findCases, normalizeCaseRecord } from "../src/review/evidence-cases.mjs";
 import {
-  CASE_STATUS,
-  findCases,
-  normalizeCaseRecord,
-} from "../src/review/evidence-cases.mjs";
+  OUTPUT_RECONCILE_NAME,
+  readOutputFile,
+  writeOutputCaseFile,
+  writeOutputFile,
+} from "../src/review/evidence-store.mjs";
 import { assert, assertEqual, repoRoot } from "./test-support.mjs";
 
 // ---------------------------------------------------------------------------
@@ -82,13 +78,14 @@ const REQUIRED_COVERAGE = Object.freeze([
   "复发重开",
 ]);
 
-/** 模型能力维度（FR-025/US3 场景 6，与 evidence-provenance.CONTRIBUTION_ASPECTS 一致）。 */
-const MODEL_ASPECTS = Object.freeze(["judgment", "evidence", "suggestion"]);
-
-/** 关闭核验的问题码契约（T030 落地后须输出；与夹具 contract.problemCodes 一致）。 */
+/**
+ * 关闭核验的问题码契约（与夹具 contract.problemCodes 一致；T018 起关闭只绑定
+ * 同批次 batch/reconcile.json 的 commit SHA：版本不一致 version-mismatch、对账
+ * 未完成 missing-reconcile，不再有依赖例外补核的 exception-pending）。
+ */
 const PROBLEM_CODES = Object.freeze({
   versionMismatch: "version-mismatch",
-  exceptionPending: "exception-pending",
+  missingReconcile: "missing-reconcile",
   missingBaseline: "missing-baseline",
   mandatoryNotRun: "mandatory-not-run",
   unstable: "unstable",
@@ -97,9 +94,12 @@ const PROBLEM_CODES = Object.freeze({
   missingRun: "missing-run",
 });
 
-const RECEIVED_VERSION = "21e4adc"; // 计划输入 candidateVersion（实际接收版本契约）。
-const RUN_ID = "regression-t027";
-const RECORDED_AT = "2026-12-17T08:00:00+08:00";
+// T018 起「对账留下的提交」默认取同批次 batch/reconcile.json 的 commit SHA（不再
+// 来自 acceptance/ 接收记录或例外补核）；21e4adc 是 C2 落地的对账提交
+// （quickstart.md 第 3 节），本文件用它作为 reconcile.json 的 commit 夹具。
+const RECONCILE_SHA = "21e4adc";
+const RUN_ID = "regression-t018";
+const RECORDED_AT = "2026-12-18T08:00:00+08:00";
 
 // ---------------------------------------------------------------------------
 // 场景运行器：逐场景记录结果，继续执行后续场景，最后汇总并设置退出码。
@@ -198,27 +198,119 @@ function assertProblemCode(close, code, message) {
 }
 
 // ---------------------------------------------------------------------------
+// T018：同批次 batch/reconcile.json 夹具（evidence-store 输出目录原语，临时目录
+// 只用 .tmp/orchestration/t018-run/）
+// ---------------------------------------------------------------------------
+
+/** 生成临时批次（=输出）目录：<repoRoot>/.tmp/orchestration/t018-run/regression-<rand>/<caseId>。 */
+function tempBatchDir(caseId) {
+  return path.join(
+    repoRoot,
+    ".tmp",
+    "orchestration",
+    "t018-run",
+    `regression-${randomBytes(4).toString("hex")}`,
+    caseId
+  );
+}
+
+/** 案例草稿：批次 <outputDir>/batch/cases/<caseId>.md，唯一人工字段为「回归结果」。 */
+function caseDraftText(caseId, coveredSha, reconcileCommit) {
+  return [
+    `# 案例草稿：${caseId}`,
+    "",
+    `- 案例身份：${caseId}（T018 批次回归夹具；唯一人工字段为「回归结果」）`,
+    `- 轮次：${RUN_ID}`,
+    "- 状态：（pending-verification）",
+    `- 修订版本：43ab04f -> ${coveredSha}`,
+    "- 预期行为：修订后审阅对同类输入不再误报/漏报（FR-009）。",
+    "",
+    "## 回归结果",
+    "",
+    `通过。全部必验对照运行均达到预期，运行覆盖的提交等于批次 batch/reconcile.json 的 commit（${reconcileCommit}）。`,
+    "",
+  ].join("\n");
+}
+
+/** 模拟已完成的对账证据 reconcile.json（数据模型的对账证据形态，commit 为对账留下的 SHA）。 */
+function reconcileFixture(batchDir, commit) {
+  return {
+    schema: "review-evidence-reconcile/v1",
+    batch: batchDir,
+    workDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    originalDigest: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+    commit,
+    parent: "43ab04f",
+    hasRequiredChanges: true,
+    required: [{ document: "AGENTS.md", inCommitDiff: true }],
+    noNewDiffVerified: false,
+    reconciledAt: RECORDED_AT,
+  };
+}
+
+/**
+ * 建立同批次回归夹具：在 .tmp/orchestration/t018-run/ 创建输出目录，用
+ * evidence-store 输出目录原语写入 batch/reconcile.json（缺省含 commit SHA）与
+ * batch/cases/<caseId>.md。回调结束后整目录清理。返回的 reconcileCommit 是测试
+ * 从与案例同目录的 batch/reconcile.json 实读回的对账 SHA；文件缺失或 commit 为
+ * 空时返回 ""（对账未完成）。
+ */
+async function withRegressionBatch(
+  { caseId, coveredSha, reconcileCommit, withReconcile = true },
+  fn
+) {
+  const batchDir = tempBatchDir(caseId);
+  await fs.mkdir(batchDir, { recursive: true });
+  try {
+    await writeOutputCaseFile({
+      outputDir: batchDir,
+      caseName: `${caseId}.md`,
+      data: caseDraftText(caseId, coveredSha, reconcileCommit),
+    });
+    if (withReconcile) {
+      await writeOutputFile({
+        outputDir: batchDir,
+        name: OUTPUT_RECONCILE_NAME,
+        data: `${JSON.stringify(reconcileFixture(batchDir, reconcileCommit), null, 2)}\n`,
+      });
+    }
+    const bytes = await readOutputFile({ outputDir: batchDir, name: OUTPUT_RECONCILE_NAME });
+    let boundCommit = "";
+    if (bytes !== null) {
+      const record = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, ""));
+      boundCommit = String(record?.commit ?? "").trim();
+    }
+    return await fn({ batchDir, caseId, coveredSha, reconcileCommit: boundCommit });
+  } finally {
+    await fs.rm(path.dirname(batchDir), { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 场景：已落地契约（T023 / T028 / T029，应即时应通过）
 // ---------------------------------------------------------------------------
 
 // -- 模型来源（FR-025/US3 场景 6 / SC-009）-------------------------------------
 
-await scenario("模型来源：冻结计划保留基线/复跑模型标识、可得版本与核验状态（FR-025）", async () => {
-  const { plan } = freezeLedger("reg-close-by-pass");
-  assertEqual(planGaps(plan).length, 0, "模型齐备时计划不应有缺项");
-  assertEqual(plan.models.baseline.model, "model-a", "基线模型标识须保留");
-  assertEqual(plan.models.baseline.availableVersion, "1.2.0", "基线模型可得版本须保留");
-  assertEqual(plan.models.baseline.verification, "verified", "基线模型来源核验须保留");
-  assertEqual(plan.models.rerun.model, "model-a", "复跑模型标识须保留");
-  assertEqual(plan.models.rerun.availableVersion, "1.2.0", "复跑模型可得版本须保留");
-  assertEqual(plan.models.rerun.verification, "verified", "复跑模型来源核验须保留");
-  for (const verification of Object.values(MODEL_VERIFICATIONS)) {
-    assert(
-      ["verified", "unverified", "unknown"].includes(verification),
-      "模型核验状态须区分已核验/未核验/未知（FR-024/FR-025）"
-    );
+await scenario(
+  "模型来源：冻结计划保留基线/复跑模型标识、可得版本与核验状态（FR-025）",
+  async () => {
+    const { plan } = freezeLedger("reg-close-by-pass");
+    assertEqual(planGaps(plan).length, 0, "模型齐备时计划不应有缺项");
+    assertEqual(plan.models.baseline.model, "model-a", "基线模型标识须保留");
+    assertEqual(plan.models.baseline.availableVersion, "1.2.0", "基线模型可得版本须保留");
+    assertEqual(plan.models.baseline.verification, "verified", "基线模型来源核验须保留");
+    assertEqual(plan.models.rerun.model, "model-a", "复跑模型标识须保留");
+    assertEqual(plan.models.rerun.availableVersion, "1.2.0", "复跑模型可得版本须保留");
+    assertEqual(plan.models.rerun.verification, "verified", "复跑模型来源核验须保留");
+    for (const verification of Object.values(MODEL_VERIFICATIONS)) {
+      assert(
+        ["verified", "unverified", "unknown"].includes(verification),
+        "模型核验状态须区分已核验/未核验/未知（FR-024/FR-025）"
+      );
+    }
   }
-});
+);
 
 await scenario("模型来源：基线与复跑模型均未记录时标缺项并保持待验证（FR-025）", async () => {
   const { ledger, plan, template } = freezeLedger("reg-missing-model");
@@ -231,97 +323,103 @@ await scenario("模型来源：基线与复跑模型均未记录时标缺项并�
   assertEqual(regressionLedgerStatus(ledger).ready, false, "缺模型时保持待验证");
 });
 
-await scenario("模型来源：规范与模型同时变化时保留观测并要求受控验证（FR-025/FR-031 条件 4）", async () => {
-  const { ledger } = freezeLedger("reg-co-change");
-  // 模型与规范同时变化：另起计划版本并记录调整理由（含条文/规范变化）。
-  const revised = reviseRegressionPlan(ledger, {
-    changes: { run: { runCount: 3 } },
-    reason: "修订规范条文并同时更换复跑模型（模型与规范同时变化，FR-025）",
-    recordedAt: RECORDED_AT,
-  });
-  assertEqual(revised.created, true, "规范与模型共同变化须另起计划版本");
-  assertEqual(revised.planVersion, 2, "共同变化后的计划版本递增");
+await scenario(
+  "模型来源：规范与模型同时变化时保留观测并要求受控验证（FR-025/FR-031 条件 4）",
+  async () => {
+    const { ledger } = freezeLedger("reg-co-change");
+    // 模型与规范同时变化：另起计划版本并记录调整理由（含条文/规范变化）。
+    const revised = reviseRegressionPlan(ledger, {
+      changes: { run: { runCount: 3 } },
+      reason: "修订规范条文并同时更换复跑模型（模型与规范同时变化，FR-025）",
+      recordedAt: RECORDED_AT,
+    });
+    assertEqual(revised.created, true, "规范与模型共同变化须另起计划版本");
+    assertEqual(revised.planVersion, 2, "共同变化后的计划版本递增");
 
-  // 未作隔离验证（注意避开「隔离验证」等受控标记）→ validationRequired（不能单独归因，
-  // 关闭前须补控制条件验证）。
-  const withoutControl = summarizeRegressionRuns(revised.ledger, {
-    regressionResult: "通过。模型与规范同时变化，未检验规范修订效果",
-  });
-  assertEqual(withoutControl.combinedChange.modelChanged, true, "模型变化必须如实记录");
-  assertEqual(withoutControl.combinedChange.normsChanged, true, "规范变化必须如实记录");
-  assertEqual(withoutControl.combinedChange.bothChanged, true, "模型与规范同时变化必须标明");
-  assertEqual(
-    withoutControl.combinedChange.validationRequired,
-    true,
-    "共同变化且无控制条件的验证时，关闭前须补控制条件验证（FR-031 条件 4）"
-  );
+    // 未作隔离验证（注意避开「隔离验证」等受控标记）→ validationRequired（不能单独归因，
+    // 关闭前须补控制条件验证）。
+    const withoutControl = summarizeRegressionRuns(revised.ledger, {
+      regressionResult: "通过。模型与规范同时变化，未检验规范修订效果",
+    });
+    assertEqual(withoutControl.combinedChange.modelChanged, true, "模型变化必须如实记录");
+    assertEqual(withoutControl.combinedChange.normsChanged, true, "规范变化必须如实记录");
+    assertEqual(withoutControl.combinedChange.bothChanged, true, "模型与规范同时变化必须标明");
+    assertEqual(
+      withoutControl.combinedChange.validationRequired,
+      true,
+      "共同变化且无控制条件的验证时，关闭前须补控制条件验证（FR-031 条件 4）"
+    );
 
-  // 提供固定模型/控制其他条件的验证 → 不再要求补控制条件验证。
-  const controlled = summarizeRegressionRuns(revised.ledger, {
-    regressionResult: "通过。固定模型并控制其他条件，隔离验证规范修订效果",
-  });
-  assertEqual(
-    controlled.combinedChange.validationRequired,
-    false,
-    "有控制条件的验证时共同变化可归因（FR-025）"
-  );
-});
+    // 提供固定模型/控制其他条件的验证 → 不再要求补控制条件验证。
+    const controlled = summarizeRegressionRuns(revised.ledger, {
+      regressionResult: "通过。固定模型并控制其他条件，隔离验证规范修订效果",
+    });
+    assertEqual(
+      controlled.combinedChange.validationRequired,
+      false,
+      "有控制条件的验证时共同变化可归因（FR-025）"
+    );
+  }
+);
 
-await scenario("模型来源：按模型查看三个能力维度的结果并排除未核验来源（FR-025/SC-009）", async () => {
-  const { ledger } = freezeLedger("reg-close-by-pass", {
-    overrides: {
-      models: {
-        baseline: { model: "model-a", availableVersion: "1.2.0", verification: "verified" },
-        rerun: { model: "model-b", availableVersion: "2.0.0", verification: "unverified" },
+await scenario(
+  "模型来源：按模型查看三个能力维度的结果并排除未核验来源（FR-025/SC-009）",
+  async () => {
+    const { ledger } = freezeLedger("reg-close-by-pass", {
+      overrides: {
+        models: {
+          baseline: { model: "model-a", availableVersion: "1.2.0", verification: "verified" },
+          rerun: { model: "model-b", availableVersion: "2.0.0", verification: "unverified" },
+        },
       },
-    },
-  });
-  let current = observe(ledger, {
-    runNo: 1,
-    inputRef: "r-1",
-    modelRef: "baseline",
-    aspect: "judgment",
-    result: "规范适用判定：适用（model-a）",
-  });
-  current = observe(current, {
-    runNo: 2,
-    inputRef: "r-1",
-    modelRef: "baseline",
-    aspect: "evidence",
-    result: "原文理解与证据：引用 AGENTS.md:84-140（model-a）",
-  });
-  current = observe(current, {
-    runNo: 3,
-    inputRef: "r-1",
-    modelRef: "rerun",
-    aspect: "suggestion",
-    result: "修订建议：迁移到专项验证指南（model-b）",
-  });
-  const summary = summarizeRegressionRuns(current);
+    });
+    let current = observe(ledger, {
+      runNo: 1,
+      inputRef: "r-1",
+      modelRef: "baseline",
+      aspect: "judgment",
+      result: "规范适用判定：适用（model-a）",
+    });
+    current = observe(current, {
+      runNo: 2,
+      inputRef: "r-1",
+      modelRef: "baseline",
+      aspect: "evidence",
+      result: "原文理解与证据：引用 AGENTS.md:84-140（model-a）",
+    });
+    current = observe(current, {
+      runNo: 3,
+      inputRef: "r-1",
+      modelRef: "rerun",
+      aspect: "suggestion",
+      result: "修订建议：迁移到专项验证指南（model-b）",
+    });
+    const summary = summarizeRegressionRuns(current);
 
-  const baselineView = (summary.perModel ?? []).find((entry) => entry.role === "baseline");
-  const rerunView = (summary.perModel ?? []).find((entry) => entry.role === "rerun");
-  assert(baselineView, "已记录基线模型时须提供按模型查看");
-  assertEqual(baselineView.model, "model-a", "基线模型标识须可查看");
-  assertEqual(baselineView.verification, "verified", "基线模型核验状态须可查看");
-  assertEqual(baselineView.confirmed, true, "已核验基线模型计入已确认统计");
-  assertEqual(baselineView.aspects.judgment.observationIds.length, 1, "判定维度须按模型归组");
-  assertEqual(baselineView.aspects.evidence.observationIds.length, 1, "证据维度须按模型归组");
+    const baselineView = (summary.perModel ?? []).find((entry) => entry.role === "baseline");
+    const rerunView = (summary.perModel ?? []).find((entry) => entry.role === "rerun");
+    assert(baselineView, "已记录基线模型时须提供按模型查看");
+    assertEqual(baselineView.model, "model-a", "基线模型标识须可查看");
+    assertEqual(baselineView.verification, "verified", "基线模型核验状态须可查看");
+    assertEqual(baselineView.confirmed, true, "已核验基线模型计入已确认统计");
+    assertEqual(baselineView.aspects.judgment.observationIds.length, 1, "判定维度须按模型归组");
+    assertEqual(baselineView.aspects.evidence.observationIds.length, 1, "证据维度须按模型归组");
 
-  assert(rerunView, "记录复跑模型时须提供按模型查看");
-  assertEqual(rerunView.verification, "unverified", "未核验复跑模型状态须可查看");
-  assertEqual(rerunView.confirmed, false, "未核验模型不计入已确认统计（SC-009）");
-  assertEqual(rerunView.aspects.suggestion.observationIds.length, 1, "建议维度须按模型归组");
+    assert(rerunView, "记录复跑模型时须提供按模型查看");
+    assertEqual(rerunView.verification, "unverified", "未核验复跑模型状态须可查看");
+    assertEqual(rerunView.confirmed, false, "未核验模型不计入已确认统计（SC-009）");
+    assertEqual(rerunView.aspects.suggestion.observationIds.length, 1, "建议维度须按模型归组");
 
-  assertEqual(summary.modelStatistics.confirmedCount, 2, "仅已核验来源计入具体模型统计");
-  assertEqual(
-    JSON.stringify(summary.modelStatistics.byModel),
-    JSON.stringify({ "model-a": 2 }),
-    "未核验来源不得归入具体模型统计（FR-025/SC-009）"
-  );
-  assertEqual(summary.modelStatistics.unverifiedCount, 1, "未核验来源单独计数");
-  assertEqual(summary.modelStatistics.unknownCount, 0, "无未知来源观测");
-});
+    assertEqual(summary.modelStatistics.confirmedCount, 2, "仅已核验来源计入具体模型统计");
+    assertEqual(
+      JSON.stringify(summary.modelStatistics.byModel),
+      JSON.stringify({ "model-a": 2 }),
+      "未核验来源不得归入具体模型统计（FR-025/SC-009）"
+    );
+    assertEqual(summary.modelStatistics.unverifiedCount, 1, "未核验来源单独计数");
+    assertEqual(summary.modelStatistics.unknownCount, 0, "无未知来源观测");
+  }
+);
 
 // -- 历史观察与对照（FR-016）----------------------------------------------------
 
@@ -363,7 +461,7 @@ await scenario("历史观察与对照：历史观察与对照运行分库保存�
 // -- 必验案例及排除理由（FR-030/US3 场景 8）--------------------------------------
 
 await scenario("必验案例及排除理由：冻结必验案例与排除理由；缺触发/必验时标缺项", async () => {
-  const { ledger, plan } = freezeLedger("reg-close-by-pass");
+  const { plan } = freezeLedger("reg-close-by-pass");
   const requiredEntries = (plan.scope ?? []).filter((entry) => entry.required === true);
   assert(requiredEntries.length > 0, "范围必须冻结必验案例（required，FR-030）");
   assert(
@@ -417,9 +515,7 @@ await scenario("改变计划：修订另起版本、原计划逐字保留、新�
     "计划修订必须留存调整理由（FR-030）"
   );
 
-  const retained = (revised.ledger.observations ?? []).filter(
-    (entry) => entry.planVersion === 1
-  );
+  const retained = (revised.ledger.observations ?? []).filter((entry) => entry.planVersion === 1);
   assertEqual(retained.length, 2, "旧计划结果必须按版本保留");
   const v2Status = regressionLedgerStatus(revised.ledger, { planVersion: 2 });
   assertEqual(v2Status.recordedRuns, 0, "新版未复跑前旧结果不计入新版（须按新版重验）");
@@ -428,46 +524,49 @@ await scenario("改变计划：修订另起版本、原计划逐字保留、新�
 
 // -- 结果不稳定（FR-016/边界场景）------------------------------------------------
 
-await scenario("结果不稳定：多次运行结果不一致时逐次保留并归类为不稳定（FR-016/SC-006）", async () => {
-  const { ledger } = freezeLedger("reg-close-by-pass", {
-    overrides: { run: { runCount: 3 } },
-  });
-  let current = observe(ledger, { runNo: 1, inputRef: "r-1", result: "通过" });
-  current = observe(current, { runNo: 2, inputRef: "r-1", result: "未通过" });
-  current = observe(current, { runNo: 3, inputRef: "r-1", result: "通过" });
-  const observations = current.observations ?? [];
-  assertEqual(observations.length, 3, "每次运行观察都必须保留（FR-016）");
-  assert(
-    new Set(observations.map((entry) => entry.result)).size > 1,
-    "不一致的结果必须逐次可见"
-  );
+await scenario(
+  "结果不稳定：多次运行结果不一致时逐次保留并归类为不稳定（FR-016/SC-006）",
+  async () => {
+    const { ledger } = freezeLedger("reg-close-by-pass", {
+      overrides: { run: { runCount: 3 } },
+    });
+    let current = observe(ledger, { runNo: 1, inputRef: "r-1", result: "通过" });
+    current = observe(current, { runNo: 2, inputRef: "r-1", result: "未通过" });
+    current = observe(current, { runNo: 3, inputRef: "r-1", result: "通过" });
+    const observations = current.observations ?? [];
+    assertEqual(observations.length, 3, "每次运行观察都必须保留（FR-016）");
+    assert(new Set(observations.map((entry) => entry.result)).size > 1, "不一致的结果必须逐次可见");
 
-  const summary = summarizeRegressionRuns(current);
-  assertEqual(summary.instability.groups.length, 1, "同输入多次运行结果不一致须识别为不稳定组");
-  assertEqual(summary.instability.unstableIds.length, 3, "不一致的一组观察全部保持待验证");
-  assertEqual(summary.overall.classification, "unstable", "不稳定断言必须标为待验证（SC-006）");
-});
+    const summary = summarizeRegressionRuns(current);
+    assertEqual(summary.instability.groups.length, 1, "同输入多次运行结果不一致须识别为不稳定组");
+    assertEqual(summary.instability.unstableIds.length, 3, "不一致的一组观察全部保持待验证");
+    assertEqual(summary.overall.classification, "unstable", "不稳定断言必须标为待验证（SC-006）");
+  }
+);
 
 // -- 缺基线（FR-016/FR-031/SC-006）----------------------------------------------
 
-await scenario("缺基线：运行次数/判定方式/通过条件/对照版本/模型缺失均保持待验证（SC-006）", async () => {
-  for (const planName of [
-    "reg-missing-run-count",
-    "reg-missing-determination",
-    "reg-missing-pass-condition",
-    "reg-missing-input-version",
-    "reg-missing-model",
-  ]) {
-    const { ledger, plan, template } = freezeLedger(planName);
-    assertEqual(
-      JSON.stringify(planGaps(plan)),
-      JSON.stringify(template.expectedGaps),
-      `计划 ${planName} 缺项与契约不一致`
-    );
-    assertEqual(validateRegressionPlan(plan).valid, false, `计划 ${planName} 不就绪`);
-    assertEqual(regressionLedgerStatus(ledger).ready, false, `计划 ${planName} 保持待验证`);
+await scenario(
+  "缺基线：运行次数/判定方式/通过条件/对照版本/模型缺失均保持待验证（SC-006）",
+  async () => {
+    for (const planName of [
+      "reg-missing-run-count",
+      "reg-missing-determination",
+      "reg-missing-pass-condition",
+      "reg-missing-input-version",
+      "reg-missing-model",
+    ]) {
+      const { ledger, plan, template } = freezeLedger(planName);
+      assertEqual(
+        JSON.stringify(planGaps(plan)),
+        JSON.stringify(template.expectedGaps),
+        `计划 ${planName} 缺项与契约不一致`
+      );
+      assertEqual(validateRegressionPlan(plan).valid, false, `计划 ${planName} 不就绪`);
+      assertEqual(regressionLedgerStatus(ledger).ready, false, `计划 ${planName} 保持待验证`);
+    }
   }
-});
+);
 
 await scenario("缺基线：无法重跑与未复现分别记录并按真实分类器识别（FR-016/SC-006）", async () => {
   const { ledger } = freezeLedger("reg-close-by-pass");
@@ -496,38 +595,41 @@ await scenario("缺基线：无法重跑与未复现分别记录并按真实分�
 
 // -- 无需持久修订（FR-029/FR-011）-----------------------------------------------
 
-await scenario("无需持久修订：案例按独立状态结束并统计，不与回归验证关闭混同（FR-011）", async () => {
-  const record = normalizeCaseRecord({
-    caseId: "reg-no-persistent-revision",
-    runId: RUN_ID,
-    status: CASE_STATUS.noPersistentRevision,
-  });
-  assertEqual(record.status, "no-persistent-revision", "无需持久修订是案例的独立状态（FR-011）");
-  assertEqual(
-    CASE_STATUS.noPersistentRevision,
-    "no-persistent-revision",
-    "无需持久修订状态常量契约"
-  );
-  assertEqual(
-    CASE_STATUS.closedVerified,
-    "closed-verified",
-    "已验证关闭是另一个独立状态，二者统计分开"
-  );
-  assertEqual(
-    CASE_STATUS.noPersistentRevision !== CASE_STATUS.closedVerified,
-    true,
-    "无需持久修订不等于回归验证关闭"
-  );
-  // 其回归台账缺省保持待验证，不会因无需持久修订而标记关闭（统计口径分开）。
-  const { ledger } = freezeLedger("reg-close-by-pass", {
-    caseId: "reg-no-persistent-revision",
-  });
-  assertEqual(
-    regressionLedgerStatus(ledger).close,
-    "pending-verification",
-    "无需持久修订与回归待验证分别统计（FR-011）"
-  );
-});
+await scenario(
+  "无需持久修订：案例按独立状态结束并统计，不与回归验证关闭混同（FR-011）",
+  async () => {
+    const record = normalizeCaseRecord({
+      caseId: "reg-no-persistent-revision",
+      runId: RUN_ID,
+      status: CASE_STATUS.noPersistentRevision,
+    });
+    assertEqual(record.status, "no-persistent-revision", "无需持久修订是案例的独立状态（FR-011）");
+    assertEqual(
+      CASE_STATUS.noPersistentRevision,
+      "no-persistent-revision",
+      "无需持久修订状态常量契约"
+    );
+    assertEqual(
+      CASE_STATUS.closedVerified,
+      "closed-verified",
+      "已验证关闭是另一个独立状态，二者统计分开"
+    );
+    assertEqual(
+      CASE_STATUS.noPersistentRevision !== CASE_STATUS.closedVerified,
+      true,
+      "无需持久修订不等于回归验证关闭"
+    );
+    // 其回归台账缺省保持待验证，不会因无需持久修订而标记关闭（统计口径分开）。
+    const { ledger } = freezeLedger("reg-close-by-pass", {
+      caseId: "reg-no-persistent-revision",
+    });
+    assertEqual(
+      regressionLedgerStatus(ledger).close,
+      "pending-verification",
+      "无需持久修订与回归待验证分别统计（FR-011）"
+    );
+  }
+);
 
 // -- 复发重开（US3 场景 4/FR-004）------------------------------------------------
 
@@ -596,104 +698,217 @@ await scenario("契约一致性：计划模板预期缺项与真实 planGaps 一
 });
 
 // ---------------------------------------------------------------------------
-// 场景：实现契约（T030 未落地前预期红，落地后转绿）
+// 场景：关闭契约（T018 起只绑定同目录 batch/reconcile.json 的 commit SHA；
+// 不传 receivedVersion，不读取例外、补核或 acceptance/）
 // ---------------------------------------------------------------------------
 
-async function satisfyingLedger() {
-  const { ledger } = freezeLedger("reg-close-by-pass");
-  let current = observe(ledger, { runNo: 1, status: "pass", result: "对照运行 #1 通过" });
-  current = observe(current, { runNo: 2, status: "pass", result: "对照运行 #2 通过" });
+/**
+ * 可关闭台账：reg-close-by-pass 全部关闭条件满足，计划候选版本（=运行覆盖 SHA）
+ * 为 coveredSha。
+ */
+async function satisfyingLedger(coveredSha, caseId = "reg-batch-close") {
+  const { ledger } = freezeLedger("reg-close-by-pass", {
+    caseId,
+    overrides: { input: { candidateVersion: coveredSha } },
+  });
+  let current = ledger;
+  current = observe(current, {
+    runNo: 1,
+    status: "pass",
+    result: `对照运行 #1 通过（覆盖 ${coveredSha}）`,
+  });
+  current = observe(current, {
+    runNo: 2,
+    status: "pass",
+    result: `对照运行 #2 通过（覆盖 ${coveredSha}）`,
+  });
   return current;
 }
 
 await scenario(
-  "实现契约：checkRegressionClose 全部关闭条件满足时标记已验证关闭并生成关闭记录（T030 落地后转绿）",
+  "关闭绑定：覆盖 SHA 等于同目录 batch/reconcile.json 的 commit SHA → closed-verified（不传 receivedVersion，不依赖 acceptance/）",
   async () => {
-    const current = await satisfyingLedger();
-    const close = checkRegressionClose(current, {
-      receivedVersion: RECEIVED_VERSION,
-      exceptionFulfilled: true,
-    });
-    assertEqual(
-      close.closeStatus,
-      "closed-verified",
-      "全部关闭条件满足时应为已验证关闭（FR-031），当前为占位"
+    await withRegressionBatch(
+      {
+        caseId: "reg-batch-close",
+        coveredSha: RECONCILE_SHA,
+        reconcileCommit: RECONCILE_SHA,
+      },
+      async ({ batchDir, caseId, reconcileCommit }) => {
+        // 输出目录根只有 batch/（其下为 reconcile.json 与 cases/），不放置任何
+        // acceptance/ 接收记录或例外补核产物。
+        const rootEntries = await fs.readdir(batchDir).catch(() => []);
+        assert(
+          !rootEntries.some((name) => String(name).startsWith("accept")),
+          "关闭判定不得依赖 <root>/acceptance/ 接收记录（输出目录根无 accept 产物）"
+        );
+        assertEqual(reconcileCommit, RECONCILE_SHA, "从同目录 batch/reconcile.json 实读 commit");
+
+        const current = await satisfyingLedger(RECONCILE_SHA, caseId);
+        // 只把同目录 reconcile.json 的 commit 传给关闭函数；不传 receivedVersion。
+        const close = checkRegressionClose(current, { reconcileCommit });
+        assertEqual(
+          close.closeStatus,
+          "closed-verified",
+          "覆盖 SHA 等于同批次 batch/reconcile.json 的 commit SHA 且其余关闭条件满足时应为已验证关闭（FR-031）"
+        );
+        assertEqual(close.ready, true, "关闭核验通过时 ready 应为 true");
+        assertEqual(close.problems.length, 0, "关闭核验通过时不得保留问题");
+        assert(close.record, "关闭必须生成关闭记录（FR-031 条件 6）");
+        assertEqual(
+          close.record.acceptedVersion,
+          reconcileCommit,
+          "关闭记录关联的 SHA 必须等于同批次 batch/reconcile.json 的 commit SHA"
+        );
+        assertEqual(close.record.runCount, 2, "关闭记录须关联对照运行");
+        assert(
+          close.record.regressionResult &&
+            typeof close.record.regressionResult.recordedAt === "string" &&
+            close.record.regressionResult.recordedAt.length > 0,
+          "关闭记录须关联回归结果与记录时间（FR-031 条件 6）"
+        );
+      }
     );
-    assertEqual(close.ready, true, "关闭核验通过时 ready 应为 true");
-    assertEqual(close.problems.length, 0, "关闭核验通过时不得保留问题");
-    assert(close.record, "关闭必须生成关闭记录（FR-031 条件 6）");
-    assertEqual(close.record.acceptedVersion, RECEIVED_VERSION, "关闭记录须关联实际接收版本");
-    assertEqual(close.record.runCount, 2, "关闭记录须关联对照运行");
+  }
+);
+
+await scenario(
+  "关闭绑定：覆盖 SHA 与同目录 batch/reconcile.json 的 commit SHA 不一致 → 保持待验证（不传 receivedVersion）",
+  async () => {
+    await withRegressionBatch(
+      {
+        caseId: "reg-batch-mismatch",
+        coveredSha: "43ab04f",
+        reconcileCommit: RECONCILE_SHA,
+      },
+      async ({ caseId, reconcileCommit }) => {
+        assertEqual(reconcileCommit, RECONCILE_SHA, "从同目录 batch/reconcile.json 实读 commit");
+        // 对账落在 21e4adc，而本批次回归运行覆盖的是 43ab04f（US3 场景 7）：
+        // 旧结果不能关闭对账后的版次。
+        const current = await satisfyingLedger("43ab04f", caseId);
+        const close = checkRegressionClose(current, { reconcileCommit });
+        assertEqual(
+          close.closeStatus,
+          "pending-verification",
+          "运行覆盖 SHA（43ab04f）与同批次 batch/reconcile.json 的 commit（21e4adc）不一致时不得关闭"
+        );
+        assertProblemCode(close, PROBLEM_CODES.versionMismatch, "必须标出版本/SHA 不一致问题");
+        assertEqual(
+          close.record.acceptedVersion,
+          RECONCILE_SHA,
+          "关闭记录关联的 SHA 必须等于同批次 batch/reconcile.json 的 commit SHA"
+        );
+      }
+    );
+  }
+);
+
+await scenario(
+  "关闭绑定：对账文件缺失或没有 commit SHA → 不得关闭（missing-reconcile）",
+  async () => {
+    // 子场景 1：同目录缺失 batch/reconcile.json（对账未完成）。
+    await withRegressionBatch(
+      {
+        caseId: "reg-batch-noreconcile",
+        coveredSha: RECONCILE_SHA,
+        reconcileCommit: RECONCILE_SHA,
+        withReconcile: false,
+      },
+      async ({ caseId, reconcileCommit }) => {
+        assertEqual(reconcileCommit, "", "缺失 batch/reconcile.json 时实读 commit 应为空");
+        const current = await satisfyingLedger(RECONCILE_SHA, caseId);
+        const close = checkRegressionClose(current, {});
+        assertEqual(close.closeStatus, "pending-verification", "对账文件缺失时不得关闭");
+        assertProblemCode(
+          close,
+          PROBLEM_CODES.missingReconcile,
+          "对账未完成必须标记 missing-reconcile"
+        );
+        assertEqual(
+          String(close.record.acceptedVersion ?? ""),
+          "",
+          "对账未完成时关闭记录不关联任何 SHA"
+        );
+      }
+    );
+    // 子场景 2：batch/reconcile.json 存在但没有 commit SHA。
+    await withRegressionBatch(
+      {
+        caseId: "reg-batch-nocommit",
+        coveredSha: RECONCILE_SHA,
+        reconcileCommit: "",
+        withReconcile: true,
+      },
+      async ({ caseId, reconcileCommit }) => {
+        assertEqual(reconcileCommit, "", "reconcile.json 未记录 commit 时实读 commit 应为空");
+        const current = await satisfyingLedger(RECONCILE_SHA, caseId);
+        const close = checkRegressionClose(current, {});
+        assertEqual(
+          close.closeStatus,
+          "pending-verification",
+          "batch/reconcile.json 没有 commit SHA 时不得关闭"
+        );
+        assertProblemCode(
+          close,
+          PROBLEM_CODES.missingReconcile,
+          "没有对账 commit 必须标记 missing-reconcile"
+        );
+        assertEqual(
+          String(close.record.acceptedVersion ?? ""),
+          "",
+          "没有对账 commit 时关闭记录不关联任何 SHA"
+        );
+      }
+    );
+  }
+);
+
+await scenario("关闭条件：缺基线/必验未运行/不稳定时保持待验证", async () => {
+  // 基线缺项：对照版本未冻结 → problems 须携带基线/计划缺口码。
+  const missingBaseline = freezeLedger("reg-missing-input-version");
+  const closeBaseline = checkRegressionClose(missingBaseline.ledger, {
+    planVersion: 1,
+    reconcileCommit: RECONCILE_SHA,
+  });
+  assertEqual(closeBaseline.closeStatus, "pending-verification", "缺基线时保持待验证");
+  assertProblemCode(closeBaseline, PROBLEM_CODES.missingBaseline, "必须标记基线缺口");
+
+  // 必验未运行：运行数不足 → problems 须携带必验未运行码。
+  const { ledger: partialLedger } = freezeLedger("reg-close-by-pass");
+  const partial = observe(partialLedger, { runNo: 1, status: "pass", result: "仅 1/2 次运行" });
+  const closePartial = checkRegressionClose(partial, { reconcileCommit: RECONCILE_SHA });
+  assertProblemCode(closePartial, PROBLEM_CODES.mandatoryNotRun, "必验案例未全部运行须标记");
+
+  // 结果不稳定：多次运行结果不一致且通过条件为全部一致 → problems 须携带不稳定码。
+  const { ledger: unstableLedger } = freezeLedger("reg-close-by-pass", {
+    overrides: { run: { runCount: 3 } },
+  });
+  let unstable = observe(unstableLedger, { runNo: 1, inputRef: "r-1", result: "通过" });
+  unstable = observe(unstable, { runNo: 2, inputRef: "r-1", result: "未通过" });
+  unstable = observe(unstable, { runNo: 3, inputRef: "r-1", result: "通过" });
+  const closeUnstable = checkRegressionClose(unstable, { reconcileCommit: RECONCILE_SHA });
+  assertEqual(closeUnstable.closeStatus, "pending-verification", "结果不稳定时保持待验证");
+  assertProblemCode(closeUnstable, PROBLEM_CODES.unstable, "结果不稳定断言保持待验证");
+});
+
+// -- T018 红清单：关闭路径源码不再出现接收版本/例外补核标识 ----------------------
+
+await scenario(
+  "T018 红清单：关闭路径源码不再出现「实际接收版本」/receivedVersion/exceptionFulfilled/exception-pending（T019 删除后转绿）",
+  async () => {
+    // 关闭路径不再读取例外、补核或 acceptance/：这些标识在
+    // src/review/evidence-regression.mjs 中还出现时，即断言失败（预期红，等待
+    // T019 从关闭路径删除）。
+    const source = await fs.readFile(
+      path.join(repoRoot, "src", "review", "evidence-regression.mjs"),
+      "utf8"
+    );
+    const markers = ["实际接收版本", "receivedVersion", "exceptionFulfilled", "exception-pending"];
+    const remaining = markers.filter((marker) => source.includes(marker));
     assert(
-      close.record.regressionResult &&
-        typeof close.record.regressionResult.recordedAt === "string" &&
-        close.record.regressionResult.recordedAt.length > 0,
-      "关闭记录须关联回归结果与记录时间（FR-031 条件 6）"
+      remaining.length === 0,
+      `关闭路径源码仍出现例外/补核/接收版本标识（T019 待删除）：${remaining.join("、")}；关闭只应绑定同批次 batch/reconcile.json 的 commit SHA，不再读取例外、补核或 acceptance/`
     );
-  }
-);
-
-await scenario(
-  "实现契约：checkRegressionClose 验证未覆盖实际接收版本时保持待验证（T030 落地后转绿）",
-  async () => {
-    const current = await satisfyingLedger();
-    const close = checkRegressionClose(current, {
-      receivedVersion: "43ab04f", // 与候选/验证版本 21e4adc 不一致（FR-031 条件 2）
-      exceptionFulfilled: true,
-    });
-    assertEqual(close.closeStatus, "pending-verification", "验证版本不符时保持待验证");
-    assertProblemCode(close, PROBLEM_CODES.versionMismatch, "必须标记接收版本不符");
-  }
-);
-
-await scenario(
-  "实现契约：checkRegressionClose 例外待补项未复核完成时保持待验证（T030 落地后转绿）",
-  async () => {
-    const current = await satisfyingLedger();
-    const close = checkRegressionClose(current, {
-      receivedVersion: RECEIVED_VERSION,
-      exceptionFulfilled: false, // 相关例外待补项未复核完成（FR-031 条件 2/FR-028）
-    });
-    assertEqual(close.closeStatus, "pending-verification", "例外待补时保持待验证");
-    assertProblemCode(close, PROBLEM_CODES.exceptionPending, "必须标记例外待补");
-  }
-);
-
-await scenario(
-  "实现契约：checkRegressionClose 缺基线/必验未运行/不稳定时保持待验证（T030 落地后转绿）",
-  async () => {
-    // 基线缺项：对照版本未冻结 → problems 须携带基线/计划缺口码。
-    const missingBaseline = freezeLedger("reg-missing-input-version");
-    const closeBaseline = checkRegressionClose(missingBaseline.ledger, {
-      planVersion: 1,
-      receivedVersion: RECEIVED_VERSION,
-      exceptionFulfilled: true,
-    });
-    assertEqual(closeBaseline.closeStatus, "pending-verification", "缺基线时保持待验证");
-    assertProblemCode(closeBaseline, PROBLEM_CODES.missingBaseline, "必须标记基线缺口");
-
-    // 必验未运行：运行数不足 → problems 须携带必验未运行码。
-    const { ledger: partialLedger } = freezeLedger("reg-close-by-pass");
-    const partial = observe(partialLedger, { runNo: 1, status: "pass", result: "仅 1/2 次运行" });
-    const closePartial = checkRegressionClose(partial, {
-      receivedVersion: RECEIVED_VERSION,
-      exceptionFulfilled: true,
-    });
-    assertProblemCode(closePartial, PROBLEM_CODES.mandatoryNotRun, "必验案例未全部运行须标记");
-
-    // 结果不稳定：多次运行结果不一致且通过条件为全部一致 → problems 须携带不稳定码。
-    const { ledger: unstableLedger } = freezeLedger("reg-close-by-pass", {
-      overrides: { run: { runCount: 3 } },
-    });
-    let unstable = observe(unstableLedger, { runNo: 1, inputRef: "r-1", result: "通过" });
-    unstable = observe(unstable, { runNo: 2, inputRef: "r-1", result: "未通过" });
-    unstable = observe(unstable, { runNo: 3, inputRef: "r-1", result: "通过" });
-    const closeUnstable = checkRegressionClose(unstable, {
-      receivedVersion: RECEIVED_VERSION,
-      exceptionFulfilled: true,
-    });
-    assertEqual(closeUnstable.closeStatus, "pending-verification", "结果不稳定时保持待验证");
-    assertProblemCode(closeUnstable, PROBLEM_CODES.unstable, "结果不稳定断言保持待验证");
   }
 );
 

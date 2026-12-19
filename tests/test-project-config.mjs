@@ -165,8 +165,13 @@ try {
   );
   assertEqual(
     wenlabContextJson.ProjectL3[0]?.Status,
-    "not-configured",
-    "The wenlab repository currently has no L3 pointer, so its documents are not configured"
+    "unmatched",
+    "T017 起 wenlab 仓库已启用项目 L3（.wenlab/l3.yaml 含 specification 与 include）；docs/文章类型路由.md 不在 include 模式内，Status 应为 unmatched"
+  );
+  assertEqual(
+    wenlabContextJson.ProjectL3[0]?.SpecificationPath,
+    null,
+    "Unmatched documents must have no L3 specification (SpecificationPath stays null)"
   );
   assert(
     !Object.hasOwn(wenlabContextJson.Specifications, "L3Project"),

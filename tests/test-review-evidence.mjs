@@ -1,66 +1,69 @@
-// tests/test-review-evidence.mjs — T004（003-retain-case-evidence，Phase 3 / US1 Tests）指针与批次契约测试。
+// tests/test-review-evidence.mjs — T005（003-retain-case-evidence，Phase 3 / User Story 1 契约测试）
 //
-// 本文件把 specs/003-retain-case-evidence/contracts/review-evidence-cli.md 与
-// data-model.md 的「交接指针」和「批次目录」契约编码为可执行断言，直接导入并覆盖
-// Phase 2 已完成的基元（T002/T003）：
-//   - src/review/evidence-batch.mjs：validateHandoffPointer / resolveBatchDirFromDraft；
-//   - src/review/evidence-store.mjs：BATCH_* 常量与 createBatchStore / writeBatchFile
-//     等批次原语。
+// 本文件是本阶段的红灯契约测试：先于 T007/T008 编写，把
+// specs/003-retain-case-evidence/contracts/review-evidence-cli.md 与
+// review-markdown.md 的「交接指针」「prepare」「capture」契约编码为可执行断言。
 //
-// 覆盖场景（对应任务 T004）：
-//   1. 合法指针：JSON 唯一字段 draft 指向已存在的 work.md 绝对路径 → 校验通过，
-//      批次目录为该文件父目录；
-//   2. 多字段拒绝：额外字段（runId/root/commit 等）→ 失败且不写批次目录；
-//   3. 文件名拒绝：指向 draft.md/report.md 等非 work.md → 失败；
-//   4. 路径不存在、相对路径、指针非法 JSON → 失败；
-//   5. 产物不得写出批次目录：../outside.md、绝对路径逃逸、cases/../../escape.md
-//      被拒绝且目标位置无文件；
-//   6. original.md 不被工作稿覆盖：相同字节可复用，不同字节写入被拒绝且原字节保持不变。
+// 实现约束：
+//   - 通过子进程运行 node ./src/review-evidence.mjs，不再导入已删除的旧导出
+//     （validateHandoffPointer / resolveBatchDirFromDraft / BATCH_* /
+//     writeBatchFile 等）；本文件也不导入 src/review/* 的任何模块，只依赖
+//     Node.js 标准库与本仓库稳定的 tests/test-support.mjs。
+//   - 断言只落在契约行为表面（退出码、产物文件存在性、路径与内容），因此
+//     当前 prepare/capture 尚未按新契约实现时必然红灯，但测试本身可加载并
+//     执行到断言，不会因为导入已删除导出而无法启动。
 //
-// T002/T003 已完成，本文件断言只测这两个基元，因此应全部通过（退出码 0）。
-// capture/validate/reconcile/compose 等命令体属于 T006+ 的实现范围，旧 --root/accept
-// 命令面尚未切到批次目录的行为差异不在本文件断言（命令面契约测试归 T005 等任务）。
+// 覆盖断言（T005 原文）：
+//   1. 临时 git 仓库里，.wenlab/review-pointer.json 只接受
+//      { "output": ".tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>" } 这种仓库
+//      相对路径；绝对路径、额外字段（runId）与含 .. 被拒绝（退出码 1），且不改写
+//      目标文档、不写输出目录。
+//   2. 被审文档放在不属于任何 git 工作树的目录时，prepare 退出码为 2：失败后该
+//      目录下没有新建 .tmp/wenlab-docs-audit/，也不回落到当前工作目录或 wenlab
+//      仓库去创建输出目录。
+//   3. 审阅输出里 audit-input.md 的标题是「审阅报告汇总」，链接 batch/work.md，
+//      且不重列问题全文；batch/original.md 与 batch/work.md 只含内容质量问题，
+//      不含文章分类和过程汇报。使用固化的 tests/fixtures/review-evidence/
+//      c2-original.md 与 c2-context.json。
+//
+// 临时目录策略（任务限定：临时目录只能用 .tmp/orchestration/t005-run/）：
+//   - git 仓库场景建在 <repoRoot>/.tmp/orchestration/t005-run/ 下（嵌套 git 仓库
+//     是合法工作树，git 发现层会取嵌套仓库自己的 .git）；
+//   - 非 git 场景必须「不属于任何 git 工作树」，而 wenlab 工作树内的任何路径
+//     （含 .tmp/）git rev-parse --is-inside-work-tree 都返回 true，因此该场景用
+//     tests/test-support.mjs 的 createTempProject 放到操作系统临时目录，并在测试
+//     前置断言里用 git rev-parse 复核。其余一次性脚本与手工验证文件仍只放
+//     .tmp/orchestration/t005-run/。
 //
 // 运行：node ./tests/test-review-evidence.mjs
-// 退出码：0 = 全部契约场景通过；1 = 存在失败（T002/T003 基元回归）。
+// 退出码：0 = 全部契约场景通过（US1 落地后应达到）；1 = 存在失败（当前预期红灯）。
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  POINTER_ERRORS,
-  POINTER_FAILURE_EXIT_CODE,
-  resolveBatchDirFromDraft,
-  validateHandoffPointer,
-} from "../src/review/evidence-batch.mjs";
-import {
-  BATCH_ARTIFACTS,
-  BATCH_CASES_DIR,
-  BATCH_CONTEXT_NAME,
-  BATCH_FILES,
-  BATCH_ORIGINAL_NAME,
-  BATCH_RECONCILE_NAME,
-  BATCH_REPORT_NAME,
-  BATCH_REVIEW_SUMMARY_NAME,
-  BATCH_TRACE_NAME,
-  BATCH_WORK_NAME,
-  EvidenceStoreError,
-  assertInsideBatch,
-  createBatchStore,
-  isBatchArtifactName,
-  isBatchFileName,
-  isInsideBatch,
-  readBatchFile,
-  resolveBatchCasePath,
-  resolveBatchPath,
-  writeBatchCaseFile,
-  writeBatchFile,
-} from "../src/review/evidence-store.mjs";
-import { assert, assertEqual, repoRoot, writeFile } from "./test-support.mjs";
+  assert,
+  assertEqual,
+  cleanupTempProject,
+  createTempProject,
+  repoRoot,
+  run,
+  writeFile,
+} from "./test-support.mjs";
 
+const REVIEW_EVIDENCE_CLI = path.join(repoRoot, "src", "review-evidence.mjs");
 const FIXTURE_DIR = path.join(repoRoot, "tests", "fixtures", "review-evidence");
 const ORIGINAL_FIXTURE = path.join(FIXTURE_DIR, "c2-original.md");
+const CONTEXT_FIXTURE = path.join(FIXTURE_DIR, "c2-context.json");
 
-const tempRoot = path.join(repoRoot, ".tmp", `review-evidence-t004-${crypto.randomUUID()}`);
+/** 任务限定：本任务临时目录根。 */
+const T005_RUN_ROOT = path.join(repoRoot, ".tmp", "orchestration", "t005-run");
+
+/** 契约规定的输出目录仓库相对形式（.tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>）。 */
+const OUTPUT_FORM = /^\.tmp\/wenlab-docs-audit\/output-\d{8}T\d{6}$/;
+
+/** 输出目录在仓库根下的相对目录名（前置 .tmp/ 段）。 */
+const OUTPUT_RELATIVE_ROOT = ".tmp/wenlab-docs-audit";
+
 const results = [];
 
 async function scenario(name, fn) {
@@ -84,415 +87,321 @@ async function fileExists(filePath) {
   }
 }
 
-/** 断言指针校验失败并返回失败结果；失败必须映射退出码 1 与指定错误码。 */
-async function expectPointerFailure(pointerPath, expectedCode, note) {
-  const result = await validateHandoffPointer(pointerPath);
-  assertEqual(result.ok, false, `${note}：指针必须判定为失败`);
-  assertEqual(result.exitCode, POINTER_FAILURE_EXIT_CODE, `${note}：指针失败必须映射退出码 1`);
-  assertEqual(result.code, expectedCode, `${note}：指针失败错误码必须匹配`);
-  return result;
+/**
+ * 运行 review-evidence CLI（子进程）。cwd 传入被审文档所在目录，命令本身按契约
+ * 只从目录推导目标 git 仓库，不依赖仓库根。
+ */
+async function runCli(args, { cwd = repoRoot } = {}) {
+  return await run(process.execPath, [REVIEW_EVIDENCE_CLI, ...args], { cwd });
 }
 
-/** 断言批次原语抛出指定错误码的 EvidenceStoreError。 */
-async function expectEvidenceError(action, expectedCode, note) {
-  let caught = null;
-  try {
-    await action();
-  } catch (failure) {
-    caught = failure;
+/** 取 CLI 输出首行有效内容，用于在断言消息中给出可定位诊断。 */
+function cliDetail(result) {
+  const combined = `${result.stdout}\n${result.stderr}`.trim();
+  const first = combined.split(/\r?\n/).map((line) => line.trim()).find((line) => line !== "");
+  const detail = first ?? "(无输出)";
+  return detail.length > 220 ? `${detail.slice(0, 220)}…` : detail;
+}
+
+/** 判断目录是否属于任意 git 工作树；git 不可用或返回非 true 都视为「不属于」。 */
+async function isInsideGitWorkTree(dir) {
+  const result = await run("git", ["rev-parse", "--is-inside-work-tree"], { cwd: dir });
+  if (result.code !== 0) {
+    return false;
   }
-  assert(caught instanceof EvidenceStoreError, `${note}：必须抛出 EvidenceStoreError`);
-  assertEqual(caught.code, expectedCode, `${note}：错误码必须匹配`);
-  return caught;
+  return result.stdout.trim() === "true";
+}
+
+/** 创建并返回一个可用的临时 git 仓库（本地提交所需配置一并写好）。 */
+async function makeTempRepo(label) {
+  const id = crypto.randomUUID().replaceAll("-", "");
+  const repoDir = path.join(T005_RUN_ROOT, `${label}-${id}`);
+  await fs.mkdir(repoDir, { recursive: true });
+  const init = await run("git", ["init", "-q"], { cwd: repoDir });
+  assertEqual(init.code, 0, `git init 失败：${init.stderr}`);
+  await run("git", ["config", "user.name", "wenlab-t005"], { cwd: repoDir });
+  await run("git", ["config", "user.email", "wenlab-t005@example.com"], { cwd: repoDir });
+  return repoDir;
+}
+
+/** 在仓库内写一个文件并做初始提交，使仓库有可解析的 HEAD。 */
+async function commitStarterFile(repoDir, relativePath, contents) {
+  await writeFile(path.join(repoDir, relativePath), contents);
+  await run("git", ["add", "-A"], { cwd: repoDir });
+  const commit = await run("git", ["commit", "-q", "-m", "t005 initial"], { cwd: repoDir });
+  assertEqual(commit.code, 0, `初始提交失败：${commit.stderr}`);
+}
+
+/** 读取交接指针并把 output 解析为仓库内绝对路径；指针缺失时返回 null。 */
+async function readPointerOutputDir(repoDir) {
+  const pointerPath = path.join(repoDir, ".wenlab", "review-pointer.json");
+  if (!(await fileExists(pointerPath))) {
+    return null;
+  }
+  const parsed = JSON.parse((await fs.readFile(pointerPath, "utf8")).replace(/^\uFEFF/, ""));
+  if (!parsed || typeof parsed.output !== "string") {
+    return null;
+  }
+  return path.join(repoDir, parsed.output.split("/").join(path.sep));
 }
 
 // ---------------------------------------------------------------------------
 // 契约场景
 // ---------------------------------------------------------------------------
 
+const cleanups = [];
+
 try {
-  await fs.mkdir(tempRoot, { recursive: true });
+  await fs.mkdir(T005_RUN_ROOT, { recursive: true });
 
-  // -- 交接指针契约（T002）--------------------------------------------------
-
+  // 场景 1a：prepare 在临时 git 仓库写出只含 output 的仓库相对指针。
   await scenario(
-    "指针契约：只含 draft、指向已存在 work.md 的合法指针通过，批次目录为其父目录",
+    "指针契约（T005）：prepare 在临时 git 仓库写出的 .wenlab/review-pointer.json 只接受 { output: 仓库相对路径 }",
     async () => {
-      const batchDir = path.join(tempRoot, "pointer-legal", "batch");
-      await fs.mkdir(batchDir, { recursive: true });
-      const workPath = path.join(batchDir, BATCH_WORK_NAME);
-      await writeFile(workPath, "C1. 示例工作稿。\n");
-      // 指针文件可以位于批次目录之外（review-evidence-cli.md「交接指针」）。
-      const pointerDir = path.join(tempRoot, "pointer-legal", "pointers");
-      await fs.mkdir(pointerDir, { recursive: true });
-      const pointerPath = path.join(pointerDir, "handoff.json");
-      await writeFile(pointerPath, JSON.stringify({ draft: workPath }, null, 2));
+      const repo = await makeTempRepo("pointer-valid");
+      cleanups.push(repo);
+      await commitStarterFile(repo, "docs/sample.md", "# 示例目标文档\n");
 
-      const result = await validateHandoffPointer(pointerPath);
-      assertEqual(result.ok, true, "合法指针必须校验通过");
-      assertEqual(result.exitCode, 0, "合法指针必须映射退出码 0");
-      assertEqual(result.pointerPath, pointerPath, "结果必须回传指针路径");
-      assertEqual(result.draftPath, workPath, "结果必须回传工作稿路径");
-      assertEqual(result.batchDir, batchDir, "批次目录必须是工作稿的父目录");
-      // 指针校验严格只读：批次目录内不得新增任何产物。
+      const prepare = await runCli(["prepare"], { cwd: repo });
       assertEqual(
-        (await fs.readdir(batchDir)).length,
-        1,
-        "指针校验不得在批次目录写入或改写任何文件"
+        prepare.code,
+        0,
+        `prepare 必须完成并退出 0，实际 ${prepare.code}（${cliDetail(prepare)}）`
       );
+
+      const pointerPath = path.join(repo, ".wenlab", "review-pointer.json");
+      assert(await fileExists(pointerPath), "prepare 必须写出 .wenlab/review-pointer.json");
+      const pointerText = (await fs.readFile(pointerPath, "utf8")).replace(/^\uFEFF/, "");
+      let parsed;
+      try {
+        parsed = JSON.parse(pointerText);
+      } catch (failure) {
+        throw new Error(`指针必须是合法 JSON（${failure.message}）：${pointerText}`);
+      }
       assertEqual(
-        (await fs.readdir(batchDir))[0],
-        BATCH_WORK_NAME,
-        "批次目录内唯一文件必须是 work.md"
+        Object.keys(parsed).join(","),
+        "output",
+        `指针唯一字段必须是 output，实际字段 ${Object.keys(parsed).join(",")}`
       );
-
-      const fromDraft = await resolveBatchDirFromDraft(workPath);
-      assertEqual(fromDraft.ok, true, "--draft 解析必须通过");
-      assertEqual(fromDraft.batchDir, batchDir, "--draft 解析的批次目录必须是工作稿父目录");
-    }
-  );
-
-  await scenario(
-    "指针契约：缺少 draft、非对象、非法 JSON、draft 非字符串均失败且不写批次目录",
-    async () => {
-      const pointerDir = path.join(tempRoot, "pointer-invalid");
-      await fs.mkdir(pointerDir, { recursive: true });
-      const batchDir = path.join(tempRoot, "pointer-invalid", "batch");
-      const workPath = path.join(batchDir, BATCH_WORK_NAME);
-
-      const missingDraft = path.join(pointerDir, "missing-draft.json");
-      await writeFile(missingDraft, JSON.stringify({ other: workPath }, null, 2));
-      await expectPointerFailure(missingDraft, POINTER_ERRORS.POINTER_MISSING_DRAFT, "缺少 draft");
-      assert(!(await fileExists(batchDir)), "缺少 draft 时不得创建批次目录");
-
-      const notObject = path.join(pointerDir, "not-object.json");
-      await writeFile(notObject, JSON.stringify([workPath], null, 2));
-      await expectPointerFailure(
-        notObject,
-        POINTER_ERRORS.POINTER_NOT_OBJECT,
-        "指针不是 JSON 对象"
-      );
-
-      const invalidJson = path.join(pointerDir, "invalid.json");
-      await writeFile(invalidJson, '{ "draft": ');
-      await expectPointerFailure(invalidJson, POINTER_ERRORS.POINTER_INVALID_JSON, "指针非法 JSON");
-
-      const notAString = path.join(pointerDir, "not-a-string.json");
-      await writeFile(notAString, JSON.stringify({ draft: 42 }, null, 2));
-      await expectPointerFailure(notAString, POINTER_ERRORS.DRAFT_NOT_A_STRING, "draft 非字符串");
-
-      assert(!(await fileExists(batchDir)), "指针不合约定时不得创建批次目录");
-    }
-  );
-
-  await scenario("指针契约：额外字段（runId/root/commit）拒绝且不写批次目录", async () => {
-    const pointerDir = path.join(tempRoot, "pointer-extra");
-    await fs.mkdir(pointerDir, { recursive: true });
-    const batchDir = path.join(tempRoot, "pointer-extra", "batch");
-    const workPath = path.join(batchDir, BATCH_WORK_NAME);
-    for (const field of ["runId", "root", "commit"]) {
-      const pointerPath = path.join(pointerDir, `${field}.json`);
-      await writeFile(pointerPath, JSON.stringify({ draft: workPath, [field]: "demo" }, null, 2));
-      const result = await expectPointerFailure(
-        pointerPath,
-        POINTER_ERRORS.POINTER_UNEXPECTED_FIELDS,
-        `额外字段 ${field}`
-      );
+      const output = parsed.output;
       assert(
-        result.reason.includes(field),
-        `失败原因必须定位到额外字段 ${field}（实际：${result.reason}）`
+        typeof output === "string" && OUTPUT_FORM.test(output),
+        `output 必须是 .tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss> 仓库相对路径，实际 ${JSON.stringify(output)}`
+      );
+
+      const outputDir = await readPointerOutputDir(repo);
+      assert(outputDir !== null, "指针 output 必须能解析为仓库内绝对路径");
+      assert(
+        await fileExists(path.join(outputDir, "batch")),
+        `prepare 必须创建输出目录的 batch/ 子目录：${outputDir}`
       );
     }
-    // 同时带多个额外字段同样拒绝。
-    const combined = path.join(pointerDir, "combined.json");
-    await writeFile(
-      combined,
-      JSON.stringify({ draft: workPath, runId: "r", root: "x", commit: "c" }, null, 2)
-    );
-    await expectPointerFailure(
-      combined,
-      POINTER_ERRORS.POINTER_UNEXPECTED_FIELDS,
-      "同时带 runId/root/commit"
-    );
-    assert(!(await fileExists(batchDir)), "多字段指针不得创建批次目录");
-  });
+  );
 
+  // 场景 1b：绝对路径、额外字段（runId）、含 .. 的指针被拒绝，退出码 1，
+  // 且不改写目标文档、不写输出目录、不改写指针本身。
   await scenario(
-    "指针契约：文件名不是 work.md（draft.md/report.md/review-summary.md）拒绝",
+    "指针契约（T005）：绝对路径、额外字段、含 .. 的 output 被拒绝（退出码 1），不改写目标文档也不写输出目录",
     async () => {
-      const holder = path.join(tempRoot, "pointer-name");
-      const candidatesDir = path.join(holder, "candidates");
-      const pointerDir = path.join(holder, "pointers");
-      await fs.mkdir(candidatesDir, { recursive: true });
-      await fs.mkdir(pointerDir, { recursive: true });
-      for (const name of ["draft.md", "report.md", "review-summary.md"]) {
-        const target = path.join(candidatesDir, name);
-        await writeFile(target, "# 非工作稿\n");
-        const before = (await fs.readdir(candidatesDir)).join(",");
-        const pointerPath = path.join(pointerDir, `${name}.json`);
-        await writeFile(pointerPath, JSON.stringify({ draft: target }, null, 2));
-        await expectPointerFailure(pointerPath, POINTER_ERRORS.DRAFT_NOT_WORK_MD, `文件名 ${name}`);
-        // 校验只读：候选批次目录内除既有文件外不得出现新产物。
-        assertEqual(
-          (await fs.readdir(candidatesDir)).join(","),
-          before,
-          `${name}：校验不得在候选批次目录写入任何文件`
+      const repo = await makeTempRepo("pointer-invalid");
+      cleanups.push(repo);
+      const targetRel = "docs/document.md";
+      const targetBytes = Buffer.from("# 审阅目标文档\n\n本轮捕获不得改写本文件。\n", "utf8");
+      await commitStarterFile(repo, targetRel, targetBytes.toString("utf8"));
+
+      const invalidPointers = [
+        { name: "绝对路径", value: { output: "D:/tmp/wenlab-docs-audit/output-20261218T101500" } },
+        { name: "额外字段 runId", value: { output: ".tmp/wenlab-docs-audit/output-20261218T101500", runId: "run-1" } },
+        { name: "含 ..", value: { output: "../wenlab-docs-audit/output-20261218T101500" } },
+      ];
+      for (const invalid of invalidPointers) {
+        const pointerPath = path.join(repo, ".wenlab", "review-pointer.json");
+        const pointerText = `${JSON.stringify(invalid.value, null, 2)}\n`;
+        await writeFile(pointerPath, pointerText);
+
+        const result = await runCli(
+          ["capture", "--report", ORIGINAL_FIXTURE, "--context", CONTEXT_FIXTURE],
+          { cwd: repo }
         );
-        // --draft 参数解析与指针共用同一套 work.md 规则。
-        const fromDraft = await resolveBatchDirFromDraft(target);
-        assertEqual(fromDraft.ok, false, `${name}：--draft 解析也必须拒绝`);
         assertEqual(
-          fromDraft.code,
-          POINTER_ERRORS.DRAFT_NOT_WORK_MD,
-          `${name}：--draft 解析错误码一致`
+          result.code,
+          1,
+          `${invalid.name} 指针必须被拒绝并退出 1，实际 ${result.code}（${cliDetail(result)}）`
+        );
+        const after = await fs.readFile(path.join(repo, targetRel));
+        assert(after.equals(targetBytes), `${invalid.name}：捕获失败不得改写目标文档`);
+        assert(
+          await fileExists(pointerPath) &&
+            (await fs.readFile(pointerPath, "utf8")) === pointerText,
+          `${invalid.name}：捕获失败不得改写指针`
+        );
+        assert(
+          !(await fileExists(path.join(repo, OUTPUT_RELATIVE_ROOT))),
+          `${invalid.name}：捕获失败不得创建输出目录`
         );
       }
     }
   );
 
-  await scenario("指针契约：路径不存在与相对路径拒绝且不写批次目录", async () => {
-    const pointerDir = path.join(tempRoot, "pointer-path");
-    await fs.mkdir(pointerDir, { recursive: true });
-    const batchDir = path.join(tempRoot, "pointer-path", "batch");
-    const missingWork = path.join(batchDir, BATCH_WORK_NAME);
-
-    const missingPath = path.join(pointerDir, "missing.json");
-    await writeFile(missingPath, JSON.stringify({ draft: missingWork }, null, 2));
-    await expectPointerFailure(
-      missingPath,
-      POINTER_ERRORS.DRAFT_PATH_NOT_EXISTS,
-      "draft 路径不存在"
-    );
-    assert(!(await fileExists(batchDir)), "draft 路径不存在时不得创建批次目录");
-
-    const relativePath = path.join(pointerDir, "relative.json");
-    await writeFile(relativePath, JSON.stringify({ draft: "relative/work.md" }, null, 2));
-    await expectPointerFailure(relativePath, POINTER_ERRORS.DRAFT_NOT_ABSOLUTE, "draft 相对路径");
-
-    const relativeResolve = await resolveBatchDirFromDraft("relative/work.md");
-    assertEqual(relativeResolve.ok, false, "--draft 相对路径必须拒绝");
-    assertEqual(
-      relativeResolve.code,
-      POINTER_ERRORS.DRAFT_NOT_ABSOLUTE,
-      "--draft 相对路径错误码一致"
-    );
-  });
-
-  // -- 批次契约（T003）-----------------------------------------------------
-
-  await scenario("批次契约：固定产物清单与名称常量符合契约", async () => {
-    assertEqual(
-      BATCH_FILES.join(","),
-      "original.md,work.md,context.json,trace.md,reconcile.json,report.md,review-summary.md",
-      "批次固定文件白名单必须与契约一致"
-    );
-    assertEqual(BATCH_CASES_DIR, "cases", "案例目录名必须为 cases");
-    assertEqual(
-      BATCH_ARTIFACTS.join(","),
-      `${BATCH_FILES.join(",")},cases`,
-      "批次完整清单必须为七个固定文件加 cases/"
-    );
-    assertEqual(BATCH_ORIGINAL_NAME, "original.md", "原稿名称常量");
-    assertEqual(BATCH_WORK_NAME, "work.md", "工作稿名称常量");
-    assertEqual(BATCH_CONTEXT_NAME, "context.json", "上下文名称常量");
-    assertEqual(BATCH_TRACE_NAME, "trace.md", "留痕名称常量");
-    assertEqual(BATCH_RECONCILE_NAME, "reconcile.json", "对账证据名称常量");
-    assertEqual(BATCH_REPORT_NAME, "report.md", "正式报告名称常量");
-    assertEqual(BATCH_REVIEW_SUMMARY_NAME, "review-summary.md", "综述名称常量");
-    assert(
-      BATCH_FILES.every((name) => isBatchFileName(name)),
-      "固定文件均须通过白名单判定"
-    );
-    assert(
-      BATCH_ARTIFACTS.every((name) => isBatchArtifactName(name)),
-      "完整清单均须通过白名单判定"
-    );
-  });
-
-  await scenario("批次契约：固定产物写入批次目录内，白名单外文件名拒绝", async () => {
-    const batchDir = path.join(tempRoot, "batch-write");
-    const store = await createBatchStore(batchDir);
-    assertEqual(store.root, path.resolve(batchDir), "批次存储根必须为解析后的批次目录");
-    assertEqual(store.casesDir, path.join(store.root, BATCH_CASES_DIR), "案例目录必须位于批次内");
-
-    const names = [
-      BATCH_ORIGINAL_NAME,
-      BATCH_WORK_NAME,
-      BATCH_CONTEXT_NAME,
-      BATCH_TRACE_NAME,
-      BATCH_RECONCILE_NAME,
-      BATCH_REPORT_NAME,
-      BATCH_REVIEW_SUMMARY_NAME,
-    ];
-    for (const [index, name] of names.entries()) {
-      const written = await store.writeFile({ fileName: name, data: `内容-${index}\n` });
-      assert(isInsideBatch(batchDir, written.path), `${name} 必须落在批次目录内`);
-      assertEqual(assertInsideBatch(batchDir, written.path), written.path, `${name} 边界断言通过`);
-      assert(await fileExists(written.path), `${name} 必须实际落盘`);
-    }
-    const caseFile = await store.writeCaseFile({ caseName: "demo.md", data: "# 案例\n" });
-    assert(
-      isInsideBatch(batchDir, caseFile.path) && caseFile.path.startsWith(store.casesDir + path.sep),
-      "案例文件必须严格位于批次 cases/ 之下"
-    );
-
-    // 白名单外文件名（即使语义上合理）必须拒绝，且不落盘。
-    await expectEvidenceError(
-      () => store.writeFile({ fileName: "extra.md", data: "x" }),
-      "EVIDENCE_INVALID_ARTIFACT",
-      "白名单外文件名"
-    );
-    assert(!(await fileExists(path.join(batchDir, "extra.md"))), "白名单外文件名不得落盘");
-  });
-
+  // 场景 2：被审文档不在任何 git 工作树时，prepare 退出码 2，不创建输出目录，
+  // 不回落到当前工作目录或 wenlab 仓库。
   await scenario(
-    "批次契约：产物不得写出批次目录（../、绝对路径、cases/../../ 逃逸）且目标位置无文件",
+    "非 git 目标（T005）：被审文档不在任何 git 工作树时 prepare 退出码 2，不创建输出目录也不回落工作目录",
     async () => {
-      const parent = path.join(tempRoot, "batch-escape");
-      const batchDir = path.join(parent, "batch");
-      await fs.mkdir(batchDir, { recursive: true });
-      await createBatchStore(batchDir);
+      const temp = await createTempProject("t005-nongit");
+      cleanups.push({ kind: "temp", project: temp.project, prefix: "t005-nongit", id: temp.id });
+      // 测试前提：先用 git rev-parse 复核该目录不属于任何 git 工作树。
+      assertEqual(
+        await isInsideGitWorkTree(temp.project),
+        false,
+        "测试前提：非 git 目录必须不属于任何 git 工作树"
+      );
+      await writeFile(path.join(temp.project, "AGENTS.md"), "# 被审文档\n");
 
-      // 1) fileName="../outside.md"：白名单拒绝，<parent>/outside.md 不落盘。
-      const siblingTarget = path.join(parent, "outside.md");
-      await expectEvidenceError(
-        () => writeBatchFile({ batchDir, fileName: "../outside.md", data: "x" }),
-        "EVIDENCE_INVALID_ARTIFACT",
-        "../outside.md 文件名"
-      );
-      assert(!(await fileExists(siblingTarget)), "../outside.md 不得写到批次目录之外");
+      // 记录 wenlab 仓库既有输出目录集合，用于检测「回落到 wenlab 仓库」。
+      const wenlabAuditRoot = path.join(repoRoot, OUTPUT_RELATIVE_ROOT);
+      const beforeEntries = await fs.readdir(wenlabAuditRoot).catch(() => null);
 
-      // 2) 绝对路径逃逸：绝对文件名、边界断言与固定产物解析均判定越界。
-      await expectEvidenceError(
-        () => writeBatchFile({ batchDir, fileName: siblingTarget, data: "x" }),
-        "EVIDENCE_INVALID_ARTIFACT",
-        "绝对路径文件名"
-      );
-      assert(!(await fileExists(siblingTarget)), "绝对路径文件名不得落到批次目录之外");
-      assertEqual(isInsideBatch(batchDir, siblingTarget), false, "绝对路径目标必须判定为越界");
-      await expectEvidenceError(
-        () => assertInsideBatch(batchDir, siblingTarget),
-        "EVIDENCE_PATH_OUTSIDE",
-        "绝对路径边界断言"
-      );
-      await expectEvidenceError(
-        () => resolveBatchPath(batchDir, siblingTarget),
-        "EVIDENCE_INVALID_ARTIFACT",
-        "绝对路径解析固定产物"
+      const result = await runCli(["prepare"], { cwd: temp.project });
+      assertEqual(
+        result.code,
+        2,
+        `prepare 在非 git 目录必须退出 2，实际 ${result.code}（${cliDetail(result)}）`
       );
 
-      // 3) cases/ 内相对上跳：../ 与 ../../ 均逃出案例目录并被拒绝。
-      await expectEvidenceError(
-        () => writeBatchCaseFile({ batchDir, caseName: "../outside.md", data: "x" }),
-        "EVIDENCE_PATH_OUTSIDE",
-        "cases/../ 逃逸"
-      );
-      assert(!(await fileExists(path.join(batchDir, "outside.md"))), "cases/../ 不得写到批次根");
-      await expectEvidenceError(
-        () => writeBatchCaseFile({ batchDir, caseName: "../../escape.md", data: "x" }),
-        "EVIDENCE_PATH_OUTSIDE",
-        "cases/../../ 逃逸"
+      assert(
+        !(await fileExists(path.join(temp.project, OUTPUT_RELATIVE_ROOT))),
+        "失败后目标目录下不得新建 .tmp/wenlab-docs-audit/"
       );
       assert(
-        !(await fileExists(path.join(parent, "escape.md"))),
-        "cases/../../ 不得写到批次目录之外"
+        !(await fileExists(path.join(temp.project, ".wenlab", "review-pointer.json"))),
+        "失败后不得在目标目录写交接指针"
       );
-      await expectEvidenceError(
-        () => resolveBatchCasePath(batchDir, "../../escape.md"),
-        "EVIDENCE_PATH_OUTSIDE",
-        "resolveBatchCasePath 上跳"
-      );
-
-      // 逃逸被拒绝不影响批次目录内正常写入。
-      const ok = await writeBatchFile({ batchDir, fileName: BATCH_TRACE_NAME, data: "trace\n" });
-      assert(await fileExists(ok.path), "逃逸拒绝后批次目录内写入仍正常");
+      const afterEntries = await fs.readdir(wenlabAuditRoot).catch(() => null);
+      if (beforeEntries === null) {
+        assert(afterEntries === null, "不得回落到 wenlab 仓库创建输出目录");
+      } else {
+        const gained = (afterEntries ?? []).filter(
+          (entry) => /^output-\d{8}T\d{6}$/.test(entry) && !beforeEntries.includes(entry)
+        );
+        assertEqual(
+          gained.length,
+          0,
+          `不得回落到 wenlab 仓库新建输出目录（本次新增：${gained.join("、") || "无"}）`
+        );
+      }
     }
   );
 
-  await scenario("原稿保护：original.md 相同字节可复用，不同字节拒绝且原字节不变", async () => {
-    const originating = await fs.readFile(ORIGINAL_FIXTURE);
-    const batchDir = path.join(tempRoot, "batch-original");
-    const store = await createBatchStore(batchDir);
-
-    const first = await store.writeFile({ fileName: BATCH_ORIGINAL_NAME, data: originating });
-    assertEqual(first.reused, false, "首次写入原稿不得标记为复用");
-    assertEqual(first.fileName, BATCH_ORIGINAL_NAME, "写回文件名必须为 original.md");
-
-    const second = await store.writeFile({ fileName: BATCH_ORIGINAL_NAME, data: originating });
-    assertEqual(second.reused, true, "相同原稿字节必须复用已有版本");
-    assertEqual(second.digest, first.digest, "复用必须命中同一版本");
-
-    const different = Buffer.concat([originating, Buffer.from("\n", "utf8")]);
-    await expectEvidenceError(
-      () => writeBatchFile({ batchDir, fileName: BATCH_ORIGINAL_NAME, data: different }),
-      "EVIDENCE_ORIGINAL_CONFLICT",
-      "不同字节写入 original.md"
-    );
-
-    const preserved = await readBatchFile({ batchDir, fileName: BATCH_ORIGINAL_NAME });
-    assert(preserved && preserved.equals(originating), "拒绝覆盖后原稿字节必须保持不变");
-
-    // 工作稿与原始稿并存：工作稿换内容不覆盖原稿。
-    const workText = (await fs.readFile(ORIGINAL_FIXTURE, "utf8")).replace("C2. P1 — ", "C2. ");
-    const work = await writeBatchFile({ batchDir, fileName: BATCH_WORK_NAME, data: workText });
-    assertEqual(work.fileName, BATCH_WORK_NAME, "工作稿必须写入 work.md");
-    const afterWork = await readBatchFile({ batchDir, fileName: BATCH_ORIGINAL_NAME });
-    assert(afterWork && afterWork.equals(originating), "写入工作稿后 original.md 仍必须是原始字节");
-    const workBytes = await readBatchFile({ batchDir, fileName: BATCH_WORK_NAME });
-    assertEqual(workBytes.toString("utf8"), workText, "工作稿内容必须完整落盘");
-  });
-
-  // -- 指针与批次组合 -------------------------------------------------------
-
+  // 场景 3：审阅输出契约——audit-input.md 的标题与链接、batch/original.md 与
+  // batch/work.md 只含内容质量问题。audit-input.md 由审阅技能写入（T013），
+  // 测试按 contracts/review-markdown.md 的形态模拟这一步，capture 的 batch 产物
+  // 由 CLI 读取指针写入。
   await scenario(
-    "组合：合法指针解析出的批次目录可承载原始稿、工作稿与对账证据，且全部落在批次内",
+    "审阅输出（T005）：audit-input.md 标题为「审阅报告汇总」并链接 batch/work.md 且不重列问题全文，batch 只含内容质量问题",
     async () => {
-      const batchDir = path.join(tempRoot, "pointer-integration", "batch");
-      await fs.mkdir(batchDir, { recursive: true });
-      const workPath = path.join(batchDir, BATCH_WORK_NAME);
-      const originating = await fs.readFile(ORIGINAL_FIXTURE);
-      const workText = (await fs.readFile(ORIGINAL_FIXTURE, "utf8")).replace("C2. P1 — ", "C2. ");
-      await writeFile(workPath, workText);
-      const pointerDir = path.join(tempRoot, "pointer-integration", "pointers");
-      await fs.mkdir(pointerDir, { recursive: true });
-      const pointerPath = path.join(pointerDir, "handoff.json");
-      await writeFile(pointerPath, JSON.stringify({ draft: workPath }, null, 2));
-
-      const validated = await validateHandoffPointer(pointerPath);
-      assertEqual(validated.ok, true, "集成指针必须校验通过");
-      const store = await createBatchStore(validated.batchDir);
-      assertEqual(store.root, path.resolve(batchDir), "批次存储根必须等于指针推导的批次目录");
-
-      const original = await store.writeFile({ fileName: BATCH_ORIGINAL_NAME, data: originating });
-      assert(isInsideBatch(batchDir, original.path), "原始稿必须写在批次目录内");
-      const contextBytes = Buffer.from(
-        JSON.stringify({ reviewCommit: "43ab04f", scope: { documents: ["AGENTS.md"] } }, null, 2),
-        "utf8"
+      const repo = await makeTempRepo("output-contract");
+      cleanups.push(repo);
+      await commitStarterFile(
+        repo,
+        "AGENTS.md",
+        "# wenlab\n\n高频验证入口见专项验证指南；不在此列按子系统分支的低频测试步骤。\n"
       );
-      const context = await store.writeFile({ fileName: BATCH_CONTEXT_NAME, data: contextBytes });
-      assert(isInsideBatch(batchDir, context.path), "上下文必须写在批次目录内");
-      const reconcile = await store.writeFile({
-        fileName: BATCH_RECONCILE_NAME,
-        data: JSON.stringify({ workDigest: "x", commit: "21e4adc" }, null, 2),
-      });
-      assert(isInsideBatch(batchDir, reconcile.path), "对账证据必须写在批次目录内");
 
-      // 同一批次内重跑仍遵守原稿防覆盖：不同原稿被拒绝。
-      await expectEvidenceError(
-        () =>
-          store.writeFile({
-            fileName: BATCH_ORIGINAL_NAME,
-            data: Buffer.from("不同原稿\n", "utf8"),
-          }),
-        "EVIDENCE_ORIGINAL_CONFLICT",
-        "集成批次原稿防覆盖"
+      const prepare = await runCli(["prepare"], { cwd: repo });
+      assertEqual(
+        prepare.code,
+        0,
+        `prepare 必须完成并退出 0，实际 ${prepare.code}（${cliDetail(prepare)}）`
       );
-      const preserved = await store.readFile({ fileName: BATCH_ORIGINAL_NAME });
-      assert(preserved && preserved.equals(originating), "集成批次内原稿字节不得被后续写入改变");
+      const outputDir = await readPointerOutputDir(repo);
+      assert(outputDir !== null, "prepare 必须写出可解析的交接指针");
+
+      // 审阅技能在图 2 节写出的 audit-input.md（contracts/review-markdown.md）：
+      // 标题为「审阅报告汇总」，记录审阅范围、文章分类、适用规范、执行状态、
+      // 覆盖与结论，链接 batch/work.md，不重列 C2 问题全文。
+      const auditInput = [
+        "# 审阅报告汇总",
+        "",
+        "- 审阅范围：AGENTS.md",
+        "- 文章分类：当前有效文档",
+        "- 适用规范：docs/rules/l1/通用写作规范.md、docs/rules/l1/当前有效文档写作规范.md、docs/rules/l2/AGENTSmd写作规范.md",
+        "- 执行状态：已完成内容质量审阅",
+        "- 覆盖：已审 1 条，未完成 0 条",
+        "- 结论：存在内容质量问题，详见 [batch/work.md](batch/work.md)。",
+        "",
+      ].join("\n");
+      await writeFile(path.join(outputDir, "audit-input.md"), auditInput);
+
+      // capture 读取指针，在 batch/ 写入 original.md、work.md、context.json。
+      const capture = await runCli(
+        ["capture", "--report", ORIGINAL_FIXTURE, "--context", CONTEXT_FIXTURE],
+        { cwd: repo }
+      );
+      assertEqual(
+        capture.code,
+        0,
+        `capture 必须读取指针并完成，退出 0，实际 ${capture.code}（${cliDetail(capture)}）`
+      );
+
+      const auditText = await fs.readFile(path.join(outputDir, "audit-input.md"), "utf8");
+      const firstHeading =
+        auditText.split(/\r?\n/).find((line) => /^#{1,6}\s+/.test(line)) ?? "";
+      assert(
+        firstHeading.includes("审阅报告汇总"),
+        `audit-input.md 标题必须为「审阅报告汇总」，实际首标题 ${JSON.stringify(firstHeading)}`
+      );
+      assert(auditText.includes("batch/work.md"), "audit-input.md 必须链接 batch/work.md");
+      assert(
+        !auditText.includes("验证章节包含过多低频、按子系统分支的测试步骤"),
+        "audit-input.md 不得重列问题全文"
+      );
+
+      // batch/original.md：原始快照保持问题稿字节，只含内容质量问题。
+      const originalPath = path.join(outputDir, "batch", "original.md");
+      assert(await fileExists(originalPath), "capture 必须写入 batch/original.md");
+      const originalBytes = await fs.readFile(originalPath);
+      const fixtureBytes = await fs.readFile(ORIGINAL_FIXTURE);
+      assert(
+        originalBytes.equals(fixtureBytes),
+        "batch/original.md 必须保持原始问题稿字节（c2-original.md 固化快照）"
+      );
+      const originalText = originalBytes.toString("utf8");
+      assert(!originalText.includes("文章分类"), "batch/original.md 不得含文章分类");
+      assert(!originalText.includes("过程汇报"), "batch/original.md 不得含过程汇报");
+
+      // batch/work.md：同一批问题并附加人工字段，只含内容质量问题。
+      const workPath = path.join(outputDir, "batch", "work.md");
+      assert(await fileExists(workPath), "capture 必须写入 batch/work.md");
+      const workText = await fs.readFile(workPath, "utf8");
+      assert(
+        workText.includes("验证章节包含过多低频、按子系统分支的测试步骤"),
+        "batch/work.md 必须包含同一批内容质量问题"
+      );
+      assert(workText.includes("人工复核"), "batch/work.md 必须附加人工复核字段");
+      assert(!workText.includes("文章分类"), "batch/work.md 不得含文章分类");
+      assert(!workText.includes("过程汇报"), "batch/work.md 不得含过程汇报");
+      assert(
+        !workText.includes("C2. P1 —"),
+        "batch/work.md 按契约省略旧标题中的严重度 P1"
+      );
+
+      // batch/context.json：复核上下文（不是交接指针）。
+      const contextPath = path.join(outputDir, "batch", "context.json");
+      assert(await fileExists(contextPath), "capture 必须写入 batch/context.json");
+      const context = JSON.parse((await fs.readFile(contextPath, "utf8")).replace(/^\uFEFF/, ""));
+      assert(Boolean(context) && typeof context === "object", "batch/context.json 必须是 JSON 对象");
     }
   );
 } finally {
-  await fs.rm(tempRoot, { recursive: true, force: true });
+  for (const entry of cleanups) {
+    if (typeof entry === "string") {
+      await fs.rm(entry, { recursive: true, force: true });
+    } else if (entry && entry.kind === "temp") {
+      await cleanupTempProject(entry.project, entry.prefix, entry.id);
+    }
+  }
+  await fs.rm(T005_RUN_ROOT, { recursive: true, force: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -503,12 +412,14 @@ const passed = results.filter((result) => result.status === "PASS").length;
 const failed = results.filter((result) => result.status === "FAIL");
 console.log(`\n契约测试汇总：PASS ${passed}，FAIL ${failed.length}`);
 if (failed.length > 0) {
-  console.log("以下场景失败，说明 T002/T003 基元出现回归（本测试只断言已完成的基元契约）：");
+  console.log(
+    "以下场景失败，说明 T005 契约行为尚未满足（prepare/capture 未按 review-evidence-cli.md 实现）：预期红灯。"
+  );
   for (const failure of failed) {
     console.log(`  - ${failure.name}`);
   }
   process.exitCode = 1;
 } else {
-  console.log("全部批次与指针契约场景通过。");
+  console.log("全部 T005 契约场景通过。");
   process.exitCode = 0;
 }

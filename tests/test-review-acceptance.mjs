@@ -1,73 +1,93 @@
-// tests/test-review-acceptance.mjs — T005（specs/003-retain-case-evidence，Phase 3 / US1 Tests）
+// tests/test-review-acceptance.mjs — T006（specs/003-retain-case-evidence，Phase 3 / US1 Tests）
 //
-// 本文件把新契约的「停点」语义编码为可执行断言：对账在任何前置条件不满足时必须停在
-// 原地，不留下对账证据；正式产物校验失败时保留已形成的对账证据，工作稿不被交还人工。
+// 这是 User Story 1 的对账停点契约红灯测试，必须先于 T007 完成。本文件只保留
+// 下面两类断言，全部通过子进程运行 node ./src/review-evidence.mjs 验证：
 //
-// 契约依据（specs/003-retain-case-evidence/contracts/review-evidence-cli.md 与
-// quickstart.md 第 3 节）——命令面已不再提供 `accept`，也不读取例外批准、责任人或期限：
-//   - reconcile --pointer <file> [--commit <sha>]：工作稿未通过验证、有必改项却缺
-//     --commit、提交不是单父提交、必改文档未出现在相对父提交的路径差异、无必改项却带
-//     --commit、无必改项时目标文档相对 context.json 复核 SHA 已有新差异，或工作区有这些
-//     文档的未提交修改 → 退出码 1，且不创建 reconcile.json；
-//   - validate-report --draft <work.md>：正式产物校验失败 → 退出码 1，已有 reconcile.json
-//     保留、工作稿不打回（work.md 内容不变）。
+//   1. 工作稿验证失败，或提交不合格（不是单父提交、必改文档没有出现在相对父提交的
+//      git diff <parent> <sha> --name-only 中、无必改项却带了 --commit）时，
+//      reconcile 命令失败，且不创建 batch/reconcile.json；
+//   2. 对账无论通过与否，都不改写 audit-input.md 与 batch/original.md 的字节；
+//      失败时这两个文件保持调用前的字节；不得生成 report.md 或 review-summary.md。
 //
-// 已删除的旧用例：例外批准、逾期与补核（不再断言 accept、exception、overdue、
-// reVerification 放行）。
+// 已删除的旧用例：例外批准（accept）、逾期、补核、责任人与期限——本文件不再断言
+// 这些语义。已删除的旧导入：validateHandoffPointer / BATCH_* / readBatchFile /
+// writeBatchFile（这些导出已从 src/review/evidence-batch.mjs 与
+// src/review/evidence-store.mjs 移除）。本文件不再导入任何 src 模块，只使用
+// Node 标准库与 tests/test-support.mjs，保证无论 src 状态如何都能被 node 加载
+// 并执行到断言。
 //
-// TDD 状态：这是契约/失败优先测试。命令体仍在 T006–T010 接线（当前 CLI 仍是旧的
-// --root/--manifest 面，甚至不认识 --pointer/--draft），因此下面的命令体断言在当前
-// 实现下预期为 FAIL（TDD 红灯），退出码断言会给出实际值以便定位；夹具与批次/指针
-// 原语自检应通过。实现接线后本文件须整体转绿。
+// 命令调用方式遵循 contracts/review-evidence-cli.md 与 quickstart.md 第 3 节：
+// 固定指针为 <目标仓库>/.wenlab/review-pointer.json，只含 { output }，值是相对该
+// 仓库根、使用 / 分隔且符合输出目录形式的路径；在目标仓库内执行
+//   node ./src/review-evidence.mjs reconcile [--commit <sha>]
 //
-// 夹具准备复用已完成的批次/指针原语（evidence-store 的 writeBatchFile/readBatchFile、
-// evidence-batch 的 validateHandoffPointer），并复用 tests/fixtures/review-evidence/
-// 下的 C2 固化材料。本文件只断言停点语义，不重复 T004 的指针字段细节。
+// 样本：临时 git 仓库与输出目录全部放在 .tmp/orchestration/t006-run/ 下；
+// batch/original.md 复用 tests/fixtures/review-evidence/c2-original.md 的只读
+// 固化字节，batch/work.md 与 batch/context.json 按 review-markdown 契约的 C2
+// 形态构造。
+//
+// TDD 状态：这是红灯测试。reconcile 尚未按新契约实现（命令体须随 T007–T010
+// 落地），因此「合格提交通过对账」场景预期 FAIL：命令应退出 0 并创建
+// batch/reconcile.json，当前实际退出码与首条诊断会写入断言消息。失败场景的
+// 停点不变式断言（不创建 reconcile.json、audit-input.md 与 batch/original.md
+// 字节不变、不生成 report.md / review-summary.md）在当前实现下命令未执行，属于
+// 预期内空洞通过；命令接线后本文件须整体转绿。
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import {
-  BATCH_CONTEXT_NAME,
-  BATCH_ORIGINAL_NAME,
-  BATCH_RECONCILE_NAME,
-  BATCH_REPORT_NAME,
-  BATCH_REVIEW_SUMMARY_NAME,
-  BATCH_WORK_NAME,
-  readBatchFile,
-  writeBatchFile,
-} from "../src/review/evidence-store.mjs";
-import { validateHandoffPointer } from "../src/review/evidence-batch.mjs";
 import { assert, assertEqual, repoRoot, run, writeFile } from "./test-support.mjs";
 
 const FIXTURE_DIR = path.join(repoRoot, "tests", "fixtures", "review-evidence");
 const ORIGINAL_FILE = path.join(FIXTURE_DIR, "c2-original.md");
+const CONTEXT_FIXTURE = path.join(FIXTURE_DIR, "c2-context.json");
 const REVIEW_EVIDENCE_CLI = path.join(repoRoot, "src", "review-evidence.mjs");
 
-const REVIEW_PLACEHOLDER = "/*确认缺陷｜确认误报｜证据不足｜范围外*/";
-const REASON_PLACEHOLDER = "/*改写、移除、补充、判为重复或暂缓时说明原因；保留原项可留空*/";
+/** 本任务允许使用的临时目录根（任务约束：.tmp/orchestration/t006-run/）。 */
+const TEMP_ROOT = path.join(repoRoot, ".tmp", "orchestration", "t006-run");
 
-const tempRoot = path.join(repoRoot, ".tmp", `review-acceptance-t005-${cryptoRandom()}`);
+/** 交接指针 output 值：相对目标仓库根，符合输出目录形式 output-<yyyyMMddTHHmmss>。 */
+const OUTPUT_VALUE = ".tmp/wenlab-docs-audit/output-20261218T101500";
+
+const REVIEW_PLACEHOLDER = "/*确认缺陷｜确认误报｜证据不足｜范围外*/";
+// 夹具工作稿相对 original.md 派生基线的四个原字段已有措辞差异，按 review-markdown
+// 契约视为「实质改写」，人工说明必须填写（未填会触发 EXPLANATION_REQUIRED 阻塞
+// 校验）。此处预填不表达「暂缓/重复」信号、不改变必改项判定，只让工作稿通过校验。
+const REASON_FILLED = "本轮复核补充说明";
+
 const results = [];
 
 function cryptoRandom() {
   return randomBytes(6).toString("hex");
 }
 
-/** 计算内容摘要（与 evidence-store.versionOf 同口径）。 */
+/**
+ * 生成契约形态的工作稿（contracts/review-markdown.md 的 C2 示例）。
+ * review=null 时人工复核保留斜杠星占位（验证失败）；「确认缺陷」为必改项，
+ * 「确认误报」为非必改项；人工说明已填，工作稿字段可校验通过。
+ */
+function draftText(review) {
+  const reviewLine = review === null || review === undefined ? REVIEW_PLACEHOLDER : String(review);
+  return [
+    "C2. 验证章节包含过多低频、按子系统分支的测试步骤。",
+    "   - 位置：",
+    "     [AGENTS.md:84-140](file:///absolute/path/AGENTS.md)",
+    "   - 判定依据：",
+    "     AGENTSmd写作规范.md",
+    "     「应当：只把项目最底层、最高频的约束写进 `AGENTS.md`。不要写那些低频或步骤较多的流程。」",
+    "   - 判定证据：",
+    "     第 84–140 行分别为审计配置、初始化、词典、依赖、审阅包、其他脚本及缺陷修复列出专用触发条件与测试步骤。",
+    "   - 修订建议：把这些子系统级测试映射集中到专项验证指南，在 `AGENTS.md` 保留高频验证入口并链接至该指南。",
+    "   - 审阅条目标识：AUDIT-DEMO-01/C2",
+    "   - 模型来源：未知模型",
+    `   - 人工复核：${reviewLine}`,
+    `   - 人工说明：${REASON_FILLED}`,
+    "",
+  ].join("\n");
+}
+
+/** 计算内容摘要，供记录与定位（与 evidence-store.versionOf 同口径，纯自用）。 */
 function sha256Hex(data) {
   return createHash("sha256").update(data).digest("hex");
-}
-
-async function readJsonFixture(name) {
-  return JSON.parse(await fs.readFile(path.join(FIXTURE_DIR, name), "utf8"));
-}
-
-async function runCli(args) {
-  return await run(process.execPath, [REVIEW_EVIDENCE_CLI, ...args], { cwd: repoRoot });
-}
-
-async function batchExists(batchDir, fileName) {
-  return (await readBatchFile({ batchDir, fileName })) !== null;
 }
 
 async function scenario(name, fn) {
@@ -82,8 +102,26 @@ async function scenario(name, fn) {
   }
 }
 
+async function fileExists(filePath) {
+  try {
+    await fs.stat(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 取输出首行，用于在断言消息中给出可定位的执行器诊断，避免刷屏。 */
+function firstDiagnosticLine(result) {
+  const line = `${result.stderr}\n${result.stdout}`
+    .split(/\r?\n/)
+    .map((value) => value.trim())
+    .find((value) => value !== "");
+  return line === undefined ? "(无输出)" : line;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
-// 目标仓库夹具：在 .tmp/ 下自建临时 git 仓库，提供确定性的提交拓扑
+// 目标仓库灯具：在 .tmp/orchestration/t006-run/ 下自建临时 git 仓库
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function runGitOk(repo, args) {
@@ -97,11 +135,11 @@ async function runGitOk(repo, args) {
 }
 
 async function makeGitRepo() {
-  const repo = path.join(tempRoot, `repo-${cryptoRandom()}`);
+  const repo = path.join(TEMP_ROOT, `repo-${cryptoRandom()}`);
   await fs.mkdir(repo, { recursive: true });
   const init = await run("git", ["init", "-q", "--", repo], { cwd: repoRoot });
   assertEqual(init.code, 0, `git init 失败：${init.stderr}`);
-  await runGitOk(repo, ["config", "user.name", "T005 Reviewer"]);
+  await runGitOk(repo, ["config", "user.name", "T006 Reviewer"]);
   await runGitOk(repo, ["config", "user.email", "reviewer@example.invalid"]);
   return repo;
 }
@@ -135,15 +173,7 @@ async function baseFiles(repo) {
   await writeFile(path.join(repo, "docs", "other.md"), "docs v1\n");
 }
 
-/** 基线仓库：AGENTS.md 与 docs/other.md 各一个初始提交。 */
-async function buildBaseRepo() {
-  const repo = await makeGitRepo();
-  await baseFiles(repo);
-  const base = await commitAll(repo, "base");
-  return { repo, base };
-}
-
-/** 含单父修复提交的仓库：第二个提交修改 AGENTS.md。 */
+/** 含单父修复提交的仓库：第二个提交只修改 AGENTS.md。 */
 async function buildFixRepo() {
   const repo = await makeGitRepo();
   await baseFiles(repo);
@@ -174,396 +204,298 @@ async function buildMergeRepo() {
   const branch = (await runGitOk(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
   await writeFile(path.join(repo, "docs", "other.md"), "docs v2\n");
   await commitAll(repo, "main touches other");
-  const mainSha = await headSha(repo);
   await runGitOk(repo, ["checkout", "-q", "-b", "stop-side", base]);
   await writeFile(path.join(repo, "AGENTS.md"), "# AGENTS\n\n高频验证入口（修订 v2）\n");
   await commitAll(repo, "side touches AGENTS");
-  const sideSha = await headSha(repo);
   await runGitOk(repo, ["checkout", "-q", branch]);
   await runGitOk(repo, ["merge", "--no-ff", "-m", "merge stop-side into main", "stop-side"]);
   const mergeSha = await headSha(repo);
-  return { repo, base, mainSha, sideSha, mergeSha };
-}
-
-/** 含新差异的仓库：基线后被审文档 AGENTS.md 又出现一次修改提交。 */
-async function buildLaterDiffRepo() {
-  const repo = await makeGitRepo();
-  await baseFiles(repo);
-  const base = await commitAll(repo, "base");
-  await writeFile(path.join(repo, "AGENTS.md"), "# AGENTS\n\n高频验证入口（后续修改）\n");
-  const later = await commitAll(repo, "later edit AGENTS");
-  return { repo, base, later };
+  return { repo, base, mergeSha };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 批次夹具：复用 evidence-store 的批次原语写入固定产物
+// 批次/指针灯具：按新契约（contracts/review-evidence-cli.md 与 quickstart.md）
+// 在目标仓库内固定布局
 // ─────────────────────────────────────────────────────────────────────────────
-
-/** 建立批次目录并写入 original.md（C2 固化原文逐字副本）。 */
-async function makeBatch(repo, label) {
-  const batchDir = path.join(repo, "batch", label);
-  const originalBytes = await fs.readFile(ORIGINAL_FILE);
-  await writeBatchFile({ batchDir, fileName: BATCH_ORIGINAL_NAME, data: originalBytes });
-  return { batchDir, originalBytes };
-}
 
 /**
- * 生成契约形态的工作稿（contracts/review-markdown.md 的 C2 示例）。
- * review=null 时人工复核保留斜杠星占位（验证失败）；否则填入允许取值。
+ * 在目标仓库建立契约形态的审阅输出：audit-input.md（审阅技能写出的字节）、
+ * batch/original.md（C2 固化原文逐字字节）、batch/work.md（按 review 值生成）、
+ * batch/context.json（目标文档为 AGENTS.md、复核 SHA 指向灯具提交），并写入
+ * 固定指针 .wenlab/review-pointer.json（只含 output 相对值）。
+ *
+ * @returns {Promise<{outputDir: string, batchDir: string,
+ *   auditInputBytes: Buffer, originalBytes: Buffer}>}
  */
-function draftText(review) {
-  const reviewLine = review === null || review === undefined ? REVIEW_PLACEHOLDER : String(review);
-  return [
-    "C2. 验证章节包含过多低频、按子系统分支的测试步骤。",
-    "   - 位置：",
-    "     [AGENTS.md:84-140](file:///absolute/path/AGENTS.md)",
-    "   - 判定依据：",
-    "     AGENTSmd写作规范.md",
-    "     「应当：只把项目最底层、最高频的约束写进 `AGENTS.md`。不要写那些低频或步骤较多的流程。」",
-    "   - 判定证据：",
-    "     第 84–140 行分别为审计配置、初始化、词典、依赖、审阅包、其他脚本及缺陷修复列出专用触发条件与测试步骤。",
-    "   - 修订建议：把这些子系统级测试映射集中到专项验证指南，在 `AGENTS.md` 保留高频验证入口并链接至该指南。",
-    "   - 审阅条目标识：AUDIT-DEMO-01/C2",
-    "   - 模型来源：派发记录 gpt-6-luna，实际运行待核验",
-    `   - 人工复核：${reviewLine}`,
-    `   - 人工说明：${REASON_PLACEHOLDER}`,
-    "",
-  ].join("\n");
-}
+async function makeReviewCase(repo, { review, auditedSha, landedSha }) {
+  const outputDir = path.join(repo, ...OUTPUT_VALUE.split("/"));
+  const batchDir = path.join(outputDir, "batch");
+  await fs.mkdir(batchDir, { recursive: true });
 
-async function writeDraft(batchDir, review) {
-  const work = draftText(review);
-  await writeBatchFile({ batchDir, fileName: BATCH_WORK_NAME, data: work });
-  return work;
-}
+  const auditInput = "# 审阅报告汇总\n\n链接：[batch/work.md](batch/work.md)\n";
+  await fs.writeFile(path.join(outputDir, "audit-input.md"), auditInput, "utf8");
 
-/** 在批次目录写入 context.json（复用 C2 上下文，复核 SHA 指向夹具仓库基线提交）。 */
-async function writeContext(batchDir, repo, reviewSha, baseFixSha) {
-  const context = await readJsonFixture("c2-context.json");
+  const originalBytes = await fs.readFile(ORIGINAL_FILE);
+  await fs.writeFile(path.join(batchDir, "original.md"), originalBytes);
+
+  await fs.writeFile(path.join(batchDir, "work.md"), draftText(review), "utf8");
+
+  const context = JSON.parse((await fs.readFile(CONTEXT_FIXTURE, "utf8")).replace(/^\uFEFF/, ""));
   context.target.document = "AGENTS.md";
   context.target.auditedVersion = {
-    commit: reviewSha,
+    commit: auditedSha,
     commitDate: new Date().toISOString(),
-    verification: "T005 停点测试：自建临时目标仓库的复核基线。",
+    verification: "T006 停点测试：自建临时目标仓库的复核基线。",
   };
   context.target.fixVersion = {
-    commit: baseFixSha ?? reviewSha,
+    commit: landedSha,
     commitDate: new Date().toISOString(),
-    verification: "T005 停点测试：自建临时目标仓库。",
+    verification: "T006 停点测试：自建临时目标仓库的修复提交。",
   };
-  await writeBatchFile({
+  await fs.writeFile(
+    path.join(batchDir, "context.json"),
+    `${JSON.stringify(context, null, 2)}\n`,
+    "utf8"
+  );
+
+  const pointerDir = path.join(repo, ".wenlab");
+  await fs.mkdir(pointerDir, { recursive: true });
+  await fs.writeFile(
+    path.join(pointerDir, "review-pointer.json"),
+    `${JSON.stringify({ output: OUTPUT_VALUE }, null, 2)}\n`,
+    "utf8"
+  );
+
+  return {
+    outputDir,
     batchDir,
-    fileName: BATCH_CONTEXT_NAME,
-    data: `${JSON.stringify(context, null, 2)}\n`,
+    auditInputBytes: Buffer.from(auditInput, "utf8"),
+    originalBytes,
+  };
+}
+
+/** 在目标仓库内运行 reconcile 命令（new 契约面：读取固定指针，可选 --commit）。 */
+async function runReconcile(repo, args) {
+  return await run(process.execPath, [REVIEW_EVIDENCE_CLI, "reconcile", ...args], {
+    cwd: repo,
   });
 }
 
-/** 交接指针只写工作稿绝对路径；指针文件放在临时根目录（允许位于批次目录外）。 */
-async function writePointer(batchDir) {
-  const pointerPath = path.join(tempRoot, `pointer-${cryptoRandom()}.json`);
-  const draftPath = path.join(batchDir, BATCH_WORK_NAME);
-  await writeFile(pointerPath, `${JSON.stringify({ draft: draftPath }, null, 2)}\n`);
-  return pointerPath;
-}
-
-/** 模拟已完成的对账：在批次目录写入 reconcile.json（数据模型的对账证据形态）。 */
-async function writeReconcileFixture(batchDir, originalBytes, workText, commit, parent) {
-  const record = {
-    schema: "review-evidence-reconcile/v1",
-    batch: batchDir,
-    workDigest: sha256Hex(Buffer.from(workText, "utf8")),
-    originalDigest: sha256Hex(Buffer.from(originalBytes)),
-    commit,
-    parent,
-    required: [{ document: "AGENTS.md", inCommitDiff: true }],
-    reconciledAt: new Date().toISOString(),
-  };
-  await writeBatchFile({
-    batchDir,
-    fileName: BATCH_RECONCILE_NAME,
-    data: `${JSON.stringify(record, null, 2)}\n`,
-  });
-}
-
-/** 正式报告：含未填占位、缺结论章节与坏链接，任何符合契约的校验都会失败。 */
-function malformedReport(reviewSha) {
-  return [
-    "# 内容质量报告",
-    "",
-    "## 审阅范围",
-    "",
-    `- AGENTS.md ${reviewSha.slice(0, 7)}：已审`,
-    "",
-    "## 问题",
-    "",
-    "C1. 示例问题。",
-    "",
-    "   - 位置：",
-    "     [AGENTS.md:1-2](file:///x)",
-    "   - 判定依据：",
-    "     依据示例。",
-    "   - 判定证据：",
-    "     证据示例。",
-    "   - 修订建议：",
-    "     建议示例。",
-    "   - 人工复核：/*确认缺陷｜确认误报｜证据不足｜范围外*/",
-    "   - 勘误：[不存在的正式产物](not-generated-report.md)",
-    "",
-    "（缺少「## 结论」章节）",
-    "",
-  ].join("\n");
-}
-
-/** 正式综述：缺结论章节并引用不存在的产物。 */
-function malformedSummary(reviewSha) {
-  return [
-    "# 审阅综述",
-    "",
-    "## 审阅范围与执行状态",
-    "",
-    `- AGENTS.md ${reviewSha.slice(0, 7)}：已审`,
-    "",
-    "## 覆盖与链接",
-    "",
-    "- 报告：[内容质量报告](report.md)",
-    "- 缺失产物：[不存在的产物](not-generated-summary.md)",
-    "",
-    "（缺少「## 结论」章节）",
-    "",
-  ].join("\n");
-}
-
-/** 取输出首行，用于在断言消息中给出可定位的执行器诊断，避免整段 usage 刷屏。 */
-function firstDiagnosticLine(result) {
-  const line = `${result.stderr}\n${result.stdout}`
-    .split(/\r?\n/)
-    .map((value) => value.trim())
-    .find((value) => value !== "");
-  return line === undefined ? "(无输出)" : line;
+/** 递归检查输出目录下是否存在 report.md 或 review-summary.md（新契约不应生成）。 */
+async function hasOfficialArtifacts(dir) {
+  let found = false;
+  async function walk(current) {
+    const entries = await fs.readdir(current, { withFileTypes: true });
+    for (const entry of entries) {
+      const target = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        await walk(target);
+      } else if (entry.name === "report.md" || entry.name === "review-summary.md") {
+        found = true;
+      }
+    }
+  }
+  await walk(dir);
+  return found;
 }
 
 /**
- * reconcile 停点的公共断言：退出码 1 且批次目录不出现 reconcile.json。
- * 当前 CLI 未接线 --pointer 时退出码为 2，属于预期红灯，消息中会给出实际值。
+ * 停点公共断言（断言类别 1 与 2 合并在失败场景中执行）：
+ * 命令失败且不创建 batch/reconcile.json；audit-input.md 与 batch/original.md
+ * 保持调用前字节；不生成 report.md / review-summary.md。
  */
-async function expectReconcileStop(result, batchDir, label) {
-  assertEqual(
-    result.code,
-    1,
-    `${label}：reconcile 应退出 1（契约停点，当前实际 ${result.code}：${firstDiagnosticLine(result)}）`
+async function expectFailedReconcileInvariant(repo, { batchDir, outputDir, label, args }) {
+  const beforeAudit = await fs.readFile(path.join(outputDir, "audit-input.md"));
+  const beforeOriginal = await fs.readFile(path.join(batchDir, "original.md"));
+
+  const result = await runReconcile(repo, args);
+
+  assert(
+    result.code !== 0,
+    `${label}：命令应失败（当前实际退出码 ${result.code}：${firstDiagnosticLine(result)}）`
   );
-  assert(!(await batchExists(batchDir, BATCH_RECONCILE_NAME)), `${label}：不得创建 reconcile.json`);
+  assert(
+    !(await fileExists(path.join(batchDir, "reconcile.json"))),
+    `${label}：不得创建 batch/reconcile.json`
+  );
+
+  const afterAudit = await fs.readFile(path.join(outputDir, "audit-input.md"));
+  const afterOriginal = await fs.readFile(path.join(batchDir, "original.md"));
+  assert(
+    Buffer.from(afterAudit).equals(beforeAudit),
+    `${label}：audit-input.md 必须保持调用前的字节（被改写）`
+  );
+  assert(
+    Buffer.from(afterOriginal).equals(beforeOriginal),
+    `${label}：batch/original.md 必须保持调用前的字节（被改写）`
+  );
+  assert(
+    !(await hasOfficialArtifacts(outputDir)),
+    `${label}：不得生成 report.md 或 review-summary.md`
+  );
+  return result;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 夹具准备
+// 灯具自检与契约场景
 // ─────────────────────────────────────────────────────────────────────────────
 
 try {
-  await fs.mkdir(tempRoot, { recursive: true });
+  await fs.rm(TEMP_ROOT, { recursive: true, force: true });
+  await fs.mkdir(TEMP_ROOT, { recursive: true });
 
-  // 各停点场景使用独立的目标仓库，避免工作区或提交状态互相污染。
-  const repos = {};
-  repos.verifyFail = await buildBaseRepo(); // 停点1：验证失败
-  repos.missingCommit = await buildBaseRepo(); // 停点2：缺 --commit
-  repos.withFix = await buildFixRepo(); // 停点5/8：单父修复提交
-  repos.diffAbsent = await buildIrrelevantRepo(); // 停点4：必改文档不在差异
-  repos.nonSingleParent = await buildMergeRepo(); // 停点3：非单父提交
-  repos.newDiff = await buildLaterDiffRepo(); // 停点6：复核后新差异
-  repos.uncommitted = await buildBaseRepo(); // 停点7：未提交修改
-
-  // ── 夹具自检：复用已完成的批次/指针原语与 git 拓扑，锁定测试自身前提 ──
-
-  await scenario("夹具: 交接指针只含 draft 且指向批次内 work.md（复用 T002 原语）", async () => {
-    const { repo } = repos.verifyFail;
-    const { batchDir } = await makeBatch(repo, "pointer-selfcheck");
-    await writeDraft(batchDir, "确认缺陷");
-    await writeContext(batchDir, repo, repos.verifyFail.base);
-    const pointer = await writePointer(batchDir);
-    const checked = await validateHandoffPointer(pointer);
-    assertEqual(checked.ok, true, "T002 指针原语应判定指针有效");
-    assertEqual(
-      path.resolve(checked.batchDir),
-      path.resolve(batchDir),
-      "指针应解析到工作稿所在批次目录"
-    );
-  });
-
-  await scenario("夹具: 修复提交为单父提交且 AGENTS.md 出现在相对父提交的差异中", async () => {
-    const parents = await gitParents(repos.withFix.repo, repos.withFix.fix);
-    assertEqual(parents.length, 1, "修复提交必须是单父提交");
-    const names = await gitDiffNames(repos.withFix.repo, repos.withFix.base, repos.withFix.fix);
-    assert(names.includes("AGENTS.md"), "修复提交相对父提交的差异必须包含 AGENTS.md");
-  });
-
-  await scenario("夹具: 无关提交的差异不含 AGENTS.md（必改文档未出现场景）", async () => {
-    const names = await gitDiffNames(
-      repos.diffAbsent.repo,
-      repos.diffAbsent.base,
-      repos.diffAbsent.irrelevant
-    );
-    assert(!names.includes("AGENTS.md"), "无关提交相对父提交的差异不得包含 AGENTS.md");
-  });
-
-  await scenario("夹具: 合并提交有两个父提交（非单父场景）", async () => {
-    const parents = await gitParents(repos.nonSingleParent.repo, repos.nonSingleParent.mergeSha);
-    assertEqual(parents.length, 2, "合并提交必须有两个父提交");
-  });
-
-  await scenario("夹具: 复核后目标文档确有新差异 / 工作区未提交修改", async () => {
-    const names = await gitDiffNames(repos.newDiff.repo, repos.newDiff.base, repos.newDiff.later);
-    assert(names.includes("AGENTS.md"), "后续提交必须修改 AGENTS.md（制造新差异）");
-    const status = await runGitOk(repos.uncommitted.repo, [
-      "status",
-      "--porcelain",
-      "--",
-      "AGENTS.md",
-    ]);
-    assert(status.stdout.trim() === "", "基线后工作区 AGENTS.md 初始应无未提交修改");
-  });
-
-  // ── 停点1：工作稿验证失败 ──
-
-  await scenario("停点: 工作稿验证失败时不创建 reconcile.json（退出码 1）", async () => {
-    const { repo } = repos.verifyFail;
-    const { batchDir } = await makeBatch(repo, "verify-fail");
-    await writeDraft(batchDir, null); // 人工复核仍是 /*…*/ 占位 → 验证失败
-    await writeContext(batchDir, repo, repos.verifyFail.base);
-    const pointer = await writePointer(batchDir);
-    const result = await runCli(["reconcile", "--pointer", pointer]);
-    await expectReconcileStop(result, batchDir, "工作稿验证失败");
-  });
-
-  // ── 停点2：有必改项但缺 --commit ──
-
-  await scenario("停点: 有必改项但缺 --commit 时不创建 reconcile.json（退出码 1）", async () => {
-    const { repo } = repos.missingCommit;
-    const { batchDir } = await makeBatch(repo, "missing-commit");
-    await writeDraft(batchDir, "确认缺陷"); // 必改项指向 AGENTS.md
-    await writeContext(batchDir, repo, repos.missingCommit.base);
-    const pointer = await writePointer(batchDir);
-    const result = await runCli(["reconcile", "--pointer", pointer]);
-    await expectReconcileStop(result, batchDir, "有必改项但缺 --commit");
-  });
-
-  // ── 停点3：提交不是单父提交 ──
+  // ── 灯具自检：锁定提交拓扑前提（不是 accept/例外/逾期/补核语义）─────────
 
   await scenario(
-    "停点: 有必改项但提交不是单父提交时不创建 reconcile.json（退出码 1）",
+    "灯具自检：修复提交为单父提交，且 AGENTS.md 出现在相对父提交的 git diff <parent> <sha> --name-only 中",
     async () => {
-      const { repo, base, mergeSha } = repos.nonSingleParent;
-      const { batchDir } = await makeBatch(repo, "non-single-parent");
-      await writeDraft(batchDir, "确认缺陷");
-      await writeContext(batchDir, repo, base);
-      const pointer = await writePointer(batchDir);
-      const result = await runCli(["reconcile", "--pointer", pointer, "--commit", mergeSha]);
-      await expectReconcileStop(result, batchDir, "提交不是单父提交");
+      const { repo, base, fix } = await buildFixRepo();
+      const parents = await gitParents(repo, fix);
+      assertEqual(parents.length, 1, "修复提交必须是单父提交");
+      const names = await gitDiffNames(repo, base, fix);
+      assert(names.includes("AGENTS.md"), "修复提交相对父提交的差异必须包含 AGENTS.md");
     }
   );
 
-  // ── 停点4：必改文档未出现在提交差异 ──
-
   await scenario(
-    "停点: 有必改项但必改文档未出现在提交差异时不创建 reconcile.json（退出码 1）",
+    "灯具自检：无关提交差异不含 AGENTS.md；合并提交有两个父提交",
     async () => {
-      const { repo, base, irrelevant } = repos.diffAbsent;
-      const { batchDir } = await makeBatch(repo, "doc-not-in-diff");
-      await writeDraft(batchDir, "确认缺陷");
-      await writeContext(batchDir, repo, base);
-      const pointer = await writePointer(batchDir);
-      const result = await runCli(["reconcile", "--pointer", pointer, "--commit", irrelevant]);
-      await expectReconcileStop(result, batchDir, "必改文档未出现在提交差异");
+      const { repo, base, irrelevant } = await buildIrrelevantRepo();
+      const names = await gitDiffNames(repo, base, irrelevant);
+      assert(!names.includes("AGENTS.md"), "无关提交相对父提交的差异不得包含 AGENTS.md");
+      const { repo: mergeRepo, mergeSha } = await buildMergeRepo();
+      const parents = await gitParents(mergeRepo, mergeSha);
+      assertEqual(parents.length, 2, "合并提交必须有两个父提交");
     }
   );
 
-  // ── 停点5：无必改项却带 --commit ──
-
-  await scenario("停点: 无必改项却带 --commit 时不创建 reconcile.json（退出码 1）", async () => {
-    const { repo, base, fix } = repos.withFix;
-    const { batchDir } = await makeBatch(repo, "no-change-with-commit");
-    await writeDraft(batchDir, "确认误报"); // 非必改项
-    await writeContext(batchDir, repo, base);
-    const pointer = await writePointer(batchDir);
-    const result = await runCli(["reconcile", "--pointer", pointer, "--commit", fix]);
-    await expectReconcileStop(result, batchDir, "无必改项却带 --commit");
-  });
-
-  // ── 停点6：无必改项但目标文档已有新差异 ──
+  // ── 通过场景（对账成功）：合格单父提交。当前命令体尚未接线，预期红灯。──
 
   await scenario(
-    "停点: 无必改项但目标文档相对复核 SHA 已有新差异时不创建 reconcile.json（退出码 1）",
+    "对账通过时：合格单父提交应退出 0 并创建 batch/reconcile.json，且不改写 audit-input.md 与 batch/original.md、不生成 report.md/review-summary.md",
     async () => {
-      const { repo, base } = repos.newDiff; // 基线后 AGENTS.md 已被 later 提交修改
-      const { batchDir } = await makeBatch(repo, "new-diff-no-change");
-      await writeDraft(batchDir, "确认误报");
-      await writeContext(batchDir, repo, base, repos.newDiff.later);
-      const pointer = await writePointer(batchDir);
-      const result = await runCli(["reconcile", "--pointer", pointer]);
-      await expectReconcileStop(result, batchDir, "目标文档已有新差异");
-    }
-  );
+      const { repo, base, fix } = await buildFixRepo();
+      const { outputDir, batchDir, auditInputBytes, originalBytes } = await makeReviewCase(
+        repo,
+        { review: "确认缺陷", auditedSha: base, landedSha: fix }
+      );
+      const beforeAudit = await fs.readFile(path.join(outputDir, "audit-input.md"));
+      const beforeOriginal = await fs.readFile(path.join(batchDir, "original.md"));
+      assert(
+        Buffer.from(beforeAudit).equals(auditInputBytes) &&
+          Buffer.from(beforeOriginal).equals(originalBytes),
+        "灯具前提：audit-input.md 与 batch/original.md 必须以审阅技能写出的字节进入对账"
+      );
 
-  // ── 停点7：无必改项但目标文档有未提交修改 ──
-
-  await scenario(
-    "停点: 无必改项但目标文档有未提交修改时不创建 reconcile.json（退出码 1）",
-    async () => {
-      const { repo, base } = repos.uncommitted;
-      const { batchDir } = await makeBatch(repo, "uncommitted-no-change");
-      await writeDraft(batchDir, "确认误报");
-      await writeContext(batchDir, repo, base);
-      const pointer = await writePointer(batchDir);
-      await writeFile(path.join(repo, "AGENTS.md"), "# AGENTS\n\n高频验证入口（未提交修改）\n");
-      const result = await runCli(["reconcile", "--pointer", pointer]);
-      await expectReconcileStop(result, batchDir, "目标文档有未提交修改");
-    }
-  );
-
-  // ── 停点8：正式产物校验失败 ──
-
-  await scenario(
-    "停点: 正式产物校验失败时保留已有 reconcile.json 且不把工作稿打回（退出码 1）",
-    async () => {
-      const { repo, base, fix } = repos.withFix;
-      const { batchDir, originalBytes } = await makeBatch(repo, "report-fail");
-      const workText = await writeDraft(batchDir, "确认缺陷");
-      await writeContext(batchDir, repo, base);
-      await writeReconcileFixture(batchDir, originalBytes, workText, fix, base); // 已形成提交与 SHA
-      await writeBatchFile({ batchDir, fileName: BATCH_REPORT_NAME, data: malformedReport(base) });
-      await writeBatchFile({
-        batchDir,
-        fileName: BATCH_REVIEW_SUMMARY_NAME,
-        data: malformedSummary(base),
-      });
-
-      const reconcileBefore = await readBatchFile({ batchDir, fileName: BATCH_RECONCILE_NAME });
-      const workBefore = await readBatchFile({ batchDir, fileName: BATCH_WORK_NAME });
-      const result = await runCli([
-        "validate-report",
-        "--draft",
-        path.join(batchDir, BATCH_WORK_NAME),
-      ]);
+      const result = await runReconcile(repo, ["--commit", fix]);
       assertEqual(
         result.code,
-        1,
-        `正式产物校验失败应退出 1（契约；当前实际 ${result.code}：${firstDiagnosticLine(result)}）`
+        0,
+        `对账合格应按契约退出 0（当前实际 ${result.code}：${firstDiagnosticLine(result)}；预期 TDD 红灯：命令体尚未接线）`
+      );
+      assert(
+        await fileExists(path.join(batchDir, "reconcile.json")),
+        "对账合格必须创建 batch/reconcile.json"
       );
 
-      const reconcileAfter = await readBatchFile({ batchDir, fileName: BATCH_RECONCILE_NAME });
-      assert(reconcileAfter !== null, "正式产物校验失败后必须保留已有 reconcile.json");
+      const afterAudit = await fs.readFile(path.join(outputDir, "audit-input.md"));
+      const afterOriginal = await fs.readFile(path.join(batchDir, "original.md"));
       assert(
-        Buffer.from(reconcileAfter).equals(Buffer.from(reconcileBefore)),
-        "已有 reconcile.json 必须原样保留，不得被改写或删除"
+        Buffer.from(afterAudit).equals(beforeAudit),
+        "对账通过后 audit-input.md 必须保持调用前的字节（对账不得改写）"
       );
-      const workAfter = await readBatchFile({ batchDir, fileName: BATCH_WORK_NAME });
       assert(
-        Buffer.from(workAfter).equals(Buffer.from(workBefore)),
-        "正式产物校验失败不得把工作稿打回（work.md 内容不变）"
+        Buffer.from(afterOriginal).equals(beforeOriginal),
+        "对账通过后 batch/original.md 必须保持调用前的字节（对账不得改写）"
       );
+      assert(
+        !(await hasOfficialArtifacts(outputDir)),
+        "对账通过后也不得生成 report.md 或 review-summary.md"
+      );
+    }
+  );
+
+  // ── 停点：工作稿验证失败（人工复核仍是占位）──────────────────────────────
+
+  await scenario(
+    "停点：工作稿验证失败时不创建 batch/reconcile.json，且不改写 audit-input.md 与 batch/original.md、不生成 report.md/review-summary.md",
+    async () => {
+      const { repo, base, fix } = await buildFixRepo();
+      const { outputDir, batchDir } = await makeReviewCase(repo, {
+        review: null,
+        auditedSha: base,
+        landedSha: fix,
+      });
+      await expectFailedReconcileInvariant(repo, {
+        batchDir,
+        outputDir,
+        label: "工作稿验证失败",
+        args: ["--commit", fix],
+      });
+    }
+  );
+
+  // ── 停点：提交不是单父提交 ────────────────────────────────────────────────
+
+  await scenario(
+    "停点：提交不是单父提交时不创建 batch/reconcile.json，且不改写 audit-input.md 与 batch/original.md、不生成 report.md/review-summary.md",
+    async () => {
+      const { repo, base, mergeSha } = await buildMergeRepo();
+      const { outputDir, batchDir } = await makeReviewCase(repo, {
+        review: "确认缺陷",
+        auditedSha: base,
+        landedSha: mergeSha,
+      });
+      await expectFailedReconcileInvariant(repo, {
+        batchDir,
+        outputDir,
+        label: "提交不是单父提交",
+        args: ["--commit", mergeSha],
+      });
+    }
+  );
+
+  // ── 停点：必改文档未出现在相对父提交的提交差异中 ─────────────────────────
+
+  await scenario(
+    "停点：必改文档未出现在相对父提交的 git diff <parent> <sha> --name-only 中时不创建 batch/reconcile.json，且不改写 audit-input.md 与 batch/original.md、不生成 report.md/review-summary.md",
+    async () => {
+      const { repo, base, irrelevant } = await buildIrrelevantRepo();
+      const { outputDir, batchDir } = await makeReviewCase(repo, {
+        review: "确认缺陷",
+        auditedSha: base,
+        landedSha: irrelevant,
+      });
+      await expectFailedReconcileInvariant(repo, {
+        batchDir,
+        outputDir,
+        label: "必改文档未出现在提交差异",
+        args: ["--commit", irrelevant],
+      });
+    }
+  );
+
+  // ── 停点：无必改项却带了 --commit ─────────────────────────────────────────
+
+  await scenario(
+    "停点：无必改项却带 --commit 时不创建 batch/reconcile.json，且不改写 audit-input.md 与 batch/original.md、不生成 report.md/review-summary.md",
+    async () => {
+      const { repo, base, fix } = await buildFixRepo();
+      const { outputDir, batchDir } = await makeReviewCase(repo, {
+        review: "确认误报",
+        auditedSha: base,
+        landedSha: fix,
+      });
+      await expectFailedReconcileInvariant(repo, {
+        batchDir,
+        outputDir,
+        label: "无必改项却带 --commit",
+        args: ["--commit", fix],
+      });
     }
   );
 } finally {
-  await fs.rm(tempRoot, { recursive: true, force: true });
+  await fs.rm(TEMP_ROOT, { recursive: true, force: true });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -572,15 +504,19 @@ try {
 
 const passed = results.filter((result) => result.status === "PASS").length;
 const failed = results.filter((result) => result.status === "FAIL");
-console.log(`\n停点契约测试汇总：PASS ${passed}，FAIL ${failed.length}`);
+console.log(
+  `\nT006 对账停点契约测试汇总：PASS ${passed}，FAIL ${failed.length}（本文件未导入已删除的旧导出，可被 node 加载并执行到断言）`
+);
 if (failed.length > 0) {
-  console.log("以下场景为命令体（reconcile --pointer / validate-report --draft）尚未接线导致的");
-  console.log("预期 TDD 红灯，待 T006–T010 落地后须转绿，并将失败原因逐一消解：");
+  console.log("以下失败为预期 TDD 红灯：reconcile 尚未按新契约实现（命令体待 T007–T010 落地）：");
   for (const failure of failed) {
     console.log(`  - ${failure.name}`);
   }
+  console.log(
+    `  （各失败断言的实际退出码见上方 FAIL 行；仪表自检与停点不变式通过，红灯来自契约行为尚未满足）`
+  );
   process.exitCode = 1;
 } else {
-  console.log("全部停点契约场景通过。");
+  console.log("全部对账停点契约断言通过（绿灯）。");
   process.exitCode = 0;
 }

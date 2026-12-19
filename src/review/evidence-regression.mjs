@@ -25,9 +25,11 @@
 //     全部观测并要求有控制条件的验证（FR-025/FR-031），未知来源不计入具体模型
 //     统计（FR-025）；
 //   - T030 关闭核验（checkRegressionClose）：核对 FR-031 全部关闭条件（计划就绪
-//     与预期确认、实际接收版本、例外补核、对照运行与基线、稳定性和通过条件、
-//     同时变化的受控验证、复发重开），记录已验证关闭或待验证并生成关闭记录；
-//     只读纯计算，不写台账（T031 才注册 verify-case 写入命令入口）。
+//     与预期确认、对账留下的 commit SHA（同批次 reconcile.json 的 commit）与运行
+//     覆盖 SHA 一致、对照运行与基线、稳定性和通过条件、同时变化的受控验证、
+//     复发重开），记录已验证关闭或待验证并生成关闭记录；只读纯计算，不写台账
+//     （T031 才注册 verify-case 写入命令入口）。关闭只绑定批次目录
+//     reconcile.json 的 commit SHA。
 //
 // 本模块为只读纯计算模块：不访问文件系统（持久化布局由 T029/T030/verify-case
 // 接入时决定），不注册命令（T031 才注册 verify-case）；仅使用 Node.js 标准库与
@@ -45,8 +47,9 @@
 //     预先记录运行次数和判定方式并保留每次结果；分别记录历史观察和对照回归；保留
 //     基线和复跑实际使用的模型标识及可得版本，来源未核验不计入已确认模型统计。
 //   - contracts/review-markdown.md「案例草稿」：唯一人工字段为「回归结果」，预期与
-//     冻结计划由材料生成；只有可定位到全部必验运行、与冻结计划及实际接收版本一致
-//     且符合关闭条件的结果才可能关闭（关闭核验由 T030 执行）。
+//     冻结计划由材料生成；只有可定位到全部必验运行、与冻结计划及同批次
+//     reconcile.json 的 commit SHA 一致且符合关闭条件的结果才可能关闭（关闭核验
+//     由 T030 执行）。
 //
 // 对外主入口：freezeRegressionPlan / buildPlanFromCaseRecord / recordObservation /
 // recordHistoricalObservation / reviseRegressionPlan / planGaps /
@@ -242,8 +245,22 @@ const UNSTABLE_MARKERS = [
 
 /** 「回归结果」中按能力维度查看的标记（每个标记对应一个方面）。 */
 const ASPECT_MARKERS = {
-  [CONTRIBUTION_ASPECTS.judgment]: ["规范适用判定", "规范适用", "适用规范", "规范判定", "条文适用", "判定（规范"],
-  [CONTRIBUTION_ASPECTS.evidence]: ["原文理解与证据", "原文理解", "原文证据", "原文与证据", "证据核对", "原文"],
+  [CONTRIBUTION_ASPECTS.judgment]: [
+    "规范适用判定",
+    "规范适用",
+    "适用规范",
+    "规范判定",
+    "条文适用",
+    "判定（规范",
+  ],
+  [CONTRIBUTION_ASPECTS.evidence]: [
+    "原文理解与证据",
+    "原文理解",
+    "原文证据",
+    "原文与证据",
+    "证据核对",
+    "原文",
+  ],
   [CONTRIBUTION_ASPECTS.suggestion]: ["修订建议", "建议"],
 };
 
@@ -1269,10 +1286,9 @@ export function parseRegressionResult(input) {
  * 与不稳定；其余保持待复核（pending-review），不改写 T028 预置状态。
  *
  * @param {object} observation 运行观察记录。
- * @param {object} [options] 保留扩展位（供 T030 传入更多上下文）。
  * @returns {string} OBSERVATION_STATUSES 中的一个状态值。
  */
-export function classifyRegressionObservation(observation, options = {}) {
+export function classifyRegressionObservation(observation) {
   if (observation === null || typeof observation !== "object") {
     return OBSERVATION_STATUSES.pendingReview;
   }
@@ -1456,10 +1472,7 @@ function buildPerModelView(plan, observations, findings) {
   return {
     perModel,
     otherModels: [...otherModels].sort(),
-    note:
-      perModel.length === 0
-        ? "计划未冻结基线/复跑模型，无法按模型查看结果（FR-025）"
-        : null,
+    note: perModel.length === 0 ? "计划未冻结基线/复跑模型，无法按模型查看结果（FR-025）" : null,
   };
 }
 
@@ -1502,12 +1515,12 @@ function deriveChangeConditions(
     modelChangedFinal = Boolean(baseline.model && rerun.model && baseline.model !== rerun.model);
     modelVersionChanged = Boolean(
       !modelChangedFinal &&
-        baseline.model &&
-        rerun.model &&
-        baseline.model === rerun.model &&
-        baseline.availableVersion &&
-        rerun.availableVersion &&
-        baseline.availableVersion !== rerun.availableVersion
+      baseline.model &&
+      rerun.model &&
+      baseline.model === rerun.model &&
+      baseline.availableVersion &&
+      rerun.availableVersion &&
+      baseline.availableVersion !== rerun.availableVersion
     );
   }
 
@@ -1516,7 +1529,7 @@ function deriveChangeConditions(
     const reason = singleLine(plan?.revisionReason ?? "", 300) ?? "";
     const reasonHits = /(规范|条文|路由|技能|模板|规则|L1|L2|L3)/.test(reason);
     let contentHits = false;
-    if (plan?.basedOnPlanVersion != null) {
+    if (plan?.basedOnPlanVersion !== undefined && plan?.basedOnPlanVersion !== null) {
       const previous = (Array.isArray(ledger?.versions) ? ledger.versions : []).find(
         (entry) => entry.planVersion === plan.basedOnPlanVersion
       );
@@ -1535,7 +1548,7 @@ function deriveChangeConditions(
     normsChangedFinal = reasonHits || contentHits;
   }
 
-  let controlled = false;
+  let controlled;
   if (typeof controlledValidation === "boolean") {
     controlled = controlledValidation;
   } else {
@@ -1590,13 +1603,7 @@ function deriveChangeConditions(
  */
 export function summarizeRegressionRuns(
   ledger,
-  {
-    planVersion,
-    regressionResult,
-    modelChanged,
-    normsChanged,
-    controlledValidation,
-  } = {}
+  { planVersion, regressionResult, modelChanged, normsChanged, controlledValidation } = {}
 ) {
   const plan = resolvePlan(ledger, planVersion);
   const observations = (ledger.observations ?? []).filter(
@@ -1604,18 +1611,13 @@ export function summarizeRegressionRuns(
   );
   const parsedResult =
     typeof regressionResult === "string" ||
-    (regressionResult &&
-      typeof regressionResult === "object" &&
-      !Array.isArray(regressionResult))
+    (regressionResult && typeof regressionResult === "object" && !Array.isArray(regressionResult))
       ? parseRegressionResult(regressionResult)
       : parseRegressionResult(null);
 
   const effectiveStatus = new Map();
   for (const observation of observations) {
-    effectiveStatus.set(
-      observation.observationId,
-      classifyRegressionObservation(observation, { plan })
-    );
+    effectiveStatus.set(observation.observationId, classifyRegressionObservation(observation));
   }
   const instability = detectUnstableRuns(observations);
   for (const observationId of instability.unstableIds) {
@@ -1642,7 +1644,8 @@ export function summarizeRegressionRuns(
     }))
     .sort(
       (a, b) =>
-        a.runNo - b.runNo || (a.observationId < b.observationId ? -1 : a.observationId > b.observationId ? 1 : 0)
+        a.runNo - b.runNo ||
+        (a.observationId < b.observationId ? -1 : a.observationId > b.observationId ? 1 : 0)
     );
 
   const modelView = buildPerModelView(plan, observations, parsedResult.findings);
@@ -1712,16 +1715,19 @@ export function summarizeRegressionRuns(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// T030：关闭条件核验（FR-031 / FR-028 / FR-016 / US3 场景 4、7、8）
+// T030：关闭条件核验（FR-031 / FR-016 / US3 场景 4、7、8）
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // T028 只冻结与记录、T029 解析结果与按模型查看，二者都不判定关闭；T030 在此
 // 核对 FR-031 的全部关闭条件并记录已验证关闭或待验证：
 //   - 计划就绪与期望确认（条件 1）：planGaps 为空（对照版本、触发、必验、运行
 //     次数、判定方式、通过条件、模型齐备）；缺项保持待验证（missing-baseline）；
-//   - 实际接收版本（条件 2）：receivedVersion 须与冻结候选版本一致；验证结果未
-//     覆盖实际接收版本时须补验该版本（version-mismatch）；
-//   - 例外补核（条件 2/FR-028）：相关例外待补项必须复核完成（exception-pending）；
+//   - 对账留下的 commit SHA（条件 2）：关闭只绑定案例所在批次目录 reconcile.json
+//     的 commit。经 reconcileCommit / batchReconcileCommit 传入该 SHA 时，运行
+//     覆盖的 SHA（计划候选版本 candidateVersion）必须等于它；不一致时保持待验证
+//     （version-mismatch），关闭记录关联的 SHA 必须等于该 commit。缺失对账留下
+//     的 commit（对账未完成）时同样不得关闭，给出可定位的缺项问题
+//     （missing-reconcile）；
 //   - 对照运行与基线（条件 3/4）：至少有一次对照运行，仅历史观察或单填通过保持
 //     待验证（missing-run）；记录运行数须达到冻结运行次数（mandatory-not-run）；
 //     无法重跑/未复现时基线未确认（missing-baseline）；
@@ -1731,9 +1737,9 @@ export function summarizeRegressionRuns(
 //     条件的验证支持关闭（co-change-uncontrolled，FR-025/FR-031）；
 //   - 复发重开（US3 场景 4/FR-004）：基于旧计划的复发修订在新版未重跑前保持
 //     重开状态，旧裁定、变更与运行记录逐字保留（reopened-on-recurrence）；
-// 全部条件满足才生成已验证关闭记录（条件 6：关联实际接收版本、对照运行、回归
-// 结果与记录时间），否则保持待验证并给出可定位问题。历史 C2 未实际复跑时只有
-// 历史观察、没有对照运行，保持待验证（quickstart.md 第 5 节）。
+// 全部条件满足才生成已验证关闭记录（条件 6：关联对账留下的 commit SHA、对照
+// 运行、回归结果与记录时间），否则保持待验证并给出可定位问题。历史 C2 未实际
+// 复跑时只有历史观察、没有对照运行，保持待验证（quickstart.md 第 5 节）。
 
 /** 关闭记录结构版本。 */
 export const CLOSE_RECORD_SCHEMA = "review-evidence-regression-close/v1";
@@ -1770,17 +1776,24 @@ function resolveRegressionResult(value) {
 /**
  * 核验关闭条件（T030 主入口）。
  *
- * 只读纯计算：不写台账、不访问文件系统。按 FR-031 核对计划就绪、实际接收版本、
- * 例外补核、对照基线、必验运行、结果稳定性、通过条件与同时变化的受控验证，
- * 并识别复发重开。全部条件满足时返回 closeStatus=closed-verified 及工具生成的
- * 关闭记录（record），否则返回 pending-verification 及可定位问题清单。
+ * 只读纯计算：不写台账、不访问文件系统。按 FR-031 核对计划就绪、对账留下的
+ * commit SHA（同批次 reconcile.json 的 commit）与运行覆盖 SHA 的一致、对照基线、
+ * 必验运行、结果稳定性、通过条件与同时变化的受控验证，并识别复发重开。全部
+ * 条件满足时返回 closeStatus=closed-verified 及工具生成的关闭记录（record），
+ * 否则返回 pending-verification 及可定位问题清单。
+ *
+ * 关闭只绑定批次目录 reconcile.json 的 commit SHA：经 reconcileCommit /
+ * batchReconcileCommit 传入该 SHA 时，运行覆盖的 SHA（计划候选版本
+ * candidateVersion）必须等于该值，不一致时保持待验证并标记 version-mismatch；
+ * 缺失对账留下的 commit（对账未完成）时保持待验证并标记 missing-reconcile。
  *
  * @param {object} ledger 回归台账。
  * @param {object} [options]
  * @param {number} [options.planVersion] 指定计划版本（缺省取最新）。
- * @param {string} [options.receivedVersion] 实际接收版本（FR-031 条件 2，必验）。
- * @param {boolean} [options.exceptionFulfilled] 相关例外待补项是否已复核完成
- *   （FR-028，须为 true 才可关闭）。
+ * @param {string} [options.reconcileCommit] 同批次 reconcile.json 的 commit SHA
+ *   （T016 起的对账留下的提交；T031 verify-case 从批次目录读取后传入）。
+ * @param {string} [options.batchReconcileCommit] reconcileCommit 的别名（兼容
+ *   调用方命名），任一提供即生效。
  * @param {string|object} [options.regressionResult] 人工「回归结果」正文或
  *   { value, filled }（T031 verify-case 接入时传入；缺省按运行观察派生）。
  * @param {boolean} [options.modelChanged] 显式声明模型是否变化（缺省按计划推导）。
@@ -1794,8 +1807,8 @@ export function checkRegressionClose(
   ledger,
   {
     planVersion,
-    receivedVersion,
-    exceptionFulfilled,
+    reconcileCommit,
+    batchReconcileCommit,
     regressionResult,
     modelChanged,
     normsChanged,
@@ -1822,10 +1835,16 @@ export function checkRegressionClose(
     problems.push({ code, detail });
   };
 
-  const normalizedReceived =
-    typeof receivedVersion === "string" ? receivedVersion.trim() : "";
-  const exceptionDone = exceptionFulfilled === true;
+  // 对账留下的 commit SHA 只来自案例所在批次目录的 reconcile.json（commit 字段）。
+  // reconcileCommit / batchReconcileCommit 为可选参数；T031 verify-case 从批次
+  // 目录读取后传入。
+  const binding =
+    [
+      typeof reconcileCommit === "string" ? reconcileCommit.trim() : "",
+      typeof batchReconcileCommit === "string" ? batchReconcileCommit.trim() : "",
+    ].find((value) => value !== "") ?? "";
   const candidateVersion = String(plan?.input?.candidateVersion ?? "").trim();
+  const covered = candidateVersion;
 
   // ── 条件 1/3：计划就绪与基线（缺项保持待验证）────────────────────────────
   const gaps = planGaps(plan);
@@ -1836,22 +1855,25 @@ export function checkRegressionClose(
     );
   }
 
-  // ── 条件 2：实际接收版本与例外补核（FR-031 条件 2/FR-028）────────────────
-  if (normalizedReceived === "") {
+  // ── 条件 2：对账留下的 commit SHA 与运行覆盖 SHA 的一致性（FR-031 条件 2；
+  //    T016 起只绑定同批次 reconcile.json 的 commit）────────────────────────
+  if (binding !== "") {
+    if (covered === "") {
+      addProblem(
+        "version-mismatch",
+        `无法核验覆盖 SHA 等于对账留下的 ${binding}：计划未冻结候选版本（candidateVersion）`
+      );
+    } else if (covered !== binding) {
+      addProblem(
+        "version-mismatch",
+        `运行覆盖的 SHA（${covered}）与同批次 reconcile.json 的 commit（${binding}）不一致：验证结果未覆盖对账留下的提交，须补验该 SHA（FR-031 条件 2）`
+      );
+    }
+  } else {
+    // 对账未完成：缺少 reconcile.json 的 commit SHA。
     addProblem(
-      "version-mismatch",
-      "未提供实际接收版本（receivedVersion），无法核验验证结果是否覆盖实际接收版本"
-    );
-  } else if (candidateVersion !== "" && normalizedReceived !== candidateVersion) {
-    addProblem(
-      "version-mismatch",
-      `验证版本 ${candidateVersion} 未覆盖实际接收版本 ${normalizedReceived}：验证结果未覆盖实际接收版本时须补验该版本（FR-031 条件 2）`
-    );
-  }
-  if (!exceptionDone) {
-    addProblem(
-      "exception-pending",
-      "相关例外待补项未复核完成（exceptionFulfilled=false，FR-031 条件 2/FR-028）"
+      "missing-reconcile",
+      "对账未完成：缺少对账留下的 commit SHA（批次 reconcile.json 缺失、不可解析或未记录 commit），无法核验运行覆盖的 SHA 是否等于对账留下的提交，案例保持待验证"
     );
   }
 
@@ -1861,17 +1883,12 @@ export function checkRegressionClose(
   );
   const historicalCount = (ledger.historicalObservations ?? []).length;
   const recordedRuns = observations.length;
-  const requiredRuns = Number.isSafeInteger(plan?.run?.runCount)
-    ? plan.run.runCount
-    : null;
+  const requiredRuns = Number.isSafeInteger(plan?.run?.runCount) ? plan.run.runCount : null;
   const passCondition = plan?.run?.passCondition ?? null;
 
   const effectiveStatus = new Map();
   for (const observation of observations) {
-    effectiveStatus.set(
-      observation.observationId,
-      classifyRegressionObservation(observation, { plan })
-    );
+    effectiveStatus.set(observation.observationId, classifyRegressionObservation(observation));
   }
   const instability = detectUnstableRuns(observations);
   for (const observationId of instability.unstableIds) {
@@ -1902,8 +1919,9 @@ export function checkRegressionClose(
 
   // 复发重开（US3 场景 4/FR-004）：基于旧计划的复发修订。
   const reopened = Boolean(
-    plan.basedOnPlanVersion != null &&
-      REOPEN_MARKERS.test(String(plan?.revisionReason ?? ""))
+    plan.basedOnPlanVersion !== undefined &&
+    plan.basedOnPlanVersion !== null &&
+    REOPEN_MARKERS.test(String(plan?.revisionReason ?? ""))
   );
 
   const parsedResult = resolveRegressionResult(regressionResult);
@@ -1915,10 +1933,7 @@ export function checkRegressionClose(
         "只有历史观察、没有本次对照运行证据：历史 C2 未实际复跑时保持待验证（FR-016）"
       );
     } else {
-      addProblem(
-        "missing-run",
-        "缺少对照运行证据：无本次运行观察，对照基线未确认，案例保持待验证"
-      );
+      addProblem("missing-run", "缺少对照运行证据：无本次运行观察，对照基线未确认，案例保持待验证");
     }
     if (reopened) {
       addProblem(
@@ -1942,8 +1957,7 @@ export function checkRegressionClose(
       );
     }
     const mixedOutcome = hasPass && hasFail;
-    const inconsistent =
-      passCondition === RUN_PASS_CONDITIONS.allRunsConsistent && mixedOutcome;
+    const inconsistent = passCondition === RUN_PASS_CONDITIONS.allRunsConsistent && mixedOutcome;
     if (unstableCount > 0) {
       addProblem(
         "unstable",
@@ -1983,38 +1997,27 @@ export function checkRegressionClose(
   // ── 人工「回归结果」（T031 传入时核对；缺省按运行观察派生状态）────────────
   if (parsedResult && parsedResult.filled === true) {
     if (parsedResult.verdict === REGRESSION_VERDICTS.fail) {
-      addProblem(
-        "not-passed",
-        "人工「回归结果」判定为未通过：对照回归未达到预期"
-      );
+      addProblem("not-passed", "人工「回归结果」判定为未通过：对照回归未达到预期");
     } else if (parsedResult.verdict === REGRESSION_VERDICTS.cannotDetermine) {
-      addProblem(
-        "missing-baseline",
-        "人工「回归结果」无法判定：关闭条件不可裁定，案例保持待验证"
-      );
+      addProblem("missing-baseline", "人工「回归结果」无法判定：关闭条件不可裁定，案例保持待验证");
     } else if (parsedResult.verdict === REGRESSION_VERDICTS.pass && recordedRuns === 0) {
-      addProblem(
-        "missing-run",
-        "「回归结果」填为通过但缺少对照运行证据：单填通过不能关闭案例"
-      );
+      addProblem("missing-run", "「回归结果」填为通过但缺少对照运行证据：单填通过不能关闭案例");
     }
   }
 
-  const closeStatus =
-    problems.length === 0 ? "closed-verified" : "pending-verification";
+  const closeStatus = problems.length === 0 ? "closed-verified" : "pending-verification";
 
-  // ── 条件 6：工具生成的关闭记录（关联实际接收版本、对照运行、回归结果与时间）─
+  // ── 条件 6：工具生成的关闭记录（关联对账留下的 commit SHA、对照运行、回归结果与时间）─
   const derivedVerdict =
     hasFail && !hasPass
       ? REGRESSION_VERDICTS.fail
       : hasPass && !hasFail
         ? REGRESSION_VERDICTS.pass
         : REGRESSION_VERDICTS.cannotDetermine;
-  const regressionVerdict =
-    parsedResult?.filled === true ? parsedResult.verdict : derivedVerdict;
+  const regressionVerdict = parsedResult?.filled === true ? parsedResult.verdict : derivedVerdict;
   const regressionClassification =
     parsedResult?.filled === true
-      ? parsedResult.classification ?? null
+      ? (parsedResult.classification ?? null)
       : unstableCount > 0 || (hasPass && hasFail)
         ? OBSERVATION_STATUSES.unstable
         : null;
@@ -2024,7 +2027,8 @@ export function checkRegressionClose(
     caseId: ledger.caseId,
     planVersion: currentPlanVersion,
     closeStatus,
-    acceptedVersion: normalizedReceived === "" ? null : normalizedReceived,
+    // 关闭记录关联的 SHA 必须等于同批次 reconcile.json 的 commit SHA。
+    acceptedVersion: binding !== "" ? binding : null,
     verifiedVersion: candidateVersion === "" ? null : candidateVersion,
     runCount: recordedRuns,
     requiredRunCount: requiredRuns,
@@ -2042,9 +2046,7 @@ export function checkRegressionClose(
           ? parsedResult.evidenceRefs
           : [
               ...new Set(
-                observations
-                  .map((entry) => optionalText(entry?.evidence, 800))
-                  .filter(Boolean)
+                observations.map((entry) => optionalText(entry?.evidence, 800)).filter(Boolean)
               ),
             ].sort(),
       notes:
@@ -2056,7 +2058,7 @@ export function checkRegressionClose(
     recordedAt:
       typeof recordedAt === "string" && recordedAt.trim() !== ""
         ? recordedAt.trim()
-        : latestObservationRecordedAt(observations) ?? new Date().toISOString(),
+        : (latestObservationRecordedAt(observations) ?? new Date().toISOString()),
   };
 
   return {
@@ -2066,14 +2068,13 @@ export function checkRegressionClose(
     planVersion: currentPlanVersion,
     ready: closeStatus === "closed-verified",
     closeStatus,
-    receivedVersion: normalizedReceived === "" ? null : normalizedReceived,
-    exceptionFulfilled: exceptionDone,
+    reconcileCommit: binding === "" ? null : binding,
     problems: [...problems],
     openedOnRecurrence: reopened,
     record: closeRecord,
     note:
       closeStatus === "closed-verified"
-        ? "已验证关闭：FR-031 全部关闭条件满足，关闭记录已关联实际接收版本、对照运行、回归结果与记录时间"
+        ? "已验证关闭：FR-031 全部关闭条件满足，关闭记录已关联对账留下的 commit SHA（reconcile.json）、对照运行、回归结果与记录时间"
         : `待验证：关闭条件未全部满足（${problems
             .map((entry) => entry.code)
             .join("、")}），案例保持待验证`,

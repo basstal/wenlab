@@ -6,7 +6,7 @@
 //   - 案例草稿（case draft）是人工操作载体，唯一人工字段为「## 回归结果」，
 //     其余字段全部由工具从留痕、上下文快照与既有材料生成；
 //   - 查找（findCases）支持按案例身份、轮次、条目标识、条目引用与影响文档
-//     找回案例，供归因（T024）与对账/接收（T025）复用同一注册表。
+//     找回案例，供归因（T024）与对账（T025）复用同一注册表。
 //
 // 契约依据（specs/003-retain-case-evidence/）：
 //   - data-model.md「案例」：caseId 可关联多个问题项、留痕及受控变更；工具或
@@ -21,16 +21,27 @@
 //   - evidence-identity.mjs：案例身份与轮次沿用 normalizeCaseId / normalizeRunId
 //     的身份约束，稳定 ID 不由显示编号推导。
 //
-// 本模块为只读派生模型：不修改 reconcile/acceptance（T025 另行接入归并与核验），
-// 仅使用 Node.js 标准库与本仓库既有模块，不引入新依赖。
+// 本模块为只读派生模型：不修改 reconcile 产物。T014 起，案例只从批次目录的
+// work.md、trace.md、reconcile.json 与 cases/ 读取并派生（data-model.md「批次
+// 目录」）；T016 起不再依赖 evidence-store.mjs 的旧批次原语（readBatchFile /
+// readBatchCaseFile / resolveBatchPath / normalizeBatchDir / BATCH_* 已随
+// evidence-store 迁移为 OUTPUT_* 输出目录原语而删除），固定产物与案例文件都
+// 直接以批次目录为根读取，所有读取目标位于批次目录之内，不读取 context.json、
+// original.md 或 acceptance/。仅使用 Node.js 标准库与本仓库既有模块。
 //
 // 无新增依赖说明：与 evidence-reconcile 保持单向解耦（本模块不 import reconcile），
-// 避免 T025 在 reconcile 中接入本模块时形成循环依赖；留痕字段名按
-// reconcile.json 的实际结构读取。
+// 避免在 reconcile 中接入本模块时形成循环依赖；留痕字段名按 reconcile.json 的
+// 实际结构读取。批次固定文件名与读取边界由本模块自带常量与 normalizeBatchDir
+// 直接约束。
 
 import path from "node:path";
 import fs from "node:fs/promises";
 import { normalizeCaseId, normalizeRunId } from "./evidence-identity.mjs";
+import {
+  UNKNOWN_MODEL_LABEL,
+  formatModelSourceLabel,
+  normalizeModelSourceLabel,
+} from "./evidence-provenance.mjs";
 
 /** 案例记录结构版本。 */
 export const CASE_SCHEMA = "review-evidence-cases/v1";
@@ -362,9 +373,7 @@ function materialFromEvent(event) {
     gitVerification: {
       gitAvailable: changes.gitVerification?.gitAvailable === true,
       versionsResolved: changes.gitVerification?.versionsResolved === true,
-      unprocessedChangeCount: Number.isSafeInteger(
-        changes.gitVerification?.unprocessedChangeCount
-      )
+      unprocessedChangeCount: Number.isSafeInteger(changes.gitVerification?.unprocessedChangeCount)
         ? changes.gitVerification.unprocessedChangeCount
         : null,
     },
@@ -401,8 +410,7 @@ function normsFromContext(contextSnapshot) {
         : null,
     l1: toStrings(rules.l1),
     l2: toStrings(rules.l2),
-    l3:
-      typeof rules.l3 === "string" && rules.l3.trim() !== "" ? rules.l3.trim() : null,
+    l3: typeof rules.l3 === "string" && rules.l3.trim() !== "" ? rules.l3.trim() : null,
     citedClause:
       cited && typeof cited === "object"
         ? {
@@ -426,31 +434,26 @@ function modelFromMaterials(item, contextSnapshot) {
   if (itemModel && typeof itemModel === "object") {
     const textVal = typeof itemModel.text === "string" ? itemModel.text.trim() : "";
     const verification =
-      typeof itemModel.verification === "string" && MODEL_VERIFICATION_LABELS[itemModel.verification]
+      typeof itemModel.verification === "string" &&
+      MODEL_VERIFICATION_LABELS[itemModel.verification]
         ? itemModel.verification
         : MODEL_VERIFICATION_LABELS.unknown;
     if (textVal !== "") {
-      return { text: textVal, verification };
+      return { text: normalizeModelSourceLabel(textVal), verification };
     }
   }
   const models = contextSnapshot?.models ?? null;
   if (models && typeof models === "object") {
     const runtime = models.runtime ?? {};
-    const dispatch = models.dispatch ?? {};
     if (typeof runtime.model === "string" && runtime.model.trim() !== "") {
+      const thinking = typeof runtime.thinking === "string" ? runtime.thinking : "";
       return {
-        text: `实际运行 ${runtime.model.trim()}（${runtime.verified === true ? "已核验" : "未核验"}）`,
+        text: formatModelSourceLabel(runtime.model.trim(), thinking),
         verification: runtime.verified === true ? "verified" : "unverified",
       };
     }
-    if (typeof dispatch.model === "string" && dispatch.model.trim() !== "") {
-      return {
-        text: `派发记录 ${dispatch.model.trim()}，实际运行待核验`,
-        verification: "unverified",
-      };
-    }
   }
-  return { text: "", verification: MODEL_VERIFICATION_LABELS.unknown };
+  return { text: UNKNOWN_MODEL_LABEL, verification: MODEL_VERIFICATION_LABELS.unknown };
 }
 
 /** 首个事件用于建立记录，后续事件只用于追加历史并刷新“当前状态”视图。 */
@@ -463,9 +466,7 @@ function appendTraceEvent(record, { eventIndex, event, item }) {
   const snapshot = {
     eventIndex,
     recordedAt:
-      typeof event?.recordedAt === "string" && event.recordedAt !== ""
-        ? event.recordedAt
-        : null,
+      typeof event?.recordedAt === "string" && event.recordedAt !== "" ? event.recordedAt : null,
     originalIssue: originalIssueFromItem(item),
     revision: {
       baseVersion:
@@ -493,9 +494,10 @@ function appendTraceEvent(record, { eventIndex, event, item }) {
   };
   // 影响范围对全部事件取并集：同一案例的多次对账追加证据时，被影响文档与
   // 规范/技能条文跨事件累计保留，不被后一事件的精简材料覆盖（FR-002/FR-004）。
-  const scopeDocument = existing
-    .map((entry) => entry.material?.document ?? "")
-    .find((doc) => doc !== "") ?? record.impactScope?.document ?? null;
+  const scopeDocument =
+    existing.map((entry) => entry.material?.document ?? "").find((doc) => doc !== "") ??
+    record.impactScope?.document ??
+    null;
   const changedDocs = new Set();
   const ruleDocs = new Set();
   for (const entry of existing) {
@@ -629,13 +631,11 @@ export function extractCasesFromTrace({ trace, contextSnapshot } = {}) {
       if (!candidate || typeof candidate !== "object") {
         continue;
       }
-      const caseId =
-        typeof candidate.caseId === "string" ? candidate.caseId.trim() : "";
+      const caseId = typeof candidate.caseId === "string" ? candidate.caseId.trim() : "";
       if (caseId === "") {
         continue;
       }
-      const itemId =
-        typeof candidate.itemId === "string" ? candidate.itemId : "";
+      const itemId = typeof candidate.itemId === "string" ? candidate.itemId : "";
       const itemRef = typeof candidate.ref === "string" ? candidate.ref : "";
       const item =
         items.find((entry) => entry && entry.itemId === itemId) ??
@@ -704,7 +704,8 @@ export function normalizeCaseRecord(input) {
     });
   }
   const statusValue =
-    typeof input.status === "string" && CASE_STATUS[Object.keys(CASE_STATUS).find((key) => CASE_STATUS[key] === input.status)]
+    typeof input.status === "string" &&
+    CASE_STATUS[Object.keys(CASE_STATUS).find((key) => CASE_STATUS[key] === input.status)]
       ? input.status
       : CASE_STATUS.initialPending;
 
@@ -736,13 +737,12 @@ export function normalizeCaseRecord(input) {
             ? fixtureIssue.revisionSuggestion
             : "",
       dispositionReason:
-        typeof fixtureIssue.dispositionReason === "string"
-          ? fixtureIssue.dispositionReason
-          : "",
+        typeof fixtureIssue.dispositionReason === "string" ? fixtureIssue.dispositionReason : "",
     });
   } else {
     expectedBehavior = {
-      available: expectedBehavior.available === true && String(expectedBehavior.text ?? "").trim() !== "",
+      available:
+        expectedBehavior.available === true && String(expectedBehavior.text ?? "").trim() !== "",
       text: singleLine(expectedBehavior.text ?? ""),
     };
   }
@@ -760,26 +760,21 @@ export function normalizeCaseRecord(input) {
     source: {
       kind: CASE_SOURCE_KINDS.fixture,
       tracePath:
-        typeof input.tracePath === "string" && input.tracePath !== ""
-          ? input.tracePath
-          : null,
+        typeof input.tracePath === "string" && input.tracePath !== "" ? input.tracePath : null,
       caseDraftPath:
         typeof input.caseDraftPath === "string" && input.caseDraftPath !== ""
           ? input.caseDraftPath
           : null,
     },
     candidate: {
-      verdict:
-        typeof input.candidate?.verdict === "string" ? input.candidate.verdict : null,
+      verdict: typeof input.candidate?.verdict === "string" ? input.candidate.verdict : null,
       created: input.candidate?.created === true,
     },
     originalIssue: {
       verdict: verdictValue,
       dispositionStatus: verdictValue,
       dispositionReason: singleLine(
-        fixtureIssue.dispositionReason ??
-          fixtureItem.disposition?.reason ??
-          ""
+        fixtureIssue.dispositionReason ?? fixtureItem.disposition?.reason ?? ""
       ),
       review: {
         filled: review.filled === true,
@@ -812,22 +807,20 @@ export function normalizeCaseRecord(input) {
     },
     historicalNorms: {
       available: norms.available === true,
-      articleType:
-        typeof norms.articleType === "string" ? norms.articleType : null,
-      l1: Array.isArray(norms.l1) ? norms.l1.map((entry) => normalizeDocumentRef(entry)).filter(Boolean) : [],
-      l2: Array.isArray(norms.l2) ? norms.l2.map((entry) => normalizeDocumentRef(entry)).filter(Boolean) : [],
+      articleType: typeof norms.articleType === "string" ? norms.articleType : null,
+      l1: Array.isArray(norms.l1)
+        ? norms.l1.map((entry) => normalizeDocumentRef(entry)).filter(Boolean)
+        : [],
+      l2: Array.isArray(norms.l2)
+        ? norms.l2.map((entry) => normalizeDocumentRef(entry)).filter(Boolean)
+        : [],
       l3: typeof norms.l3 === "string" ? norms.l3 : null,
       citedClause:
         norms.citedClause && typeof norms.citedClause === "object"
           ? {
               source:
-                typeof norms.citedClause.source === "string"
-                  ? norms.citedClause.source
-                  : null,
-              text:
-                typeof norms.citedClause.text === "string"
-                  ? norms.citedClause.text
-                  : "",
+                typeof norms.citedClause.source === "string" ? norms.citedClause.source : null,
+              text: typeof norms.citedClause.text === "string" ? norms.citedClause.text : "",
               verifiedAt:
                 typeof norms.citedClause.verifiedAt === "string"
                   ? norms.citedClause.verifiedAt
@@ -841,8 +834,7 @@ export function normalizeCaseRecord(input) {
           ? revision.baseVersion.trim()
           : null,
       candidateVersion:
-        typeof revision.candidateVersion === "string" &&
-        revision.candidateVersion.trim() !== ""
+        typeof revision.candidateVersion === "string" && revision.candidateVersion.trim() !== ""
           ? revision.candidateVersion.trim()
           : null,
       sourceChanged: revision.sourceChanged === true,
@@ -853,18 +845,21 @@ export function normalizeCaseRecord(input) {
           ? normalizeDocumentRef(scope.document)
           : null,
       changedDocs: Array.isArray(scope.changedDocs)
-        ? [...new Set(scope.changedDocs.map((entry) => normalizeDocumentRef(entry)).filter(Boolean))].sort()
+        ? [
+            ...new Set(
+              scope.changedDocs.map((entry) => normalizeDocumentRef(entry)).filter(Boolean)
+            ),
+          ].sort()
         : [],
       ruleDocs: Array.isArray(scope.ruleDocs)
-        ? [...new Set(scope.ruleDocs.map((entry) => normalizeDocumentRef(entry)).filter(Boolean))].sort()
+        ? [
+            ...new Set(scope.ruleDocs.map((entry) => normalizeDocumentRef(entry)).filter(Boolean)),
+          ].sort()
         : [],
     },
     expectedBehavior,
     modelSource: {
-      text:
-        typeof model.text === "string" && model.text.trim() !== ""
-          ? model.text.trim()
-          : "",
+      text: typeof model.text === "string" && model.text.trim() !== "" ? model.text.trim() : "",
       verification:
         typeof model.verification === "string" && MODEL_VERIFICATION_LABELS[model.verification]
           ? model.verification
@@ -951,10 +946,7 @@ export function parseCaseDraft(text) {
     headingCaseId ??
     "";
   const statusToken =
-    extractFirst(
-      labels[DRAFT_FIELD_LABELS.status] ?? "",
-      /[（(]([a-z][a-z0-9-]*)[）)]$/
-    ) ?? null;
+    extractFirst(labels[DRAFT_FIELD_LABELS.status] ?? "", /[（(]([a-z][a-z0-9-]*)[）)]$/) ?? null;
 
   let regressionResultText = "";
   if (sectionIndex !== null) {
@@ -974,9 +966,11 @@ export function parseCaseDraft(text) {
       typeof labels[DRAFT_FIELD_LABELS.runId] === "string"
         ? labels[DRAFT_FIELD_LABELS.runId].trim()
         : "",
-    status: statusToken && CASE_STATUS[Object.keys(CASE_STATUS).find((key) => CASE_STATUS[key] === statusToken)]
-      ? statusToken
-      : null,
+    status:
+      statusToken &&
+      CASE_STATUS[Object.keys(CASE_STATUS).find((key) => CASE_STATUS[key] === statusToken)]
+        ? statusToken
+        : null,
     labels,
     regressionResult: {
       filled: !unfilled,
@@ -1023,13 +1017,13 @@ export function checkCaseDraftHumanFields(text) {
       continue;
     }
     const comments = [...lines[index].matchAll(/\/\*[\s\S]*?\*\//g)];
-    for (const match of comments) {
+    comments.forEach(() => {
       if (sectionIndex === null) {
         outsidePlaceholders.push(index + 1);
       } else {
         regressionPlaceholderLines += 1;
       }
-    }
+    });
   }
 
   if (sectionIndex === null) {
@@ -1101,8 +1095,35 @@ export function mergeDraftIntoRecord(record, parsedDraft) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 从证据根目录收集案例（扫描留痕与既有案例草稿）
+// 收集案例（批次目录优先；证据根目录为兼容回退）
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** 批次目录固定文件名（与 reconcile 的 RECONCILE_RECORD_NAME 一致，避免循环 import）。 */
+const BATCH_WORK_NAME = "work.md";
+
+/**
+ * 批次目录固定产物清单（含 cases/ 目录本身，用于识别批次目录根；
+ * T016 起由本模块自带，不再依赖 evidence-store 的 BATCH_* 导出）。
+ */
+const BATCH_ARTIFACTS = Object.freeze([
+  BATCH_WORK_NAME,
+  "trace.md",
+  RECONCILE_RECORD_NAME,
+  CASE_DRAFT_DIR,
+]);
+
+/**
+ * 归一化批次目录（T016 起由本模块直接约束，不再依赖 evidence-store 的
+ * normalizeBatchDir）：必须显式提供且非空，解析为绝对路径后返回。
+ */
+function normalizeBatchDir(batchDir) {
+  if (typeof batchDir !== "string" || batchDir.trim() === "") {
+    throw new EvidenceCasesError("批次目录必须显式提供且非空", {
+      code: "EVIDENCE_CASES_BATCH_DIR",
+    });
+  }
+  return path.resolve(batchDir);
+}
 
 /** 递归收集目录下全部文件路径（证据根目录规模有限，直接遍历）。 */
 async function listFilesRecursive(current) {
@@ -1134,16 +1155,265 @@ async function readJsonFile(filePath) {
   }
 }
 
+/** 解析 JSON 文本；空文本或解析失败返回 null。 */
+function parseJsonText(text) {
+  if (typeof text !== "string" || text.trim() === "") {
+    return null;
+  }
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    return null;
+  }
+}
+
+/** 判断目录是否形如批次目录：根下直接出现任一固定批次产物（文件或 cases/）。 */
+async function looksLikeBatchRoot(root) {
+  let entries;
+  try {
+    entries = await fs.readdir(root, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  const names = new Set(entries.map((entry) => entry.name));
+  return BATCH_ARTIFACTS.some((artifact) => names.has(artifact));
+}
+
+/** 递归收集 <batchDir>/cases/ 内的全部案例文件路径（仅批次案例目录内）。 */
+async function listBatchCaseFiles(casesDir) {
+  const out = [];
+  const walk = async (current) => {
+    let entries;
+    try {
+      entries = await fs.readdir(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const target = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        await walk(target);
+      } else {
+        out.push(target);
+      }
+    }
+  };
+  await walk(casesDir);
+  return out;
+}
+
+/** 从 reconcile.json 提取对账 commit SHA；缺失返回 null。 */
+function extractBatchCommitSha(reconcile) {
+  if (reconcile === null || typeof reconcile !== "object") {
+    return null;
+  }
+  for (const key of ["commit", "commitSha", "sha"]) {
+    if (typeof reconcile[key] === "string" && reconcile[key].trim() !== "") {
+      return reconcile[key].trim();
+    }
+  }
+  const events = Array.isArray(reconcile.Events) ? reconcile.Events : [];
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const sha = events[index]?.commit?.sha;
+    if (typeof sha === "string" && sha.trim() !== "") {
+      return sha.trim();
+    }
+  }
+  return null;
+}
+
+/** 从 reconcile.json 提取复核 commit SHA；缺失返回 null。 */
+function extractBatchReviewCommit(reconcile) {
+  if (reconcile === null || typeof reconcile !== "object") {
+    return null;
+  }
+  if (typeof reconcile.reviewCommit === "string" && reconcile.reviewCommit.trim() !== "") {
+    return reconcile.reviewCommit.trim();
+  }
+  const events = Array.isArray(reconcile.Events) ? reconcile.Events : [];
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const sha = events[index]?.commit?.reviewSha ?? events[index]?.input?.reviewCommit;
+    if (typeof sha === "string" && sha.trim() !== "") {
+      return sha.trim();
+    }
+  }
+  return null;
+}
+
 /**
- * 从证据根目录收集案例注册表：扫描各轮次的 reconcile.json（留痕）并合并同目录
- * 上下文快照，再读取 cases/ 下的案例草稿（含人工填写的「回归结果」）合入既有
- * 记录；草稿无对应留痕记录时按草稿建立最小记录。返回按 caseId 排序的记录数组。
+ * 读取批次目录证据上下文（只读，T014；T016 起不再依赖 evidence-store 旧批次原语）。
  *
- * @param {string} root 证据根目录。
+ * 只从批次目录读取 work.md、trace.md、reconcile.json 与 cases/ 四项：固定产物
+ * 直接以批次目录为根拼路径读取（不再使用 readBatchFile / resolveBatchPath，也
+ * 不读取 context.json / original.md），案例文件只在 <batchDir>/cases/ 内遍历并
+ * 逐文件读取（不再使用 readBatchCaseFile）。所有读取目标都位于批次目录之内，
+ * 不读取 acceptance/ 接收或例外记录。
+ *
+ * @param {string} batchDir 批次目录（工作稿路径的父目录）。
+ * @returns {Promise<object>} 批次证据上下文（缺失文件为 null，caseDrafts 含原文
+ *           与解析结果），含 reconcile.json 的 runId / commitSha / reviewCommit。
+ */
+export async function readBatchEvidenceContext(batchDir) {
+  const base = normalizeBatchDir(batchDir);
+  const readText = async (fileName) => {
+    try {
+      const text = await fs.readFile(path.join(base, fileName), "utf8");
+      return text.replace(/^\uFEFF/, "");
+    } catch (error) {
+      if (error && error.code === "ENOENT") {
+        return null;
+      }
+      throw error;
+    }
+  };
+  const work = await readText(BATCH_WORK_NAME);
+  const trace = await readText("trace.md");
+  const context = null;
+  const reconcile = parseJsonText(await readText(RECONCILE_RECORD_NAME));
+  const casesDir = path.join(base, CASE_DRAFT_DIR);
+  const caseDrafts = [];
+  for (const file of (await listBatchCaseFiles(casesDir)).sort()) {
+    const relative = path.relative(casesDir, file).split(path.sep).join("/");
+    let text;
+    try {
+      text = (await fs.readFile(file, "utf8")).replace(/^\uFEFF/, "");
+    } catch (error) {
+      if (error && error.code === "ENOENT") {
+        continue;
+      }
+      throw error;
+    }
+    let parsed;
+    try {
+      parsed = parseCaseDraft(text);
+    } catch {
+      parsed = null;
+    }
+    caseDrafts.push({
+      caseName: relative,
+      relativePath: `${CASE_DRAFT_DIR}/${relative}`,
+      text,
+      parsed,
+    });
+  }
+  caseDrafts.sort((a, b) => (a.caseName < b.caseName ? -1 : a.caseName > b.caseName ? 1 : 0));
+  return {
+    batchDir: base,
+    work,
+    trace,
+    context,
+    reconcile,
+    caseDrafts,
+    runId:
+      typeof reconcile?.runId === "string" && reconcile.runId.trim() !== ""
+        ? reconcile.runId.trim()
+        : null,
+    commitSha: extractBatchCommitSha(reconcile),
+    reviewCommit: extractBatchReviewCommit(reconcile),
+  };
+}
+
+/**
+ * 从批次目录证据上下文收集案例注册表（批次内专用，T014）。
+ *
+ * 主路径为批次目录内的 reconcile.json 留痕（含事件 candidateCases）；T016 起
+ * 不再读取 context.json 上下文快照（context 为 null，规范/模型来源字段按缺项
+ * 处理）。案例草稿只读 <batchDir>/cases/，合入人工「回归结果」。全程不离开
+ * 批次目录，不读取 acceptance/。
+ */
+async function collectFromBatchContext(context) {
+  const records = new Map();
+  // 1) 留痕主路径：reconcile.json（context.json 已不再读取，快照为空）。
+  if (context.reconcile && typeof context.reconcile === "object") {
+    let extracted;
+    try {
+      extracted = extractCasesFromTrace({
+        trace: context.reconcile,
+        contextSnapshot: context.context,
+      });
+    } catch {
+      extracted = [];
+    }
+    for (const record of extracted) {
+      record.source.tracePath = RECONCILE_RECORD_NAME;
+      const existing = records.get(record.caseId);
+      if (existing) {
+        if (record.source.caseDraftPath && !existing.source.caseDraftPath) {
+          existing.source.caseDraftPath = record.source.caseDraftPath;
+        }
+        continue;
+      }
+      records.set(record.caseId, record);
+    }
+  }
+
+  // 2) 案例草稿路径：<batchDir>/cases/ 下的 .md，合入人工「回归结果」。
+  for (const draft of context.caseDrafts ?? []) {
+    const parsed = draft.parsed;
+    if (!parsed || parsed.caseId === "") {
+      continue;
+    }
+    const existing = records.get(parsed.caseId);
+    if (existing) {
+      if (!existing.source.caseDraftPath) {
+        existing.source.caseDraftPath = draft.relativePath;
+      }
+      if (parsed.regressionResult.filled) {
+        existing.regressionResult = {
+          filled: true,
+          value: String(parsed.regressionResult.value ?? "").trim(),
+        };
+      }
+      existing.gaps = computeGaps(existing);
+    } else {
+      const record = normalizeCaseRecord({
+        caseId: parsed.caseId,
+        runId: parsed.runId || "run",
+        status: parsed.status ?? CASE_STATUS.initialPending,
+        caseDraftPath: draft.relativePath,
+        regressionResult: parsed.regressionResult,
+      });
+      record.source.kind = CASE_SOURCE_KINDS.draft;
+      records.set(record.caseId, record);
+    }
+  }
+  return [...records.values()].sort((a, b) =>
+    a.caseId < b.caseId ? -1 : a.caseId > b.caseId ? 1 : 0
+  );
+}
+
+/**
+ * 从批次目录收集案例注册表（T014）。
+ *
+ * 只扫描批次目录内的 reconcile.json、work.md、trace.md 与 cases/（T016 起不再
+ * 读取 context.json），所有读取目标都位于批次目录之内；绝不扫描或依赖
+ * acceptance/ 目录。返回按 caseId 排序的记录数组。
+ *
+ * @param {string} batchDir 批次目录（工作稿路径的父目录）。
+ * @returns {Promise<Array<object>>} 案例记录数组。
+ */
+export async function collectCasesFromBatch(batchDir) {
+  const base = normalizeBatchDir(batchDir);
+  const context = await readBatchEvidenceContext(base);
+  return await collectFromBatchContext(context);
+}
+
+/**
+ * 从证据根目录收集案例注册表。
+ *
+ * T014 起，当 root 指向批次目录（根下直接存在任一固定批次产物）时，改为只扫描
+ * 批次目录内的 reconcile.json、work.md、trace.md 与 cases/（所有读取都位于批次
+ * 目录之内，不读取 context.json），且不读取 acceptance/；仅对不含批次产物的
+ * 普通证据根目录保留原有的递归扫描（各轮次 reconcile.json 与 cases/）。
+ *
+ * @param {string} root 证据根目录或批次目录。
  * @returns {Promise<Array<object>>} 案例记录数组。
  */
 export async function collectCasesUnderRoot(root) {
   const rootResolved = path.resolve(String(root ?? ""));
+  if (await looksLikeBatchRoot(rootResolved)) {
+    return await collectCasesFromBatch(rootResolved);
+  }
   const files = (await listFilesRecursive(rootResolved)).sort();
   const records = new Map();
 
@@ -1156,9 +1426,7 @@ export async function collectCasesUnderRoot(root) {
     if (!trace || typeof trace !== "object") {
       continue;
     }
-    const contextSnapshot = await readJsonFile(
-      path.join(path.dirname(file), "context.json")
-    );
+    const contextSnapshot = await readJsonFile(path.join(path.dirname(file), "context.json"));
     let extracted;
     try {
       extracted = extractCasesFromTrace({ trace, contextSnapshot });
@@ -1310,14 +1578,19 @@ export function findCases(records, query = {}) {
       scored.push({
         record,
         matchedBy: matchedBy.length > 0 ? matchedBy : [],
-        specificity:
-          matchedBy.includes("caseId") ? 6
-            : matchedBy.includes("itemId") ? 5
-              : matchedBy.includes("runId") ? 4
-                : matchedBy.includes("ref") ? 3
-                  : matchedBy.includes("ref-contains") ? 2
-                    : matchedBy.includes("document") ? 1
-                      : 0,
+        specificity: matchedBy.includes("caseId")
+          ? 6
+          : matchedBy.includes("itemId")
+            ? 5
+            : matchedBy.includes("runId")
+              ? 4
+              : matchedBy.includes("ref")
+                ? 3
+                : matchedBy.includes("ref-contains")
+                  ? 2
+                  : matchedBy.includes("document")
+                    ? 1
+                    : 0,
       });
     }
   }
@@ -1357,7 +1630,11 @@ function originalIssueLine(record) {
         : null;
   const reason = singleLine(issue.dispositionReason ?? "");
   const prefix = verdict ? `${verdict}：` : "";
-  return reason !== "" ? `${prefix}${reason}` : verdict ? `${prefix}${MISSING_LABEL}` : MISSING_LABEL;
+  return reason !== ""
+    ? `${prefix}${reason}`
+    : verdict
+      ? `${prefix}${MISSING_LABEL}`
+      : MISSING_LABEL;
 }
 
 /** 历史规范展示串；无法获取时标记待核对。 */
@@ -1379,9 +1656,7 @@ function normsLine(record) {
   if (typeof norms.l3 === "string" && norms.l3 !== "") {
     parts.push(`L3：${norms.l3}`);
   }
-  return parts.length > 0
-    ? parts.join("；")
-    : `${MISSING_LABEL}（上下文快照未记录适用规范清单）`;
+  return parts.length > 0 ? parts.join("；") : `${MISSING_LABEL}（上下文快照未记录适用规范清单）`;
 }
 
 /** 引用条文展示串；无则待核对。 */
@@ -1390,7 +1665,8 @@ function citedLine(record) {
   if (!cited) {
     return MISSING_LABEL;
   }
-  const source = typeof cited.source === "string" && cited.source !== "" ? cited.source : MISSING_LABEL;
+  const source =
+    typeof cited.source === "string" && cited.source !== "" ? cited.source : MISSING_LABEL;
   const text = singleLine(cited.text ?? "", 600);
   return text !== "" ? `${source}：${text}` : `${source}（条文文本缺失）`;
 }
@@ -1437,18 +1713,14 @@ function expectedLine(record) {
   return "缺失证据（无法从已有材料推导验收条件，案例保持开放，待回归前冻结预期）";
 }
 
-/** 模型来源展示串；缺失时待核对。 */
+/** 模型来源展示串。只保留运行模型全称与思考强度，缺失时写未知模型。 */
 function modelLine(record) {
   const model = record.modelSource ?? {};
   const text = typeof model.text === "string" ? model.text.trim() : "";
-  const verification =
-    typeof model.verification === "string" && MODEL_VERIFICATION_LABELS[model.verification]
-      ? MODEL_VERIFICATION_LABELS[model.verification]
-      : MODEL_VERIFICATION_LABELS.unknown;
   if (text === "") {
-    return `${MISSING_LABEL}（缺少模型来源；来源未核验时不计入已确认模型统计）`;
+    return UNKNOWN_MODEL_LABEL;
   }
-  return `${text}（${verification}）`;
+  return normalizeModelSourceLabel(text);
 }
 
 /** 人工复核与说明展示串（仅作原问题上下文的机器摘要，非人工字段）。 */
@@ -1467,7 +1739,7 @@ function bodyFixLine(record) {
   const status =
     typeof bodyFix.status === "string" && BODY_FIX_LABELS[bodyFix.status]
       ? BODY_FIX_LABELS[bodyFix.status]
-      : bodyFix.status ?? "unverified";
+      : (bodyFix.status ?? "unverified");
   const evidence = singleLine(bodyFix.evidence ?? "", 600);
   return `${status}${evidence ? `（${evidence}）` : ""}`;
 }

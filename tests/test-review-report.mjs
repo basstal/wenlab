@@ -1,726 +1,430 @@
-// Task T007（specs/003-retain-case-evidence）：正式报告契约测试。
+// Task T021（specs/003-retain-case-evidence，Phase 6 收尾）：validate-report 契约测试。
 //
-// 本文件为「正式审阅产物」契约（contracts/review-markdown.md、FR-032、FR-033、SC-013、SC-014）
-// 的确定性测试，供 compose / validate-report 实现（T015、T016）遵循。
-//
-// 依赖实现（T015、T016 尚未实现，本文件当前处于 TDD 红灯状态）：
-//   - src/review/evidence-compose.mjs  导出  compose({ root, contextFile, manifestFile })
-//   - src/review/evidence-report-validation.mjs 导出 validateReport({ root, manifestFile })
+// 说明：T011/T012 起 compose 已从命令面移除，不再生成 report.md / review-summary.md；
+// evidence-store 已按输出目录原语重写（BATCH_* / readBatchFile / writeBatchFile /
+// resolveBatchDirFromDraft 等旧导出已删除）。本文件因此不再导入
+// src/review/evidence-compose.mjs，改为通过 CLI 子进程（node ./src/review-evidence.mjs）
+// 覆盖当前 validate-report 契约：
+//   - 无路径参数，只从命令启动目录定位 git 仓库并读取固定指针
+//     .wenlab/review-pointer.json；
+//   - 只读校验 batch/reconcile.json 的对账留存是否绑定工作稿版本（workDigest）与
+//     对账 SHA（commit 为非空完整 SHA），并核对 batch/original.md 的
+//     originalDigest 与 audit-input.md 的标题（「审阅报告汇总」）与 batch/work.md
+//     链接；
+//   - 失败时该轮不记为对账完成：已有 reconcile.json 保留原字节，工作稿不打回；
+//   - 不生成 report.md / review-summary.md，不导入已删除的 compose。
 //
 // 退出码沿用 contracts/review-evidence-cli.md 语义：
-//   0  = 该命令已完成相应检查
-//   1  = 待补字段、实质处置缺口、未达成验收条件或候选版本已经变化
-//   2  = 输入、配置、快照或执行错误（含标识/编号冲突致无法解析）
+//   0  = 对账留存绑定全部成立；
+//   1  = 指针不合约定、对账留存缺失/不可解析、任一绑定失败（workDigest /
+//       commit / originalDigest）、audit-input.md 缺失或标题/链接不符，或
+//       work.md / original.md 在调用后被改写；
+//   2  = 目标不是 git 工作树或读取输出目录文件失败。
 //
-// 以下为单向契约（实现方必须匹配，否则视为违约）：
-//
-// ## compose 输入（manifest JSON，根对象）
-//   runId: string                                 审阅轮次
-//   mode:  "content" | "format-only"              仅格式质量时只生成综述
-//   scope: [{ document, version }]                声明应审范围
-//   results: [{
-//     segmentId: string,                          内部来源标识（分篇）
-//     document: string,                           必须已声明于 scope
-//     status: "reviewed",
-//     items: [{
-//       itemId: string,                           稳定 ID（见 data-model：runId+itemId）
-//       localNumber: string,                      显示编号（可重编号）
-//       title: string,
-//       document: string, location: string,      位置
-//       basis: string, evidence: string,         判定依据、判定证据
-//       suggestion: string,                       修订建议
-//       modelSource: string,                      模型来源
-//       manualReview: string,                     确认缺陷｜确认误报｜证据不足｜范围外
-//       manualNote: string                        人工说明（保留原项可空）
-//     }]
-//   }]
-//   formatGateProducts: [{ id, kind, path, version }]  仅格式质量综述引用的同轮门禁产物
-//   artifacts: {}                                  compose 写回：{ report, summary, mapping }
-//                                                   每项 { path, digest }（sha256 十六进制）
-// ## compose 输出
-//   写入 <root>/<runId>/report.md、review-summary.md、mapping.json（format-only 无 report.md），
-//   并把实际文件摘要写回 manifest（校验后改写由此可检出）。返回
-//   { code, reportPath, summaryPath, mappingPath, diagnostics }（format-only 时 reportPath 为 null）。
-//   输入冲突（同片段重复编号、覆盖冲突、未声明文档）返回 code 2 且不下发候选产物。
-// ## validate-report
-//   只读校验 manifest.artifacts 指向的实际文件：章节、逐项字段、编号、覆盖、占位、
-//   同轮正式引用与编排链接，并核对记录摘要与当前文件摘要。返回
-//   { code, diagnostics }，diagnostics 为字符串数组，每条必须可定位到文件
-//   （并在适用时给出条目、字段或产物）。
-//
-// 编号规则：正式报告统一连续编号 C1..Cn（跨片段局部编号碰撞由 compose 统一）；
-// 同片段内重复 localNumber 为输入冲突。覆盖规则：scope 中无对应 result 的文档在
-// 报告中标记「未完成」；scope 中已有 result 的文档标记「已审」。空结果
-// （已审但零确认问题）必须记为「已审」且结论为「通过」，与「未完成」严格区分。
-//
-// 占位与链接规则：正式产物的必填人工字段不得残留 /*…*/；原文证据或引述中的普通
-// /*…*/ 原样保留且不作为待填字段。综述只引用本轮正式产物；对 round 输出目录
-// （<root>/<runId>/）内或 artifacts/gate 产物中声明的链接核验目标存在性。
-// 正式产物不得包含编排说明与父子 Agent 报告链接（关键词见 ORCHESTRATION_MARKERS）。
-//
-// 运行：node ./tests/test-review-report.mjs（compose/validate-report 未实现时应以非零
-// 退出码失败，由实现任务 T015/T016 转绿）。
-
+// 运行：node ./tests/test-review-report.mjs
+// 退出码：0 = 全部契约场景通过。
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { compose } from "../src/review/evidence-compose.mjs";
-import { validateReport } from "../src/review/evidence-report-validation.mjs";
 import {
   assert,
   assertEqual,
-  cleanupTempProject,
-  createTempProject,
+  repoRoot,
+  run,
   writeFile,
 } from "./test-support.mjs";
 
-const REPORT_HEADING = "# 内容质量报告";
-const SUMMARY_HEADING = "# 审阅综述";
-const ORCHESTRATION_MARKERS = ["父子 Agent 报告", "子 Agent 报告", "父报告", "编排说明"];
+const REVIEW_EVIDENCE_CLI = path.join(repoRoot, "src", "review-evidence.mjs");
 
-async function exists(target) {
-  return fs.stat(target).then(
-    () => true,
-    () => false
-  );
-}
+/** 任务限定：本测试临时目录根（.tmp 已在根 .gitignore 中）。 */
+const TEST_RUN_ROOT = path.join(repoRoot, ".tmp", "orchestration", "t021-report-run");
 
-function fileUrl(target) {
-  return `file:///${target.replaceAll("\\", "/")}`;
-}
+const OUTPUT_FORM = /^\.tmp\/wenlab-docs-audit\/output-\d{8}T\d{6}$/;
 
-// 输入侧问题项（作为 result.items 的契约形状）。
-function itemOf(localNumber, overrides = {}) {
-  return {
-    itemId: `seg-item-${localNumber}`,
-    localNumber,
-    title: `问题 ${localNumber} 标题`,
-    document: "AGENTS.md",
-    location: "84-140",
-    basis: "AGENTSmd写作规范.md 高频约束条文",
-    evidence: "原文证据：按子系统分支列出专用触发条件与测试步骤。",
-    suggestion: "集中到专项验证指南并保留高频验证入口。",
-    modelSource: "model-x（已核验）",
-    manualReview: "确认缺陷",
-    manualNote: "",
-    ...overrides,
-  };
-}
+const results = [];
 
-function resultOf(segmentId, document, items) {
-  return { segmentId, document, status: "reviewed", items };
-}
-
-// 输出侧候选条目（validate-report 读取的正式报告项格式契约）。
-function defaultItem(number, overrides = {}) {
-  return {
-    number,
-    title: `问题 ${number} 标题`,
-    document: "AGENTS.md",
-    location: "84-140",
-    basis: "AGENTSmd写作规范.md 高频约束条文",
-    evidence: "原文证据：按子系统分支列出专用触发条件与测试步骤。",
-    suggestion: "集中到专项验证指南并保留高频验证入口。",
-    itemId: `AUDIT-DEMO-01/${number.replace(/\D/g, "")}`,
-    modelSource: "model-x（已核验）",
-    manualReview: "确认缺陷",
-    manualNote: "",
-    ...overrides,
-  };
-}
-
-function itemMarkdown(entry) {
-  const lines = [
-    `${entry.number}. ${entry.title}`,
-    "   - 位置：",
-    `     [${entry.document}:${entry.location}](file:///D:/Documents/GitRepositories/wenlab/${entry.document})`,
-    "   - 判定依据：",
-    `     ${entry.basis}`,
-    "   - 判定证据：",
-    `     ${entry.evidence}`,
-    `   - 修订建议：${entry.suggestion}`,
-    `   - 审阅条目标识：${entry.itemId}`,
-    `   - 模型来源：${entry.modelSource}`,
-    `   - 人工复核：${entry.manualReview}`,
-  ];
-  if (entry.manualNote !== "") {
-    lines.push(`   - 人工说明：${entry.manualNote}`);
+async function scenario(name, fn) {
+  try {
+    await fn();
+    results.push({ name, status: "PASS" });
+    console.log(`PASS: ${name}`);
+  } catch (failure) {
+    results.push({ name, status: "FAIL", failure });
+    console.log(`FAIL: ${name}`);
+    console.log(`      ${failure instanceof Error ? failure.message : String(failure)}`);
   }
-  return `${lines.join("\n")}\n`;
 }
 
-function reportMarkdown({ runId, coverage, items, conclusion }) {
-  return [
-    REPORT_HEADING,
-    "",
-    `审阅轮次：${runId}`,
-    "",
-    "## 审阅范围",
-    ...coverage.map((line) => `- ${line}`),
-    "",
-    "## 问题",
-    ...items.map(itemMarkdown),
-    "## 结论",
-    `- ${conclusion}`,
-    "",
-  ].join("\n");
+async function fileExists(filePath) {
+  try {
+    await fs.stat(filePath);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-function summaryMarkdown({ runId, coverageStatus, links, conclusion, extra }) {
+async function readText(target) {
+  return await fs.readFile(target, "utf8");
+}
+
+async function bytesOf(target) {
+  return await fs.readFile(target);
+}
+
+async function runCli(entry, args, { cwd = repoRoot } = {}) {
+  return await run(process.execPath, [entry, ...args], { cwd });
+}
+
+function cliDetail(result) {
+  const combined = `${result.stdout}\n${result.stderr}`.trim();
+  const first = combined
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line !== "");
+  return first ?? "(无输出)";
+}
+
+async function isInsideGitWorkTree(dir) {
+  const result = await run("git", ["rev-parse", "--is-inside-work-tree"], { cwd: dir });
+  return result.code === 0 && result.stdout.trim() === "true";
+}
+
+/** 创建并返回一个可用的临时 git 仓库（含初始提交）。 */
+async function makeTempRepo(label) {
+  const id = crypto.randomUUID().replaceAll("-", "");
+  const repoDir = path.join(TEST_RUN_ROOT, `${label}-${id}`);
+  await fs.mkdir(repoDir, { recursive: true });
+  const init = await run("git", ["init", "-q"], { cwd: repoDir });
+  assertEqual(init.code, 0, `git init 失败：${init.stderr}`);
+  await run("git", ["config", "user.name", "wenlab-t021-report"], { cwd: repoDir });
+  await run("git", ["config", "user.email", "wenlab-t021-report@example.com"], { cwd: repoDir });
+  return repoDir;
+}
+
+async function commitAll(repoDir, message) {
+  const add = await run("git", ["add", "-A"], { cwd: repoDir });
+  assertEqual(add.code, 0, `git add 失败：${add.stderr}`);
+  const commit = await run("git", ["commit", "-q", "-m", message], { cwd: repoDir });
+  assertEqual(commit.code, 0, `git commit 失败：${commit.stderr}`);
+  const rev = await run("git", ["rev-parse", "HEAD"], { cwd: repoDir });
+  assertEqual(rev.code, 0, `git rev-parse 失败：${rev.stderr}`);
+  return rev.stdout.trim();
+}
+
+/** 读取当前指针 output 并解析为仓库内绝对路径；指针缺失时返回 null。 */
+async function pointerOutputDir(repoDir) {
+  const pointerPath = path.join(repoDir, ".wenlab", "review-pointer.json");
+  if (!(await fileExists(pointerPath))) {
+    return null;
+  }
+  const parsed = JSON.parse((await readText(pointerPath)).replace(/^\uFEFF/, ""));
+  if (!parsed || typeof parsed.output !== "string") {
+    return null;
+  }
+  return path.join(repoDir, parsed.output.split("/").join(path.sep));
+}
+
+async function prepareBatch(repoDir, reportPath, contextPath) {
+  const prepare = await runCli(REVIEW_EVIDENCE_CLI, ["prepare"], { cwd: repoDir });
+  assertEqual(prepare.code, 0, `prepare 失败：${cliDetail(prepare)}`);
+  const outputDir = await pointerOutputDir(repoDir);
+  assert(outputDir !== null, "prepare 后指针必须可解析");
+  const capture = await runCli(
+    REVIEW_EVIDENCE_CLI,
+    ["capture", "--report", reportPath, "--context", contextPath],
+    { cwd: repoDir }
+  );
+  assertEqual(capture.code, 0, `capture 失败：${cliDetail(capture)}`);
+  return outputDir;
+}
+
+async function writeAuditInput(outputDir, overrides = {}) {
   const lines = [
-    SUMMARY_HEADING,
+    "# 审阅报告汇总",
     "",
-    `审阅轮次：${runId}`,
+    "- 审阅范围：AGENTS.md",
+    "- 文章分类：当前有效文档",
+    "- 适用规范：docs/rules/l1/通用写作规范.md、docs/rules/l2/AGENTSmd写作规范.md",
+    "- 执行状态：已完成内容质量审阅",
+    "- 覆盖：已审 1 条，未完成 0 条",
+    "- 结论：存在内容质量问题，详见 [batch/work.md](batch/work.md)。",
     "",
-    "## 审阅范围与执行状态",
-    ...coverageStatus.map((line) => `- ${line}`),
-    "",
-    "## 覆盖与链接",
-    ...links.map((link) => `- ${link.label}：[${link.label}](${fileUrl(link.path)})`),
-    "",
-    "## 结论",
-    `- ${conclusion}`,
-    ...(extra ? extra : []),
   ];
-  return `${lines.join("\n")}\n`;
+  if (overrides.title) {
+    lines[0] = overrides.title;
+  }
+  if (overrides.noWorkLink) {
+    lines[lines.length - 2] = "- 结论：存在内容质量问题，详见 batch/work.md。";
+  }
+  if (overrides.customLink) {
+    lines[lines.length - 2] = overrides.customLink;
+  }
+  await writeFile(path.join(outputDir, "audit-input.md"), lines.join("\n"));
 }
 
-async function writeContext(root, name, runId) {
-  const contextPath = path.join(root, name);
-  await writeFile(
-    contextPath,
-    JSON.stringify(
-      {
-        project: "wenlab",
-        runId,
-        auditDate: "2026-12-16",
-        reviewedVersion: "43ab04f",
-        models: { dispatch: "gpt-6-luna", runtime: "model-x（已核验）" },
-      },
-      null,
-      2
+/** 把工作稿全部条目的人工复核填为指定值，人工说明留空。 */
+async function fillWork(workPath, reviewValue) {
+  let text = await readText(workPath);
+  text = text
+    .replaceAll(
+      "   - 人工复核：/*确认缺陷｜确认误报｜证据不足｜范围外*/",
+      `   - 人工复核：${reviewValue}`
     )
-  );
-  return contextPath;
+    .replaceAll(
+      "   - 人工说明：/*改写、移除、补充、判为重复或暂缓时说明原因；保留原项可留空*/",
+      "   - 人工说明："
+    );
+  await writeFile(workPath, text);
 }
 
-async function writeManifest(root, runId, manifest) {
-  const manifestPath = path.join(root, `manifest-${runId}.json`);
-  await writeFile(
-    manifestPath,
-    JSON.stringify(
-      {
-        runId,
-        mode: "content",
-        scope: [],
-        results: [],
-        formatGateProducts: [],
-        artifacts: {},
-        ...manifest,
-      },
-      null,
-      2
-    )
-  );
-  return manifestPath;
-}
+const ORIGINAL_C2 = [
+  "C2. P1 — 验证章节包含过多低频、按子系统分支的测试步骤。",
+  "   - 位置：",
+  "     [AGENTS.md:1-10](file:///D:/tmp/repo/AGENTS.md)",
+  "   - 判定依据：",
+  "     AGENTSmd写作规范.md 「高频约束条文」",
+  "   - 判定证据：",
+  "     按子系统分支列出低频频测试步骤。",
+  "   - 修订建议：保留高频验证入口并链接专项验证指南。",
+  "",
+].join("\n");
 
-// 手工构造一份内容上合法（会被 validate-report 放行）的候选报告 + 综述，
-// 作为负面场景的基线：改一处、验一处，保证其余检查都通过。
-async function writeCraftedPair(root, runId, options = {}) {
-  const {
-    document = "AGENTS.md",
-    version = "43ab04f",
-    items = [defaultItem("C1")],
-    coverageExtra = [],
-    summaryExtra = [],
-  } = options;
-  const dir = path.join(root, "candidates", runId);
-  const reportPath = path.join(dir, "report.md");
-  const summaryPath = path.join(dir, "review-summary.md");
-  const itemCount = items.length;
-  await writeFile(
-    reportPath,
-    reportMarkdown({
-      runId,
-      coverage: [`${document} ${version}：已审`, ...coverageExtra],
-      items,
-      conclusion:
-        itemCount > 0
-          ? `未通过：存在 ${itemCount} 项确认问题，编号：${items.map((item) => item.number).join("、")}`
-          : "通过：未发现确认问题",
-    })
-  );
-  await writeFile(
-    summaryPath,
-    summaryMarkdown({
-      runId,
-      coverageStatus: [`${document} ${version}：已审`],
-      links: [{ label: "内容质量报告", path: reportPath }],
-      conclusion:
-        itemCount > 0 ? "未通过（存在确认问题），详见内容质量报告。" : "通过：未发现确认问题。",
-      extra: summaryExtra,
-    })
-  );
-  return { reportPath, summaryPath };
-}
+const CONTEXT = JSON.stringify(
+  {
+    project: "wenlab-t021-report",
+    models: {
+      dispatch: { model: "gpt-6-luna", agent: "codex", status: "dispatch-evidence-only" },
+      runtime: { verified: false, model: null, status: "未核验" },
+    },
+  },
+  null,
+  2
+) + "\n";
 
-async function validateCraftedBaseline(root, runId, document = "AGENTS.md") {
-  const manifestPath = await writeManifest(root, runId, {
-    mode: "content",
-    scope: [{ document, version: "43ab04f" }],
-    results: [resultOf("seg-a", document, [itemOf("C1")])],
-    artifacts: await readCraftedArtifacts(root, runId),
-  });
-  const validated = await validateReport({ root, manifestFile: manifestPath });
-  assertEqual(validated.code, 0, `基线候选应通过校验：${validated.diagnostics.join("\n")}`);
-  return manifestPath;
-}
+const AGENTS_AUDITED = [
+  "# wenlab",
+  "",
+  "## 验证",
+  "",
+  "修改文档后请按子系统分支运行下列低频频测试步骤（每个子系统一段）。",
+  "",
+].join("\n");
 
-async function readCraftedArtifacts(root, runId) {
-  const dir = path.join(root, "candidates", runId);
-  return {
-    report: { path: path.join(dir, "report.md") },
-    summary: { path: path.join(dir, "review-summary.md") },
-  };
-}
+const AGENTS_FIXED = [
+  "# wenlab",
+  "",
+  "## 验证",
+  "",
+  "修改文档后运行高频验证入口，详见专项验证指南的子系统分支测试步骤。",
+  "",
+].join("\n");
 
-function readNumbers(reportText) {
-  return [...reportText.matchAll(/^C(\d+)\. /gm)].map((match) => Number(match[1]));
-}
-
-function diagnosticsOf(validated) {
-  return validated.diagnostics.join("\n");
-}
-
-const { project, id } = await createTempProject("wenlab-review-report");
+const cleanups = [];
 
 try {
-  // 场景 1：单份已对账结果 → 生成内容质量报告 + 综述，后置校验通过。
-  {
-    const runId = "r-single";
-    const contextPath = await writeContext(project, `context-${runId}.json`, runId);
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "content",
-      scope: [{ document: "AGENTS.md", version: "43ab04f" }],
-      results: [resultOf("seg-a", "AGENTS.md", [itemOf("C1")])],
-    });
-    const composed = await compose({
-      root: project,
-      contextFile: contextPath,
-      manifestFile: manifestPath,
-    });
-    assertEqual(composed.code, 0, `compose 单份应成功：${composed.diagnostics}`);
-    assert(composed.reportPath && (await exists(composed.reportPath)), "单份应生成内容质量报告");
-    assert(composed.summaryPath && (await exists(composed.summaryPath)), "单份应生成审阅综述");
-    assert(composed.mappingPath && (await exists(composed.mappingPath)), "单份应生成来源映射");
+  await fs.rm(TEST_RUN_ROOT, { recursive: true, force: true });
+  await fs.mkdir(TEST_RUN_ROOT, { recursive: true });
+  const reportPath = path.join(TEST_RUN_ROOT, "report-c2.md");
+  const contextPath = path.join(TEST_RUN_ROOT, "context.json");
+  await writeFile(reportPath, ORIGINAL_C2);
+  await writeFile(contextPath, CONTEXT);
 
-    const reportText = await fs.readFile(composed.reportPath, "utf8");
-    assert(reportText.startsWith(REPORT_HEADING), "内容质量报告应以约定标题开始");
-    assert(!/－|\bP[01]\b/.test(reportText), "定稿报告应省略历史严重度");
-    assert(!reportText.includes("/*"), "定稿报告不应残留必填占位");
-    assertEqual(readNumbers(reportText).join(","), "1", "单份报告应只有一条连续编号问题");
-    assert(reportText.includes("：已审"), "单份报告应记录已审覆盖");
-    assert(!reportText.includes("未完成"), "单份覆盖完整时报告不应标记未完成");
-    for (const marker of ORCHESTRATION_MARKERS) {
-      assert(!reportText.includes(marker), `单份报告不应包含编排引用：${marker}`);
+  // ── 场景 1：完整链路（真实提交、确认缺陷、对账）→ validate-report 退出 0；
+  //    不生成 report.md / review-summary.md；validate-report 严格只读。 ──
+  await scenario("validate-report（T021）：完整对账链路后退出 0，无 report.md/review-summary.md，命令只读", async () => {
+    const repoDir = await makeTempRepo("valid");
+    cleanups.push(repoDir);
+    await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_AUDITED);
+    const base = await commitAll(repoDir, "audited state");
+    await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_FIXED);
+    const fix = await commitAll(repoDir, "fix AGENTS.md");
+
+    const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+    await writeAuditInput(outputDir);
+
+    // 未填占位 → validate 1；填写确认缺陷后 → 0。
+    const beforeFill = await runCli(REVIEW_EVIDENCE_CLI, ["validate"], { cwd: repoDir });
+    assertEqual(beforeFill.code, 1, `未填占位 validate 应退出 1：${cliDetail(beforeFill)}`);
+    await fillWork(path.join(outputDir, "batch", "work.md"), "确认缺陷");
+    const afterFill = await runCli(REVIEW_EVIDENCE_CLI, ["validate"], { cwd: repoDir });
+    assertEqual(afterFill.code, 0, `填写后 validate 应退出 0：${cliDetail(afterFill)}`);
+
+    const reconcile = await runCli(REVIEW_EVIDENCE_CLI, ["reconcile", "--commit", fix], { cwd: repoDir });
+    assertEqual(reconcile.code, 0, `reconcile 应退出 0：${cliDetail(reconcile)}`);
+    assert((await fileExists(path.join(outputDir, "batch", "reconcile.json"))), "reconcile 必须写出 reconcile.json");
+
+    const reconcileBytesBefore = await bytesOf(path.join(outputDir, "batch", "reconcile.json"));
+    const auditBytesBefore = await bytesOf(path.join(outputDir, "audit-input.md"));
+    const originalBytesBefore = await bytesOf(path.join(outputDir, "batch", "original.md"));
+
+    const report = await runCli(REVIEW_EVIDENCE_CLI, ["validate-report"], { cwd: repoDir });
+    assertEqual(report.code, 0, `validate-report 应退出 0：${report.stdout}\n${report.stderr}`);
+    assert(report.stdout.includes(fix), "validate-report 应输出对账 SHA（= 提交）");
+
+    // 只读：reconcile.json / audit-input.md / original.md 字节不变。
+    assert(
+      (await bytesOf(path.join(outputDir, "batch", "reconcile.json"))).equals(reconcileBytesBefore),
+      "validate-report 不得改写 reconcile.json"
+    );
+    assert(
+      (await bytesOf(path.join(outputDir, "audit-input.md"))).equals(auditBytesBefore),
+      "validate-report 不得改写 audit-input.md"
+    );
+    assert(
+      (await bytesOf(path.join(outputDir, "batch", "original.md"))).equals(originalBytesBefore),
+      "validate-report 不得改写 original.md"
+    );
+
+    // 不生成 report.md / review-summary.md（compose 已移除）。
+    const entries = await fs.readdir(outputDir);
+    assert(!entries.includes("report.md"), "对账后不得生成 report.md");
+    assert(!entries.includes("review-summary.md"), "对账后不得生成 review-summary.md");
+  });
+
+  // ── 场景 2：批次未对账（无 reconcile.json）→ validate-report 退出 1，无副作用。 ──
+  await scenario("validate-report（T021）：未对账批次退出 1（对账留存缺失），不生成 compose 产物", async () => {
+    const repoDir = await makeTempRepo("noreconcile");
+    cleanups.push(repoDir);
+    await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_AUDITED);
+    await commitAll(repoDir, "audited state");
+    const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+    await writeAuditInput(outputDir);
+    await fillWork(path.join(outputDir, "batch", "work.md"), "确认缺陷");
+
+    const report = await runCli(REVIEW_EVIDENCE_CLI, ["validate-report"], { cwd: repoDir });
+    assertEqual(report.code, 1, `未对账 validate-report 应退出 1：${cliDetail(report)}`);
+    const entries = await fs.readdir(outputDir);
+    assert(!entries.includes("report.md"), "失败轮也不生成 report.md");
+    assert(!entries.includes("review-summary.md"), "失败轮也不生成 review-summary.md");
+  });
+
+  // ── 场景 3：对账后改写工作稿 → validate-report 退出 1，reconcile.json 保留且不打回。 ──
+  await scenario("validate-report（T021）：对账后改写 work.md 退出 1，reconcile.json 保留原字节", async () => {
+    const repoDir = await makeTempRepo("rewritten");
+    cleanups.push(repoDir);
+    await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_AUDITED);
+    await commitAll(repoDir, "audited state");
+    const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+    await writeAuditInput(outputDir);
+    await fillWork(path.join(outputDir, "batch", "work.md"), "确认误报");
+    const reconcile = await runCli(REVIEW_EVIDENCE_CLI, ["reconcile"], { cwd: repoDir });
+    assertEqual(reconcile.code, 0, `确认误报无必改项 reconcile 应退出 0：${cliDetail(reconcile)}`);
+    const reconcileBytesBefore = await bytesOf(path.join(outputDir, "batch", "reconcile.json"));
+
+    await fs.appendFile(path.join(outputDir, "batch", "work.md"), "\n- 校验后改写：追加说明。\n", "utf8");
+    const report = await runCli(REVIEW_EVIDENCE_CLI, ["validate-report"], { cwd: repoDir });
+    assertEqual(report.code, 1, `改写工作稿后 validate-report 应退出 1：${cliDetail(report)}`);
+    assert(report.stdout.includes("不记为对账完成"), "诊断应说明该轮不记为对账完成");
+    assert(
+      (await bytesOf(path.join(outputDir, "batch", "reconcile.json"))).equals(reconcileBytesBefore),
+      "失败的 validate-report 不得改写 reconcile.json"
+    );
+    await fs.rm(path.join(outputDir, "batch", "work.md"));
+    assert(!(await fileExists(path.join(outputDir, "batch", "work.md"))), "工作稿不应被打回或重建");
+  });
+
+  // ── 场景 4：对账后删除 original.md → validate-report 退出 1，reconcile.json 保留。 ──
+  await scenario("validate-report（T021）：对账后 original.md 缺失退出 1，reconcile.json 保留", async () => {
+    const repoDir = await makeTempRepo("original-gone");
+    cleanups.push(repoDir);
+    await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_AUDITED);
+    await commitAll(repoDir, "audited state");
+    const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+    await writeAuditInput(outputDir);
+    await fillWork(path.join(outputDir, "batch", "work.md"), "确认误报");
+    const reconcile = await runCli(REVIEW_EVIDENCE_CLI, ["reconcile"], { cwd: repoDir });
+    assertEqual(reconcile.code, 0, `reconcile 应退出 0：${cliDetail(reconcile)}`);
+    const reconcileBytesBefore = await bytesOf(path.join(outputDir, "batch", "reconcile.json"));
+    const auditBytesBefore = await bytesOf(path.join(outputDir, "audit-input.md"));
+
+    await fs.rm(path.join(outputDir, "batch", "original.md"));
+    const report = await runCli(REVIEW_EVIDENCE_CLI, ["validate-report"], { cwd: repoDir });
+    assertEqual(report.code, 1, `original.md 缺失 validate-report 应退出 1：${cliDetail(report)}`);
+    assert(
+      (await bytesOf(path.join(outputDir, "batch", "reconcile.json"))).equals(reconcileBytesBefore),
+      "reconcile.json 应保留"
+    );
+    assert(
+      (await bytesOf(path.join(outputDir, "audit-input.md"))).equals(auditBytesBefore),
+      "audit-input.md 应保留"
+    );
+  });
+
+  // ── 场景 5：audit-input.md 缺失 / 标题不符 / 未链接工作稿 → validate-report 退出 1。 ──
+  await scenario("validate-report（T021）：audit-input.md 缺失、标题不符或未链接工作稿均退出 1", async () => {
+    // 5a：缺失。
+    {
+      const repoDir = await makeTempRepo("no-audit");
+      cleanups.push(repoDir);
+      await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_AUDITED);
+      await commitAll(repoDir, "audited state");
+      const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+      await writeAuditInput(outputDir);
+      await fillWork(path.join(outputDir, "batch", "work.md"), "确认误报");
+      const reconcile = await runCli(REVIEW_EVIDENCE_CLI, ["reconcile"], { cwd: repoDir });
+      assertEqual(reconcile.code, 0, `reconcile 应退出 0：${cliDetail(reconcile)}`);
+      await fs.rm(path.join(outputDir, "audit-input.md"));
+      const report = await runCli(REVIEW_EVIDENCE_CLI, ["validate-report"], { cwd: repoDir });
+      assertEqual(report.code, 1, `audit-input.md 缺失 validate-report 应退出 1：${cliDetail(report)}`);
     }
+    // 5b：标题不符。
+    {
+      const repoDir = await makeTempRepo("bad-title");
+      cleanups.push(repoDir);
+      await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_AUDITED);
+      await commitAll(repoDir, "audited state");
+      const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+      await writeAuditInput(outputDir, { title: "# 审阅报告" });
+      await fillWork(path.join(outputDir, "batch", "work.md"), "确认误报");
+      const reconcile = await runCli(REVIEW_EVIDENCE_CLI, ["reconcile"], { cwd: repoDir });
+      assertEqual(reconcile.code, 0, `reconcile 应退出 0：${cliDetail(reconcile)}`);
+      const report = await runCli(REVIEW_EVIDENCE_CLI, ["validate-report"], { cwd: repoDir });
+      assertEqual(report.code, 1, `audit-input.md 标题不符 validate-report 应退出 1：${cliDetail(report)}`);
+    }
+    // 5c：未链接 batch/work.md。
+    {
+      const repoDir = await makeTempRepo("no-link");
+      cleanups.push(repoDir);
+      await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_AUDITED);
+      await commitAll(repoDir, "audited state");
+      const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+      await writeAuditInput(outputDir, { customLink: "- 结论：存在内容质量问题，详见 [工作稿文档](batch/work-file.md)。" });
+      await fillWork(path.join(outputDir, "batch", "work.md"), "确认误报");
+      const reconcile = await runCli(REVIEW_EVIDENCE_CLI, ["reconcile"], { cwd: repoDir });
+      assertEqual(reconcile.code, 0, `reconcile 应退出 0：${cliDetail(reconcile)}`);
+      const report = await runCli(REVIEW_EVIDENCE_CLI, ["validate-report"], { cwd: repoDir });
+      assertEqual(report.code, 1, `audit-input.md 未链接工作稿 validate-report 应退出 1：${cliDetail(report)}`);
+    }
+  });
 
-    const summaryText = await fs.readFile(composed.summaryPath, "utf8");
-    assert(summaryText.startsWith(SUMMARY_HEADING), "审阅综述应以约定标题开始");
-
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 0, `单份后置校验应通过：${diagnosticsOf(validated)}`);
-    console.log("PASS: 单份已对账结果生成正式报告并通过后置校验");
-  }
-
-  // 场景 2：多份已对账结果 → 统一连续编号并保留来源映射。
-  {
-    const runId = "r-multi";
-    const contextPath = await writeContext(project, `context-${runId}.json`, runId);
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "content",
-      scope: [
-        { document: "AGENTS.md", version: "43ab04f" },
-        { document: "docs/文章类型路由.md", version: "main" },
-      ],
-      results: [
-        resultOf("seg-a", "AGENTS.md", [itemOf("C1"), itemOf("C2")]),
-        resultOf("seg-b", "docs/文章类型路由.md", [itemOf("C1")]),
-      ],
-    });
-    const composed = await compose({
-      root: project,
-      contextFile: contextPath,
-      manifestFile: manifestPath,
-    });
-    assertEqual(composed.code, 0, `compose 多份应成功：${composed.diagnostics}`);
-    assert(composed.reportPath && (await exists(composed.reportPath)), "多份应生成内容质量报告");
-
-    const reportText = await fs.readFile(composed.reportPath, "utf8");
-    assertEqual(readNumbers(reportText).join(","), "1,2,3", "多份结果应统一为连续编号");
-    assertEqual(new Set(readNumbers(reportText)).size, 3, "统一编号不得重复");
-
-    const mapping = JSON.parse(await fs.readFile(composed.mappingPath, "utf8"));
-    assertEqual(mapping.length, 3, "来源映射应覆盖全部条目");
-    const formalNumbers = mapping.map((entry) => entry.formalNumber);
-    assertEqual(new Set(formalNumbers).size, 3, "来源映射的正式编号应唯一");
-    assertEqual(
-      mapping.filter((entry) => entry.segmentId === "seg-a").length,
-      2,
-      "来源映射应保留 seg-a 的两条原始映射"
-    );
-
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 0, `多份后置校验应通过：${diagnosticsOf(validated)}`);
-    console.log("PASS: 多份结果统一编号、保留来源映射并通过后置校验");
-  }
-
-  // 场景 3：仅格式质量 → 只生成综述并引用同轮门禁产物，不生成内容质量报告。
-  {
-    const runId = "r-format-only";
-    const contextPath = await writeContext(project, `context-${runId}.json`, runId);
-    const gatePath = path.join(project, "diagnosis.md");
-    await writeFile(gatePath, "# 格式门禁诊断\n\n- status: ready\n");
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "format-only",
-      scope: [{ document: "docs/示例.md", version: "main" }],
-      results: [],
-      formatGateProducts: [
-        { id: "diagnosis", kind: "format-gate", path: gatePath, version: "any" },
-      ],
-    });
-    const composed = await compose({
-      root: project,
-      contextFile: contextPath,
-      manifestFile: manifestPath,
-    });
-    assertEqual(composed.code, 0, `仅格式质量 compose 应成功：${composed.diagnostics}`);
-    assertEqual(composed.reportPath, null, "仅格式质量不生成内容质量报告");
-    assert(
-      !(await exists(path.join(project, runId, "report.md"))),
-      "仅格式质量不应创建内容质量报告文件"
-    );
-    assert(composed.summaryPath && (await exists(composed.summaryPath)), "仅格式质量应生成综述");
-    const summaryText = await fs.readFile(composed.summaryPath, "utf8");
-    assert(summaryText.includes("diagnosis"), "仅格式质量综述应引用同轮格式门禁产物");
-
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 0, `仅格式质量后置校验应通过：${diagnosticsOf(validated)}`);
-    console.log("PASS: 仅格式质量只生成综述并校验通过");
-  }
-
-  // 场景 4：跨片段局部编号碰撞（两个分篇都从 C1 开始）→ compose 统一编号，不碰撞。
-  {
-    const runId = "r-collision";
-    const contextPath = await writeContext(project, `context-${runId}.json`, runId);
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "content",
-      scope: [
-        { document: "AGENTS.md", version: "43ab04f" },
-        { document: "docs/文章类型路由.md", version: "main" },
-      ],
-      results: [
-        resultOf("seg-a", "AGENTS.md", [itemOf("C1")]),
-        resultOf("seg-b", "docs/文章类型路由.md", [itemOf("C1")]),
-      ],
-    });
-    const composed = await compose({
-      root: project,
-      contextFile: contextPath,
-      manifestFile: manifestPath,
-    });
-    assertEqual(composed.code, 0, `跨片段碰撞 compose 应成功：${composed.diagnostics}`);
-    const reportText = await fs.readFile(composed.reportPath, "utf8");
-    assertEqual(readNumbers(reportText).join(","), "1,2", "跨片段相同局部编号应统一为连续编号");
-
-    const mapping = JSON.parse(await fs.readFile(composed.mappingPath, "utf8"));
-    const formalOfC1 = mapping
-      .filter((entry) => entry.localNumber === "C1")
-      .map((entry) => entry.formalNumber);
-    assertEqual(new Set(formalOfC1).size, 2, "两份 C1 局部编号应映射到不同正式编号");
-
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 0, `跨片段碰撞后置校验应通过：${diagnosticsOf(validated)}`);
-    console.log("PASS: 跨片段局部编号碰撞统一为连续编号并未重复");
-  }
-
-  // 场景 5：同片段重复编号 → compose 判定输入冲突并阻止常规发布。
-  {
-    const runId = "r-dup";
-    const contextPath = await writeContext(project, `context-${runId}.json`, runId);
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "content",
-      scope: [{ document: "AGENTS.md", version: "43ab04f" }],
-      results: [
-        resultOf("seg-a", "AGENTS.md", [itemOf("C1"), itemOf("C1", { itemId: "seg-item-C1-2" })]),
-      ],
-    });
-    const composed = await compose({
-      root: project,
-      contextFile: contextPath,
-      manifestFile: manifestPath,
-    });
-    assertEqual(composed.code, 2, `同片段重复编号应作为输入冲突失败：${composed.diagnostics}`);
-    const diagnostics = diagnosticsOf(composed);
-    assert(diagnostics.includes("编号重复"), "重复编号诊断应可定位到编号冲突");
-    assert(diagnostics.includes("seg-a"), "重复编号诊断应可定位到片段");
-    assert(
-      !(await exists(path.join(project, runId, "report.md"))),
-      "输入编号冲突时不应下发候选报告"
-    );
-    console.log("PASS: 同片段重复编号作为输入冲突阻止发布");
-  }
-
-  // 场景 6a：覆盖缺失（应审文档没有对应结果）→ 标记未完成并阻止常规发布。
-  {
-    const runId = "r-gap";
-    const contextPath = await writeContext(project, `context-${runId}.json`, runId);
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "content",
-      scope: [
-        { document: "AGENTS.md", version: "43ab04f" },
-        { document: "docs/文章类型路由.md", version: "main" },
-      ],
-      results: [resultOf("seg-a", "AGENTS.md", [itemOf("C1")])],
-    });
-    const composed = await compose({
-      root: project,
-      contextFile: contextPath,
-      manifestFile: manifestPath,
-    });
-    assertEqual(composed.code, 0, `覆盖缺失 compose 仍应生成候选：${composed.diagnostics}`);
-    const reportText = await fs.readFile(composed.reportPath, "utf8");
-    assert(reportText.includes("未完成"), "覆盖缺失的文档应在报告中标记未完成");
-    assert(reportText.includes("docs/文章类型路由.md"), "未完成标记应指到缺失的文档");
-
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 1, `覆盖缺失应阻止常规发布：${diagnosticsOf(validated)}`);
-    const diagnostics = diagnosticsOf(validated);
-    assert(diagnostics.includes("覆盖"), "覆盖缺失诊断应可定位到覆盖问题");
-    assert(diagnostics.includes("未完成"), "覆盖缺失诊断应指明未完成状态");
-    console.log("PASS: 覆盖缺失标记未完成并阻止常规发布");
-  }
-
-  // 场景 6a 附：完全没有收到任何结果（空结果列表）→ 全部应审文档标记未完成。
-  {
-    const runId = "r-gap-empty";
-    const contextPath = await writeContext(project, `context-${runId}.json`, runId);
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "content",
-      scope: [{ document: "AGENTS.md", version: "43ab04f" }],
-      results: [],
-    });
-    const composed = await compose({
-      root: project,
-      contextFile: contextPath,
-      manifestFile: manifestPath,
-    });
-    assertEqual(composed.code, 0, `空结果列表 compose 仍应生成候选：${composed.diagnostics}`);
-    const reportText = await fs.readFile(composed.reportPath, "utf8");
-    assert(reportText.includes("未完成"), "空结果列表应使应审文档全部标记未完成");
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 1, `空结果列表应阻止常规发布：${diagnosticsOf(validated)}`);
-    console.log("PASS: 空结果列表的文档全部标记未完成并阻止常规发布");
-  }
-
-  // 场景 7：空结果（已审但零确认问题）→ 记为「已审」且结论通过，与未完成区分。
-  {
-    const runId = "r-empty-result";
-    const contextPath = await writeContext(project, `context-${runId}.json`, runId);
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "content",
-      scope: [{ document: "AGENTS.md", version: "43ab04f" }],
-      results: [resultOf("seg-a", "AGENTS.md", [])],
-    });
-    const composed = await compose({
-      root: project,
-      contextFile: contextPath,
-      manifestFile: manifestPath,
-    });
-    assertEqual(composed.code, 0, `空结果 compose 应成功：${composed.diagnostics}`);
-    const reportText = await fs.readFile(composed.reportPath, "utf8");
-    assert(reportText.includes("：已审"), "已审且无问题的文档应记录为已审");
-    assert(!reportText.includes("未完成"), "已审且无问题不能被标记为未完成");
-    assert(reportText.includes("通过"), "零确认问题的结论应为通过");
-    assert(!reportText.includes("未通过"), "零确认问题不得给出未通过结论");
-
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 0, `空结果后置校验应通过：${diagnosticsOf(validated)}`);
-    console.log("PASS: 空结果（已审无问题）与未完成严格区分且校验通过");
-  }
-
-  // 场景 8：坏链接（综述引用本轮不存在的产物）→ 后置校验阻止常规发布。
-  {
-    const runId = "r-bad-link";
-    await writeCraftedPair(project, runId);
-    const manifestPath = await validateCraftedBaseline(project, runId);
-
-    const missingTarget = path.join(project, runId, "missing-result.md");
-    const dir = path.join(project, "candidates", runId);
-    await writeFile(
-      path.join(dir, "review-summary.md"),
-      summaryMarkdown({
-        runId,
-        coverageStatus: ["AGENTS.md 43ab04f：已审"],
-        links: [
-          { label: "内容质量报告", path: path.join(dir, "report.md") },
-          { label: "本轮结果", path: missingTarget },
-        ],
-        conclusion: "未通过（存在确认问题），详见内容质量报告。",
-      })
-    );
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 1, `坏链接应阻止常规发布：${diagnosticsOf(validated)}`);
-    const diagnostics = diagnosticsOf(validated);
-    assert(diagnostics.includes("链接"), "坏链接诊断应可定位到链接问题");
-    assert(diagnostics.includes("missing-result.md"), "坏链接诊断应指到缺失的链接目标");
-    console.log("PASS: 综述中的坏链接被定位并阻止常规发布");
-  }
-
-  // 场景 9：未填占位（必填人工字段仍为 /*…*/）→ 后置校验阻止常规发布。
-  {
-    const runId = "r-placeholder";
-    await writeCraftedPair(project, runId);
-    let manifestPath = await validateCraftedBaseline(project, runId);
-
-    const dir = path.join(project, "candidates", runId);
-    await writeFile(
-      path.join(dir, "report.md"),
-      reportMarkdown({
-        runId,
-        coverage: ["AGENTS.md 43ab04f：已审"],
-        items: [
-          defaultItem("C1", {
-            manualReview: "/*确认缺陷｜确认误报｜证据不足｜范围外*/",
-          }),
-        ],
-        conclusion: "未通过：存在 1 项待人工复核的确认问题，编号：C1",
-      })
-    );
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 1, `未填占位应阻止常规发布：${diagnosticsOf(validated)}`);
-    const diagnostics = diagnosticsOf(validated);
-    assert(diagnostics.includes("占位"), "占位诊断应可定位到占位问题");
-    assert(diagnostics.includes("人工复核"), "占位诊断应指到对应的必填字段");
-    console.log("PASS: 必填人工字段未填占位被定位并阻止常规发布");
-
-    // 防误报：原文证据或引述中的普通 /*…*/ 应为原样保留，不作为待填字段。
-    const runIdEvidence = "r-placeholder-evidence";
-    await writeCraftedPair(project, runIdEvidence, {
-      items: [
-        defaultItem("C1", {
-          evidence: "原文引述：/*仅当次任务上下文，不属于仓库常用入口*/。",
-        }),
-      ],
-    });
-    manifestPath = await validateCraftedBaseline(project, runIdEvidence);
-    const validEvidence = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(
-      validEvidence.code,
-      0,
-      `原文证据中的普通占位符不应误报：${diagnosticsOf(validEvidence)}`
-    );
-    console.log("PASS: 原文证据中的普通 /*…*/ 不作为待填字段（无误报）");
-  }
-
-  // 场景 10：编排链接（父子 Agent 报告引用 / 分篇产物链接）→ 后置校验阻止常规发布。
-  {
-    const runId = "r-orchestration";
-    await writeCraftedPair(project, runId);
-    const manifestPath = await validateCraftedBaseline(project, runId);
-
-    const dir = path.join(project, "candidates", runId);
-    const segmentDraft = path.join(project, runId, "segments", "seg-a", "work.md");
-    await writeFile(
-      path.join(dir, "review-summary.md"),
-      summaryMarkdown({
-        runId,
-        coverageStatus: ["AGENTS.md 43ab04f：已审"],
-        links: [{ label: "内容质量报告", path: path.join(dir, "report.md") }],
-        conclusion: "未通过（存在确认问题），详见内容质量报告。",
-        extra: [
-          `- 分篇来源：[seg-a/work.md](${fileUrl(segmentDraft)})（父子 Agent 报告，见编排记录）`,
-        ],
-      })
-    );
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 1, `编排引用应阻止常规发布：${diagnosticsOf(validated)}`);
-    const diagnostics = diagnosticsOf(validated);
-    assert(diagnostics.includes("编排"), "编排诊断应可定位到编排引用");
-    assert(diagnostics.includes("seg-a") || diagnostics.includes("父子"), "编排诊断应指到编排来源");
-    console.log("PASS: 正式产物中的编排链接和父子 Agent 引用被定位并阻止发布");
-  }
-
-  // 场景 11：校验后改写 → 绑定文件摘要，改后的候选无法按旧校验通过。
-  {
-    const runId = "r-rewrite";
-    const contextPath = await writeContext(project, `context-${runId}.json`, runId);
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "content",
-      scope: [{ document: "AGENTS.md", version: "43ab04f" }],
-      results: [resultOf("seg-a", "AGENTS.md", [itemOf("C1")])],
-    });
-    const composed = await compose({
-      root: project,
-      contextFile: contextPath,
-      manifestFile: manifestPath,
-    });
-    assertEqual(composed.code, 0, `compose 应成功：${composed.diagnostics}`);
-    let validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 0, `改写前校验应通过：${diagnosticsOf(validated)}`);
-
-    await fs.appendFile(composed.reportPath, "- 被改写：发布前补写一段说明。\n", "utf8");
-    validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 1, `校验后改写应阻止常规发布：${diagnosticsOf(validated)}`);
-    const diagnostics = diagnosticsOf(validated);
-    assert(diagnostics.includes("版本已变化"), "改写诊断应指明候选版本已经变化");
-    assert(diagnostics.includes(composed.reportPath), "改写诊断应定位到改写的产物文件");
-    console.log("PASS: 校验后改写被文件摘要绑定拦截并阻止发布");
-  }
-
-  // 场景 6b：覆盖冲突（同一文档被两份结果重复覆盖）→ 定位冲突并阻止常规发布。
-  {
-    const runId = "r-coverage-conflict";
-    await writeCraftedPair(project, runId);
-    const artifacts = await readCraftedArtifacts(project, runId);
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "content",
-      scope: [{ document: "AGENTS.md", version: "43ab04f" }],
-      results: [
-        resultOf("seg-a", "AGENTS.md", [itemOf("C1")]),
-        resultOf("seg-b", "AGENTS.md", [itemOf("C1")]),
-      ],
-      artifacts,
-    });
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 2, `覆盖冲突应作为输入冲突失败：${diagnosticsOf(validated)}`);
-    const diagnostics = diagnosticsOf(validated);
-    assert(diagnostics.includes("覆盖"), "覆盖冲突诊断应可定位到覆盖问题");
-    assert(diagnostics.includes("冲突"), "覆盖冲突诊断应指明冲突");
-    assert(diagnostics.includes("AGENTS.md"), "覆盖冲突诊断应指到冲突的文档");
-    console.log("PASS: 同一文档被多份结果覆盖被定位并阻止常规发布");
-  }
-
-  // 场景 6c：未声明文档（结果覆盖 scope 之外的文档）→ 定位并阻止常规发布。
-  {
-    const runId = "r-undeclared";
-    await writeCraftedPair(project, runId);
-    const manifestPath = await writeManifest(project, runId, {
-      mode: "content",
-      scope: [{ document: "AGENTS.md", version: "43ab04f" }],
-      results: [resultOf("seg-a", "OTHER.md", [itemOf("C1")])],
-      artifacts: await readCraftedArtifacts(project, runId),
-    });
-    const validated = await validateReport({ root: project, manifestFile: manifestPath });
-    assertEqual(validated.code, 2, `未声明文档应作为输入冲突失败：${diagnosticsOf(validated)}`);
-    const diagnostics = diagnosticsOf(validated);
-    assert(diagnostics.includes("未声明"), "未声明文档诊断应可识别结果中的未知文档");
-    assert(diagnostics.includes("OTHER.md"), "未声明文档诊断应指到该文档");
-    console.log("PASS: 结果中出现 scope 之外的未声明文档被定位并阻止常规发布");
-  }
+  // ── 场景 6：命令帮助不再出现 accept / compose。 ──
+  await scenario("validate-report（T021）：命令帮助中不出现 accept 或 compose", async () => {
+    const help = await runCli(REVIEW_EVIDENCE_CLI, ["--help"], { cwd: repoRoot });
+    assertEqual(help.code, 0, `--help 应退出 0：${cliDetail(help)}`);
+    assert(!help.stdout.includes("accept"), "命令帮助不应再出现 accept");
+    assert(!help.stdout.includes("compose"), "命令帮助不应再出现 compose");
+  });
 } finally {
-  await cleanupTempProject(project, "wenlab-review-report", id);
+  for (const entry of cleanups) {
+    await fs.rm(entry, { recursive: true, force: true });
+  }
+  await fs.rm(TEST_RUN_ROOT, { recursive: true, force: true });
 }
 
-console.log("Review report contract tests PASS.");
+// ---------------------------------------------------------------------------
+// 汇总与退出码
+// ---------------------------------------------------------------------------
+
+const failed = results.filter((result) => result.status === "FAIL");
+console.log(`\nReview report (validate-report) contract tests：PASS ${results.length - failed.length}，FAIL ${failed.length}`);
+if (failed.length > 0) {
+  for (const failure of failed) {
+    console.log(`  - ${failure.name}`);
+  }
+  process.exitCode = 1;
+} else {
+  console.log("全部 validate-report 契约场景通过。");
+  process.exitCode = 0;
+}

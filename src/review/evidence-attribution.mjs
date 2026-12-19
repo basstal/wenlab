@@ -28,14 +28,23 @@
 //
 // 输入形态（等价案例证据）：每条证据自包含归因维度输入（见 fixture
 // tests/fixtures/review-evidence/attribution-cases.json 的 evidence 结构），
-// 由对账/接收链路（T025）从案例记录与规范差异观察构建；本模块不做文件访问，
-// 只做确定性计算。
+// 由对账链路（T025）从案例记录与规范差异观察构建；本模块的 attributeCase
+// 不做文件访问，只做确定性计算。
 //
-// 无新增依赖说明：本模块不 import evidence-cases.mjs，避免在 T025 的
-// reconcile → cases → attribution 链路中制造不必要的耦合；案例记录形态由
-// normalizeCaseRecord（T023）负责，归因输入由调用方按本模块文档化的字段构建。
+// T014（US2）新增批次目录归因入口 attributeBatchCases / findBatchAttributions：
+// 只从批次目录的 work.md、trace.md、reconcile.json 与 cases/（经
+// evidence-cases 的 readBatchEvidenceContext / collectCasesFromBatch 读取，
+// 所有读取目标都位于批次目录之内，不读取 acceptance/）生成或查找归因，并把
+// 归因决定直接绑定批次 reconcile.json 中的 commit SHA。
+//
+// 无新增依赖说明：attributeCase 仍是纯计算，不访问文件；批次入口复用仓库既有
+// 模块（evidence-cases），evidence-cases 不 import 本模块，reconcile → cases →
+// attribution 链路无循环依赖。案例记录形态由 normalizeCaseRecord（T023）负责，
+// 归因输入由调用方按本模块文档化的字段构建。
 
+import path from "node:path";
 import { normalizeCaseId } from "./evidence-identity.mjs";
+import { collectCasesFromBatch, readBatchEvidenceContext } from "./evidence-cases.mjs";
 
 /** 归因决定结构版本。 */
 export const ATTRIBUTION_SCHEMA = "review-evidence-attribution/v1";
@@ -478,4 +487,330 @@ export function formatAttributionDecision(decision) {
     `open=${(decision?.openReasons ?? []).join(",") || "none"}`,
     `missing=${(decision?.missingInfo ?? []).length}`,
   ].join(" ");
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 批次目录归因（T014 / US2）：从批次目录生成或查找归因
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// attributeCase 是纯计算入口；批次目录入口 attributeBatchCases /
+// findBatchAttributions 只从批次目录的 work.md、trace.md、reconcile.json 与
+// cases/ 读取证据（经 evidence-cases 的 readBatchEvidenceContext /
+// collectCasesFromBatch，所有读取目标都位于批次目录之内），不再读取
+// acceptance/ 接收或例外记录。每条归因决定直接绑定批次 reconcile.json
+// 中的 commit SHA（含 reviewCommit），并返回证据来源清点。
+
+/** 案例草稿「影响范围」「历史规范」标签名（与 evidence-cases 渲染口径一致）。 */
+const DRAFT_LABEL_SCOPE = "影响范围";
+const DRAFT_LABEL_NORMS = "历史规范";
+
+/** 案例草稿「影响范围」标签中「规范/技能类：」段的前缀。 */
+const DRAFT_SCOPE_RULE_PREFIX = "规范/技能类：";
+
+/** 从案例草稿「影响范围」标签文本提取规范/技能/路由类文档路径。 */
+function scopeRuleDocsFromDraft(scopeLabel) {
+  const label = String(scopeLabel ?? "");
+  const segmentIndex = label.indexOf(DRAFT_SCOPE_RULE_PREFIX);
+  if (segmentIndex < 0) {
+    return [];
+  }
+  return label
+    .slice(segmentIndex + DRAFT_SCOPE_RULE_PREFIX.length)
+    .split(/[、；;]/)
+    .map((part) => part.trim())
+    .filter((part) => part !== "" && !part.startsWith("（") && !part.endsWith("）"));
+}
+
+/** 从案例草稿「历史规范」「影响范围」标签推导文章类型。 */
+function articleTypeFromDraft(normsLabel, scopeLabel) {
+  const norms = String(normsLabel ?? "");
+  const labeled = norms.match(/文章类型：([^\s；;、]+)/);
+  if (labeled) {
+    return labeled[1].trim();
+  }
+  const document = String(scopeLabel ?? "").match(/被审文档：([^\s；;、]+)/);
+  if (document) {
+    const base = document[1].trim().split("/").pop().replace(/\.md$/i, "");
+    if (base !== "") {
+      return base;
+    }
+  }
+  return "AGENTS.md";
+}
+
+/**
+ * 从批次归因证据中的规范/技能/路由文档路径推导根因与判别输入。
+ * 优先级：技能路径 > 路由登记 > L1 > L2 > L3/项目登记；无规则文档时按
+ * 仅当次上下文（无需持久修订）。多条路径命中时取最能区分落点的类别。
+ */
+function rootCauseFromRuleDocs(ruleDocs) {
+  const docs = Array.isArray(ruleDocs) ? [...ruleDocs] : [];
+  if (docs.some((doc) => /\.agents\/skills\//i.test(doc))) {
+    return { rootCause: ROOT_CAUSES.skillExecution, ruleAllows: true };
+  }
+  if (docs.some((doc) => /docs\/文章类型路由\.md$/i.test(doc))) {
+    return {
+      rootCause: ROOT_CAUSES.routeRegistration,
+      routeTypeCorrect: true,
+      routeMissing: true,
+    };
+  }
+  if (docs.some((doc) => /docs\/rules\/l1\//i.test(doc))) {
+    return { rootCause: ROOT_CAUSES.ruleGap, crossType: true, ruleAllows: false };
+  }
+  if (docs.some((doc) => /docs\/rules\/l2\//i.test(doc))) {
+    return { rootCause: ROOT_CAUSES.ruleGap, ruleAllows: false };
+  }
+  if (docs.some((doc) => /\.wenlab\/l3\.yaml$/i.test(doc) || /docs\/rules\/l3\//i.test(doc))) {
+    return {
+      rootCause: ROOT_CAUSES.ruleGap,
+      projectSpecific: true,
+      l3Registered: true,
+      ruleAllows: false,
+    };
+  }
+  return { rootCause: ROOT_CAUSES.contextOnly };
+}
+
+/** 从 reconcile.json 各事件的 candidateCases 收集已记录归因（权威查找路径）。 */
+function storedAttributionsFromReconcile(reconcile) {
+  const stored = new Map();
+  if (reconcile === null || typeof reconcile !== "object") {
+    return stored;
+  }
+  for (const event of Array.isArray(reconcile.Events) ? reconcile.Events : []) {
+    for (const candidate of Array.isArray(event?.candidateCases) ? event.candidateCases : []) {
+      if (!candidate || typeof candidate !== "object") {
+        continue;
+      }
+      const caseId = typeof candidate.caseId === "string" ? candidate.caseId.trim() : "";
+      if (caseId === "" || !candidate.attribution || typeof candidate.attribution !== "object") {
+        continue;
+      }
+      stored.set(caseId, candidate.attribution);
+    }
+  }
+  return stored;
+}
+
+/**
+ * 从批次案例记录与案例草稿文本推导 attributeCase 的等价归因证据（T014）。
+ *
+ * 结构化字段优先（record.impactScope.ruleDocs / historicalNorms.articleType，
+ * 来自 reconcile.json 事件的条目）；草稿派生记录缺少结构时回退到案例草稿的
+ * 「影响范围」「历史规范」标签文本。调用方可用 options.evidenceOverrides /
+ * options.evidenceFor 覆盖判别输入（如 l3-scope 的 inScope=false、冲突未裁定
+ * 的 conflict、信息不足的 appliedRulesVerified=false），从而支持规范冲突未
+ * 裁定与信息不足保持开放的批次归因。
+ */
+function batchEvidenceFor({ record, draftParsed, override }) {
+  const recordRuleDocs = ((record?.impactScope?.ruleDocs ?? []) || []).filter(
+    (doc) => typeof doc === "string" && doc.trim() !== ""
+  );
+  const labels = draftParsed?.labels ?? {};
+  const ruleDocs =
+    recordRuleDocs.length > 0 ? recordRuleDocs : scopeRuleDocsFromDraft(labels[DRAFT_LABEL_SCOPE]);
+  const articleType =
+    typeof record?.historicalNorms?.articleType === "string" &&
+    record.historicalNorms.articleType.trim() !== ""
+      ? record.historicalNorms.articleType.trim()
+      : articleTypeFromDraft(labels[DRAFT_LABEL_NORMS], labels[DRAFT_LABEL_SCOPE]);
+  const evidence = {
+    caseId: typeof record?.caseId === "string" ? record.caseId : "attribution",
+    articleType,
+    rootCause: "",
+    crossType: false,
+    projectSpecific: false,
+    l3Registered: null,
+    inScope: null,
+    ruleAllows: null,
+    skillBehavior: null,
+    routeTypeCorrect: false,
+    routeMissing: false,
+    appliedRulesVerified: record?.historicalNorms?.available === true ? true : null,
+    missingInfo: [],
+    ...rootCauseFromRuleDocs(ruleDocs),
+  };
+  if (override && typeof override === "object") {
+    Object.assign(evidence, override);
+  }
+  return evidence;
+}
+
+/**
+ * 从批次目录生成归因决定（T014）。
+ *
+ * 只读取批次目录内的 work.md、trace.md、reconcile.json 与 cases/；案例记录
+ * 来自批次目录 cases/（与 reconcile.json 事件），归因决定按案例逐条生成或按
+ * reconcile.json 已记录归因查找，并直接绑定 reconcile.json 的 commit SHA。
+ *
+ * 规则：
+ *   - reconcile.json 已为某 caseId 记录归因（事件 candidateCases.attribution）
+ *     时，查找并原样复用该归因（source=reconcile-attribution）；
+ *   - 未记录时，从批次记录与案例草稿文本推导等价证据并调用 attributeCase
+ *     （source=batch-derived），保持六类落点、冲突未裁定与信息不足的口径；
+ *   - options.evidenceOverrides / options.evidenceFor 可覆盖/补充判别输入；
+ *   - 所有文件读取都发生在批次目录之内（work.md / trace.md / reconcile.json /
+ *     cases/），不会读取批次目录之外的文件。
+ *
+ * @param {string} batchDir 批次目录（工作稿路径的父目录）。
+ * @param {object} [options]
+ * @param {string[]} [options.caseIds] 只归因这些 caseId。
+ * @param {object} [options.evidenceOverrides] caseId → 归因证据覆盖片段。
+ * @param {Function} [options.evidenceFor] (record, draftParsed) → 归因证据补充片段。
+ * @returns {Promise<object>} { schema, batchDir, runId, commitSha, reviewCommit,
+ *           commitBound, sources, decisions }。
+ */
+export async function attributeBatchCases(batchDir, options = {}) {
+  if (typeof batchDir !== "string" || batchDir.trim() === "") {
+    throw new EvidenceAttributionError("批次目录必须显式提供且非空", {
+      code: "EVIDENCE_ATTRIBUTION_BATCH_DIR",
+    });
+  }
+  const base = path.resolve(batchDir);
+  const context = await readBatchEvidenceContext(base);
+  const records = await collectCasesFromBatch(base);
+  const desired =
+    Array.isArray(options.caseIds) && options.caseIds.length > 0 ? new Set(options.caseIds) : null;
+  const overrides =
+    options.evidenceOverrides && typeof options.evidenceOverrides === "object"
+      ? options.evidenceOverrides
+      : {};
+  const evidenceFor = typeof options.evidenceFor === "function" ? options.evidenceFor : null;
+  const stored = storedAttributionsFromReconcile(context.reconcile);
+  const decisions = [];
+
+  for (const record of records) {
+    if (desired && !desired.has(record.caseId)) {
+      continue;
+    }
+    const draftParsed =
+      (context.caseDrafts ?? []).find(
+        (draft) => draft.parsed !== null && draft.parsed.caseId === record.caseId
+      )?.parsed ?? null;
+    const storedDecision = stored.get(record.caseId) ?? null;
+    let decision;
+    let source;
+    if (storedDecision) {
+      decision = {
+        schema: ATTRIBUTION_SCHEMA,
+        caseId: record.caseId,
+        status: storedDecision.status,
+        openReasons: [
+          ...(Array.isArray(storedDecision.openReasons) ? storedDecision.openReasons : []),
+        ],
+        landing:
+          storedDecision.landing && typeof storedDecision.landing === "object"
+            ? {
+                ...storedDecision.landing,
+                affectedTypes: Array.isArray(storedDecision.landing.affectedTypes)
+                  ? [...storedDecision.landing.affectedTypes]
+                  : [],
+              }
+            : null,
+        missingInfo: [
+          ...(Array.isArray(storedDecision.missingInfo) ? storedDecision.missingInfo : []),
+        ],
+        conflictParties: [],
+        pendingAdjudication: [],
+        priorDecisions: [],
+        requirementChanged: false,
+        normVersion:
+          typeof storedDecision.normVersion === "string" ? storedDecision.normVersion : null,
+        noRevisionBasis:
+          storedDecision.status === ATTRIBUTION_STATUS.noRevisionNeeded
+            ? ["reconcile.json 已记录无需持久修订归因（批次内可直接复核）"]
+            : [],
+        attributionSource: "reconcile-attribution",
+      };
+      source = "reconcile-attribution";
+    } else {
+      const override =
+        overrides[record.caseId] ?? (evidenceFor ? evidenceFor(record, draftParsed) : null);
+      try {
+        decision = attributeCase(batchEvidenceFor({ record, draftParsed, override }));
+        decision.attributionSource = "batch-derived";
+        source = "batch-derived";
+      } catch {
+        decision = null;
+        source = "derivation-failed";
+      }
+    }
+    decisions.push({
+      caseId: record.caseId,
+      record,
+      decision,
+      source,
+      commitSha: context.commitSha,
+      reviewCommit: context.reviewCommit,
+      commitBound: context.commitSha !== null,
+    });
+  }
+  decisions.sort((a, b) => (a.caseId < b.caseId ? -1 : a.caseId > b.caseId ? 1 : 0));
+
+  return {
+    schema: ATTRIBUTION_SCHEMA,
+    batchDir: base,
+    runId: context.runId,
+    commitSha: context.commitSha,
+    reviewCommit: context.reviewCommit,
+    commitBound: context.commitSha !== null,
+    sources: {
+      work: context.work !== null,
+      trace: context.trace !== null,
+      reconcile: context.reconcile !== null,
+      cases: context.caseDrafts.length,
+      caseFiles: context.caseDrafts.map((draft) => draft.relativePath),
+    },
+    decisions,
+  };
+}
+
+/**
+ * 在批次目录中查找归因决定（T014）。
+ *
+ * 先经 attributeBatchCases 生成/查找本批次全部归因，再按查询字段过滤：
+ * caseId（精确）、runId（精确）、status（landed / open / no-revision-needed）、
+ * landingKind（l1 / l2 / l3 / route / skill）、commitSha（批次对账 SHA）。命中项
+ * 保留 matchedBy 与实际批次绑定（commitSha）。
+ *
+ * @param {string} batchDir 批次目录。
+ * @param {object} [query] 查询字段（见上）。
+ * @param {object} [options] 透传给 attributeBatchCases 的选项。
+ * @returns {Promise<Array<object>>} 按 caseId 排序的命中项。
+ */
+export async function findBatchAttributions(batchDir, query = {}, options = {}) {
+  const result = await attributeBatchCases(batchDir, options);
+  const q = {
+    caseId: String(query?.caseId ?? "").trim(),
+    runId: String(query?.runId ?? "").trim(),
+    status: String(query?.status ?? "").trim(),
+    landingKind: String(query?.landingKind ?? "").trim(),
+    commitSha: String(query?.commitSha ?? "").trim(),
+  };
+  const hasQuery = Object.values(q).some((value) => value !== "");
+  const hits = [];
+  for (const entry of result.decisions) {
+    const matchedBy = [];
+    if (q.caseId !== "" && entry.caseId === q.caseId) {
+      matchedBy.push("caseId");
+    }
+    if (q.runId !== "" && result.runId === q.runId) {
+      matchedBy.push("runId");
+    }
+    if (q.status !== "" && entry.decision && entry.decision.status === q.status) {
+      matchedBy.push("status");
+    }
+    if (q.landingKind !== "" && entry.decision?.landing?.kind === q.landingKind) {
+      matchedBy.push("landingKind");
+    }
+    if (q.commitSha !== "" && entry.commitSha === q.commitSha) {
+      matchedBy.push("commitSha");
+    }
+    if (!hasQuery || matchedBy.length > 0) {
+      hits.push({ ...entry, matchedBy });
+    }
+  }
+  hits.sort((a, b) => (a.caseId < b.caseId ? -1 : a.caseId > b.caseId ? 1 : 0));
+  return hits;
 }

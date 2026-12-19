@@ -1,6 +1,6 @@
 # Quickstart: C2 审阅证据验收
 
-以下为实现后的验收步骤。当前计划阶段只验证了历史原文与仓库差异。以 Node.js ≥22.18.0 和已有仓库依赖为前提。使用仓库根目录的 `.tmp/` 准备验收输入和输出；正式接入需改用项目指定的长期留存目录。
+以下为实现后的验收步骤。当前计划阶段只验证了历史原文与仓库差异。以 Node.js ≥22.18.0 和已有仓库依赖为前提。输出目录由脚本创建在被审仓库的 `.tmp/wenlab-docs-audit/` 下。
 
 ## 1. 准备真实触发案例
 
@@ -8,18 +8,19 @@
 
 ## 2. 生成并校验 Markdown 工作稿
 
-把报告和来源上下文准备为 `.tmp/c2-audit.md` 与 `.tmp/c2-context.json`。上下文应携带目标版本及范围所需的可验证信息。执行计划中的命令：
+在本仓库先准备只含 C2 问题的原稿 `.tmp/c2-issues.md` 和来源上下文 `.tmp/c2-context.json`。上下文应携带目标版本及范围所需的可验证信息。执行计划中的命令：
 
 ```powershell
-node ./src/review-evidence.mjs capture --batch .tmp/c2-batch --report .tmp/c2-audit.md --context .tmp/c2-context.json
-node ./src/review-evidence.mjs validate --draft .tmp/c2-batch/work.md
+node ./src/review-evidence.mjs prepare
+node ./src/review-evidence.mjs capture --report .tmp/c2-issues.md --context .tmp/c2-context.json
+node ./src/review-evidence.mjs validate
 ```
 
-指针只写工作稿路径，例如 `.tmp/c2-pointer.json` 的内容为 `{ "draft": "<.tmp/c2-batch/work.md 的绝对路径>" }`。再准备一份多写 `runId` 的指针，确认对账因此不开始。
+`.wenlab/review-pointer.json` 只能是 `{ "output": ".tmp/wenlab-docs-audit/output-<yyyyMMddTHHmmss>" }`。再分别改成绝对路径、多写 `runId`、或让 `output` 含 `..`，确认对账因此不开始。`.wenlab/.gitignore` 应忽略 `review-pointer.json`。
 
-原报告应保持原字节，包括历史 C2 标题中的 `P1`。工作稿按[契约](contracts/review-markdown.md)保留原 C2 编号及四个问题字段，省略标题中的严重度并追加复核字段。定稿中没有严重度。审阅已完成但仍存在确认问题时，结论为未通过并引用 C2。第一次校验应定位 C2 的「人工复核」占位。填写 `确认缺陷`，保留可选说明为空或保留其原占位，再校验一次。字段校验应通过。原始模型来源缺口应继续显示。此时尚未对账。
+审阅技能在该输出目录根写入标题为「审阅报告汇总」的 `audit-input.md`，正文链接 `batch/work.md`，且不包含 C2 问题全文。`batch/original.md` 与 `batch/work.md` 只含内容质量问题。原始快照保持问题稿字节，包括历史 C2 标题中的 `P1`。工作稿按[契约](contracts/review-markdown.md)保留原 C2 编号及四个问题字段，省略标题中的严重度并追加复核字段。第一次校验应定位 C2 的「人工复核」占位。填写 `确认缺陷`，保留可选说明为空或保留其原占位，再校验一次。字段校验应通过。原始模型来源缺口应继续显示。此时尚未对账。
 
-验证围栏代码和原判定证据里的普通 `/*…*/` 不触发。覆盖 LF/CRLF、无问题报告、显示编号重排、重复或复制 ID、未经处置的整项删除，以及必填说明未填。
+验证围栏代码和原判定证据里的普通 `/*…*/` 不触发。覆盖 LF/CRLF、无问题报告、显示编号重排、重复或复制 ID、未经处置的整项删除，以及必填说明未填。对一个不是 git 仓库的目录运行 `prepare`，确认退出码为 2 且没有新的输出目录。
 
 ## 3. 用一次提交完成对账
 
@@ -27,22 +28,22 @@ node ./src/review-evidence.mjs validate --draft .tmp/c2-batch/work.md
 
 ```powershell
 git diff --name-only 21e4adc^ 21e4adc -- AGENTS.md
-node ./src/review-evidence.mjs reconcile --pointer .tmp/c2-pointer.json --commit 21e4adc
+node ./src/review-evidence.mjs reconcile --commit 21e4adc
 ```
 
-`git diff` 的输出应包含 `AGENTS.md`。`.tmp/c2-batch/reconcile.json` 应记下 `21e4adc` 和父提交 `43ab04f`，`trace.md` 没有待填写项，并能回查同目录的 `original.md` 与 `work.md`。这些文件不得出现在批次目录之外。重复执行时事件数量不增加。不把修订建议和差异正文做对照。
+`git diff` 的输出应包含 `AGENTS.md`。指针所记目录下的 `batch/reconcile.json` 应记下 `21e4adc` 和父提交 `43ab04f`，`batch/trace.md` 没有待填写项，并能回查同目录的 `original.md` 与 `work.md`。这些文件不得出现在该输出目录之外。`audit-input.md` 与 `batch/original.md` 的字节保持审阅技能写出的版本。重复执行时事件数量不增加。不把修订建议和差异正文做对照。
 
-再分别确认下列情况退出码为 1，且不新增 `reconcile.json`：工作稿仍是占位、不带 `--commit`、`--commit` 指向一个不含 `AGENTS.md` 的提交、目标路径有未提交修改。把人工复核改成「确认误报」后不带 `--commit` 再运行；只有目标文档相对 `context.json` 里的复核 SHA 没有新差异时才通过。命令帮助中不再出现 `accept`。
+再分别确认下列情况退出码为 1，且不新增 `reconcile.json`：工作稿仍是占位、不带 `--commit`、`--commit` 指向一个不含 `AGENTS.md` 的提交、目标路径有未提交修改。把人工复核改成「确认误报」后不带 `--commit` 再运行；只有目标文档相对 `context.json` 里的复核 SHA 没有新差异时才通过。命令帮助中不再出现 `accept` 或 `compose`。
 
-## 4. 验证单 Agent 与多 Agent 的正式产物
+## 4. 验证汇总、内容质量稿和对账留存
 
-对普通审阅、分篇审阅和仅格式质量三种输入分别运行计划中的 `compose` 及 `validate-report`，确认 `report.md` 与 `review-summary.md` 只出现在各自的批次目录，并且命令记录绑定 `reconcile.json` 里的 SHA。再引入坏链接、重复覆盖、未填占位和校验后改写，确认该轮都不记为对账完成，而已有的 `reconcile.json` 仍在。
+对普通审阅、分篇审阅和仅格式质量三种输入分别完成审阅技能的写出，再运行 `validate-report`。三种都有标题为「审阅报告汇总」的 `audit-input.md`。有内容质量时，`batch/original.md` 与 `batch/work.md` 只含问题，汇总指向 `batch/work.md` 的链接可解析。仅格式质量时不生成这两份问题稿。对账之后不出现 `report.md` 或 `review-summary.md`。再引入坏链接、重复覆盖、未填占位和校验后改写，确认该轮都不记为对账完成，已有的 `reconcile.json` 仍在，汇总和原始快照未被改写。
 
-以同一组文档准备两个输入。一组是单次审阅结果，另一组是按文档拆分的结果，各分篇可有相同的本地问题编号。在相同规则下分别定稿。每组应生成一篇内容质量报告和一篇综述；比较章节、条目字段、统一编号和链接规则。综述仅引用本轮正式审计产物，两个正式文件都没有父子 Agent 报告链接或编排说明。移除任一分篇结果，核对综述和内容质量报告均标明覆盖未完成；移除某项格式检查的产物，综述应显示对应状态而不生成无效链接。
+以同一组文档准备两个输入。一组是单次审阅结果，另一组是按文档拆分的结果，各分篇可有相同的本地问题编号。在相同规则下分别定稿。两份内容质量稿的条目字段和统一编号一致。汇总不重列问题全文，也没有父子 Agent 报告链接。移除任一分篇结果，汇总标明覆盖未完成。
 
 ## 5. 回归并关闭或继续待验证
 
-从批次目录 `cases/` 里的案例草稿核对旧版、新版，以及删除指南链接的边界变体。先固定模型、候选版本、必验案例和预期，再通过写作或语义审阅的正常入口运行对照。人工仅填写「回归结果」，然后对草稿执行 `verify-case`。
+从 `batch/cases/` 里的案例草稿核对旧版、新版，以及删除指南链接的边界变体。先固定模型、候选版本、必验案例和预期，再通过写作或语义审阅的正常入口运行对照。人工仅填写「回归结果」，然后对草稿执行 `verify-case`。
 
 若只有历史 C2 报告和提交差异、旧模型无法执行或边界案例未跑，预期保持待验证。全部必验对照符合条件且覆盖的提交等于对账留下的 `21e4adc` 时，才能生成已验证关闭。检查同一案例可在复发时追加证据并重新打开。
 
