@@ -37,7 +37,7 @@ const commandSpecs = new Map([
 ]);
 
 const exitCodeContract = {
-  0: "该命令已完成。validate 通过只表示工作稿字段可进入对账，reconcile 通过只表示批次目录里已经留下 SHA。",
+  0: "该命令已完成。validate 通过表示工作稿字段和位置中的目标文档可进入修订，reconcile 通过只表示批次目录里已经留下 SHA。",
   1: "指针不合约定、工作稿仍有待填项、提交不是单父提交、必改文档没有出现在差异中、无必改项时却带了 --commit 或目标文档已有新差异。不覆盖已有的 reconcile.json。",
   2: "输入或 git 读取失败，例如批次目录无法创建、原稿缺失、SHA 无法解析或标识冲突。保留旧文件。",
 };
@@ -57,14 +57,14 @@ function usage() {
     "Commands (contracts/review-evidence-cli.md):",
     "  prepare         无路径参数；目标仓库取被审文档所在 git 仓库",
     "  capture         --report <file> --context <file>",
-    "  validate        无路径参数；工作稿取指针下的 batch/work.md",
+    "  validate        无路径参数；工作稿取指针下的 batch/work.md，并核对位置中的目标文档",
     "  reconcile       有必改项时另加 --commit <sha>",
     "  validate-report 无路径参数",
     "",
     "reconcile 无必改项时不得带 --commit。通用帮助：--help 或 -h。",
     "",
     "Exit codes (review-evidence-cli.md):",
-    "  0  该命令已完成。validate 通过只表示工作稿字段可进入对账。reconcile 通过只表示 batch/ 里已经留下 SHA。",
+    "  0  该命令已完成。validate 通过表示工作稿字段和位置中的目标文档可进入修订。reconcile 通过只表示 batch/ 里已经留下 SHA。",
     "  1  指针不合约定、工作稿仍有待填项、提交不是单父提交、必改文档没有出现在差异中、无必改项时却带了 --commit 或目标文档已有新差异。不覆盖已有的 reconcile.json。",
     "  2  输入或 git 读取失败，例如目标不是 git 仓库、输出目录无法创建、原稿缺失、SHA 无法解析或标识冲突。保留旧文件。不回落当前工作目录。",
   ].join("\n");

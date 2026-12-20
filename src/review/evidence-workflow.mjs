@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { readOutputPointer, writeOutputPointer } from "./evidence-batch.mjs";
@@ -32,6 +32,7 @@ import {
   normalizeModelSourceLabel,
   parseModelSourceText,
 } from "./evidence-provenance.mjs";
+import { locationDocumentIssues, locationDocuments } from "./evidence-location.mjs";
 
 export const WORK_FILE_NAME = "work.md";
 
@@ -396,6 +397,58 @@ function deriveExpectedDraft(contextData, originalText) {
   };
 }
 
+function git(root, args) {
+  return execFileSync("git", ["--literal-pathspecs", ...args], {
+    cwd: root,
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+async function locateRepoRoot({ draftPath, startDirectory }) {
+  const candidates = [];
+  if (startDirectory) {
+    candidates.push(path.resolve(String(startDirectory)));
+  }
+  if (draftPath) {
+    candidates.push(path.dirname(draftPath));
+  }
+  for (const candidate of candidates) {
+    const located = await locateWorktreeRoot(candidate);
+    if (located.inGit && located.root) {
+      return located.root;
+    }
+  }
+  return null;
+}
+
+function resolveReviewCommit(root, contextData) {
+  const given = String(
+    contextData?.reviewCommit || contextData?.target?.auditedVersion?.commit || ""
+  ).trim();
+  const resolved = git(root, ["rev-parse", given || "HEAD"])
+    .toString("utf8")
+    .trim();
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(resolved)) {
+    throw new Error("审阅上下文缺少可解析的复核 SHA");
+  }
+  return resolved;
+}
+
+function listTrackedDocuments(root, tree, documents) {
+  if (documents.length === 0) {
+    return new Set();
+  }
+  return new Set(
+    git(root, ["ls-tree", "-z", tree, "--", ...documents])
+      .toString("utf8")
+      .split("\0")
+      .filter(Boolean)
+      .filter((entry) => /^100(?:644|755) blob /u.test(entry))
+      .map((entry) => entry.slice(entry.indexOf("\t") + 1))
+  );
+}
+
 export async function validateWorkingDraft({ draft, startDirectory = process.cwd() } = {}) {
   const failureResult = (exitCode, reason, extra = {}) => ({
     exitCode,
@@ -430,6 +483,13 @@ export async function validateWorkingDraft({ draft, startDirectory = process.cwd
     draftPath = path.join(batchDir, WORK_FILE_NAME);
   }
   const outputDir = path.dirname(batchDir);
+  const repoRoot = await locateRepoRoot({ draftPath, startDirectory });
+  if (!repoRoot) {
+    return failureResult(
+      2,
+      `目标不是 git 工作树：${draftPath}（validate 需要 git 仓库才能核对位置中的目标文档）`
+    );
+  }
 
   let originalBytes;
   try {
@@ -569,6 +629,46 @@ export async function validateWorkingDraft({ draft, startDirectory = process.cwd
   issues.push(...contractCheck.issues);
 
   issues.push(...duplicateItemIdIssues({ draftItems: scanned.items }));
+
+  let reviewCommit;
+  try {
+    reviewCommit = resolveReviewCommit(repoRoot, contextData);
+  } catch (failure) {
+    return {
+      ...failureResult(
+        2,
+        `无法解析复核 SHA：${failure instanceof Error ? failure.message : String(failure)}`
+      ),
+      digest,
+    };
+  }
+
+  const candidateDocuments = [
+    ...new Set(
+      scanned.items.flatMap((item) => locationDocuments(fieldValue(item, "位置"), repoRoot))
+    ),
+  ];
+  let trackedDocuments;
+  try {
+    trackedDocuments = listTrackedDocuments(repoRoot, reviewCommit, candidateDocuments);
+  } catch (failure) {
+    return {
+      ...failureResult(
+        2,
+        `无法读取复核版本中的目标文档：${failure instanceof Error ? failure.message : String(failure)}`
+      ),
+      digest,
+    };
+  }
+  for (const draftItem of scanned.items) {
+    issues.push(
+      ...locationDocumentIssues({
+        draftItem,
+        repoRoot,
+        tracked: trackedDocuments,
+      }).issues
+    );
+  }
 
   const issueByCode = {};
   for (const issue of issues) {

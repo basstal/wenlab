@@ -594,6 +594,65 @@ try {
     }
   );
 
+  await scenario("validate 拒绝位置链接文字只写文件名的必改项", async () => {
+    const repoDir = await makeTempRepo("location-relative-path");
+    cleanups.push(repoDir);
+    await fs.mkdir(path.join(repoDir, "docs"), { recursive: true });
+    await writeFile(path.join(repoDir, "docs", "guide.md"), "# Guide\n\nOriginal text.\n");
+    await commitAll(repoDir, "audited nested markdown");
+
+    const nestedReportPath = path.join(TEST_RUN_ROOT, "report-nested.md");
+    const nestedUrl = pathToFileURL(path.join(repoDir, "docs", "guide.md"));
+    nestedUrl.hash = "1";
+    await writeFile(
+      nestedReportPath,
+      [
+        "C1. 嵌套文档位置只写了文件名",
+        "   - 位置：",
+        `     [guide.md:1](${nestedUrl.href})`,
+        "   - 判定依据：",
+        "     docs/rules/l1/通用写作规范.md R1",
+        "     「必须：简洁与语义完整性冲突时，保留语义完整性。」",
+        "   - 判定证据：",
+        "     位置链接文字没有写出仓库相对路径。",
+        "   - 修订建议：把位置链接文字改成仓库相对路径。",
+        "",
+      ].join("\n")
+    );
+
+    const outputDir = await prepareBatch(repoDir, nestedReportPath, contextPath);
+    await writeAuditInput(outputDir);
+    const workPath = path.join(outputDir, "batch", "work.md");
+    await fillWork(workPath, "确认缺陷");
+
+    const shortPath = await runCli(REVIEW_EVIDENCE_CLI, ["validate"], { cwd: repoDir });
+    assertEqual(shortPath.code, 1, `短路径 validate 应退出 1：${cliDetail(shortPath)}`);
+    assert(
+      `${shortPath.stdout}\n${shortPath.stderr}`.includes("LOCATION_DOCUMENT_INVALID"),
+      "须报告位置目标文档无效"
+    );
+    const startShort = await runCli(REVIEW_REVISION_CLI, ["start"], { cwd: repoDir });
+    assertEqual(
+      startShort.code,
+      1,
+      `短路径 start 应在 validate 阶段失败：${cliDetail(startShort)}`
+    );
+
+    const work = await readText(workPath);
+    await writeFile(
+      workPath,
+      work
+        .replace("[guide.md:1]", "[docs/guide.md:1]")
+        .replace("   - 人工说明：", "   - 人工说明：把位置链接文字改成仓库相对路径。")
+    );
+    const relativePath = await runCli(REVIEW_EVIDENCE_CLI, ["validate"], { cwd: repoDir });
+    assertEqual(relativePath.code, 0, `相对路径 validate 应退出 0：${cliDetail(relativePath)}`);
+    const startReady = await runCli(REVIEW_REVISION_CLI, ["start"], { cwd: repoDir });
+    assertEqual(startReady.code, 0, cliDetail(startReady));
+    const plan = JSON.parse(startReady.stdout);
+    assertEqual(plan.items[0].documents[0], "docs/guide.md");
+  });
+
   await scenario("validate-report（T021）：命令帮助中不出现 accept 或 compose", async () => {
     const help = await runCli(REVIEW_EVIDENCE_CLI, ["--help"], { cwd: repoRoot });
     assertEqual(help.code, 0, `--help 应退出 0：${cliDetail(help)}`);

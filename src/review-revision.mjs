@@ -4,7 +4,7 @@ import path from "node:path";
 import { locateWorktreeRoot } from "./core/git-worktree.mjs";
 import { readOutputPointer } from "./review/evidence-batch.mjs";
 import { fieldValue, scanReviewMarkdown } from "./review/evidence-markdown.mjs";
-import { extractDocumentPath, isRequiredRevision } from "./review/evidence-reconcile.mjs";
+import { extractDocumentPath, isRequiredRevision } from "./review/evidence-location.mjs";
 import { readBatchContext } from "./review/evidence-audit-input.mjs";
 import {
   OUTPUT_MANUAL_EDITS_NAME,
