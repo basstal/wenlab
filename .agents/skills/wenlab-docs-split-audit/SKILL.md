@@ -172,9 +172,6 @@ node "<wenlab>/src/local-gate.mjs" -Path "<审计范围的绝对路径>" -Report
 `validate-report`。`compose` 与 `accept` 不是命令。
 人工填完工作稿后由 `wenlab-docs-reconcile` 读取交接指针，修订目标文档并交付差异供人工核对。
 用户确认修订结果后由 `wenlab-docs-finalize` 留存手动修改、提交并对账。
-命令参数与退出码遵循
-[审阅证据命令契约](../../../specs/003-retain-case-evidence/contracts/review-evidence-cli.md)，
-工作稿字段遵循[审阅 Markdown 契约](../../../specs/003-retain-case-evidence/contracts/review-markdown.md)。
 一次性脚本、上下文、变更材料与清单写入 `<wenlab>/.tmp/` 下。
 
 ### 6.1 在目标仓库运行 prepare
@@ -242,7 +239,6 @@ node "<wenlab>/src/review-evidence.mjs" prepare
    对应项的 `modelSource` 只写该条运行模型全称；能确定思考强度时，在全称后写中文逗号和思考强度。
    无法取得本轮模型全称时省略 `models.runtime.model`；单条使用了其他模型但无法取得全称时，写 `modelSource: "未知模型"`。
    模型值使用模型自述的全称。
-   参考[验收指南第 2 节](../../../specs/003-retain-case-evidence/quickstart.md#2-生成并校验-markdown-工作稿)。
 5. 在把工作稿交给人工之前调用采集命令。批次目录由交接指针决定：
 
 ```text
@@ -250,7 +246,7 @@ node "<wenlab>/src/review-evidence.mjs" capture --report "<原始报告绝对路
 ```
 
 `capture` 读取被审仓库的 `.wenlab/review-pointer.json`，在批次目录写入 `original.md`
-（原始报告逐字节保留）和 `work.md`（按契约生成的工作稿，只含问题清单及人工字段），
+（原始报告逐字节保留）和 `work.md`（生成的工作稿，只含问题清单及人工字段），
 并把 `--context` 与目标仓库当前复核 commit SHA 写入 `audit-input.md` 的「执行记录」。
 相同原稿重复采集时复用；原稿不同时报错，不覆盖已保存版本。全部产物只落在输出目录内。
 `capture` 失败时，报告错误与退出码，不交付。

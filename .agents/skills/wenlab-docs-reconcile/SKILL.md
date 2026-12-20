@@ -10,7 +10,6 @@ description: >-
 在被审仓库中操作。`<wenlab>` 是本 Skill 真实目录向上找到的 wenlab 仓库根，
 以 `docs/文章类型路由.md` 定位。若 Skill 目录是符号链接或联接点，先解析真实位置。
 工作稿来自被审仓库的固定交接指针。
-流程和产物见[修订交接契约](../../../specs/003-retain-case-evidence/contracts/revision-handoff.md)。
 
 ## 1. 验证工作稿并确定修订范围
 
