@@ -9,7 +9,10 @@ import { readBatchContext } from "./review/evidence-audit-input.mjs";
 import {
   OUTPUT_MANUAL_EDITS_NAME,
   OUTPUT_REVISION_BASELINE_NAME,
+  OUTPUT_REVISION_FILES_NAME,
+  OUTPUT_REVISION_PREEXISTING_NAME,
   OUTPUT_WORK_NAME,
+  isInsideRoot,
   readOutputFile,
   versionOf,
   writeOutputFile,
@@ -50,6 +53,31 @@ function listPaths(root, args) {
   return git(root, args).toString("utf8").split("\0").filter(Boolean);
 }
 
+function uniqueSorted(paths) {
+  return [...new Set(paths)].sort();
+}
+
+function encodePathList(paths) {
+  return `${JSON.stringify({ paths: uniqueSorted(paths) }, null, 2)}\n`;
+}
+
+function decodePathList(bytes, label) {
+  let parsed;
+  try {
+    parsed = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    throw new Error(`${label} 不是可解析的 JSON`);
+  }
+  if (
+    !parsed ||
+    !Array.isArray(parsed.paths) ||
+    parsed.paths.some((item) => typeof item !== "string")
+  ) {
+    throw new Error(`${label} 缺少 paths 字符串数组`);
+  }
+  return uniqueSorted(parsed.paths);
+}
+
 function revisionItems(work, root) {
   return scanReviewMarkdown(work.toString("utf8").replace(/^\uFEFF/, ""))
     .items.filter((item) => isRequiredRevision(fieldValue(item, "人工复核")))
@@ -70,15 +98,38 @@ function revisionItems(work, root) {
     });
 }
 
-function assertTrackedDocuments(root, tree, documents) {
-  if (documents.length === 0) {
-    return;
+function normalizeGitPath(document) {
+  return String(document ?? "").replace(/\\/g, "/");
+}
+
+function assertRelativePath(document) {
+  if (
+    typeof document !== "string" ||
+    document === "" ||
+    path.isAbsolute(document) ||
+    document.includes("\\") ||
+    document.split("/").some((part) => part === "." || part === ".." || part === "")
+  ) {
+    throw new Error(`目标路径无效：${document}`);
   }
-  const tracked = new Set(
+}
+
+function treeBlobs(root, tree, documents) {
+  if (documents.length === 0) {
+    return new Set();
+  }
+  return new Set(
     listPaths(root, ["ls-tree", "-z", tree, "--", ...documents])
       .filter((entry) => /^100(?:644|755) blob /u.test(entry))
       .map((entry) => entry.slice(entry.indexOf("\t") + 1))
   );
+}
+
+function assertTrackedDocuments(root, tree, documents) {
+  if (documents.length === 0) {
+    return;
+  }
+  const tracked = treeBlobs(root, tree, documents);
   for (const document of documents) {
     if (
       path.isAbsolute(document) ||
@@ -89,6 +140,48 @@ function assertTrackedDocuments(root, tree, documents) {
       throw new Error(`目标须为已跟踪的普通 Markdown 文件：${document}`);
     }
   }
+}
+
+function treeEntries(root, tree, documents) {
+  if (documents.length === 0) {
+    return [];
+  }
+  return listPaths(root, ["ls-tree", "-z", tree, "--", ...documents]);
+}
+
+function assertRevisionFiles(root, tree, documents) {
+  if (documents.length === 0) {
+    return;
+  }
+  const entries = new Map(
+    treeEntries(root, tree, documents).map((entry) => [entry.slice(entry.indexOf("\t") + 1), entry])
+  );
+  for (const document of documents) {
+    assertRelativePath(document);
+    const entry = entries.get(document);
+    if (entry && !/^100(?:644|755) blob /u.test(entry)) {
+      throw new Error(`修订文件须为普通文件：${document}`);
+    }
+  }
+}
+
+function isBatchPath(root, outputDir, relativePath) {
+  const absolute = path.resolve(root, relativePath);
+  return (
+    isInsideRoot(outputDir, absolute) ||
+    relativePath === ".wenlab/review-pointer.json" ||
+    relativePath.startsWith(".wenlab/wenlab-docs-audit/")
+  );
+}
+
+function listDirtyPaths(root, parent) {
+  return uniqueSorted(
+    [
+      ...listPaths(root, ["diff", "--name-only", "-z", parent, "--"]),
+      ...listPaths(root, ["diff", "--cached", "--name-only", "-z", parent, "--"]),
+      ...listPaths(root, ["ls-files", "--others", "--exclude-standard", "-z"]),
+    ].map(normalizeGitPath)
+  );
 }
 
 async function withIndex(root, outputDir, parent, action) {
@@ -121,7 +214,13 @@ function worktreeTree(root, index, documents) {
     git(root, ["add", "-A", "--", ...documents], { index });
   }
   const tree = writeTree(root, index);
-  assertTrackedDocuments(root, tree, documents);
+  assertRevisionFiles(root, tree, documents);
+  return tree;
+}
+
+function snapshotRevisionTree(root, index, revisionFiles, requiredDocuments) {
+  const tree = worktreeTree(root, index, revisionFiles);
+  assertTrackedDocuments(root, tree, requiredDocuments);
   return tree;
 }
 
@@ -149,6 +248,22 @@ async function requiredOutput(outputDir, name) {
     throw new Error(`批次产物缺失：${name}`);
   }
   return bytes;
+}
+
+function collectRevisionFiles({ root, outputDir, parent, requiredDocuments, preexisting }) {
+  if (requiredDocuments.length === 0) {
+    return [];
+  }
+  const preexistingSet = new Set(preexisting);
+  const extras = listDirtyPaths(root, parent).filter((relativePath) => {
+    assertRelativePath(relativePath);
+    return (
+      !preexistingSet.has(relativePath) &&
+      !requiredDocuments.includes(relativePath) &&
+      !isBatchPath(root, outputDir, relativePath)
+    );
+  });
+  return uniqueSorted([...requiredDocuments, ...extras]);
 }
 
 async function runRevision(command, commit) {
@@ -201,29 +316,49 @@ async function runRevision(command, commit) {
     if ((await readOutputFile({ outputDir, name: OUTPUT_REVISION_BASELINE_NAME })) !== null) {
       throw new Error("修订基线已冻结，请进入人工确认阶段");
     }
-    return { outputDir, ...plan, documents };
+    const preexisting = listDirtyPaths(root, plan.parent).filter(
+      (relativePath) => !isBatchPath(root, outputDir, relativePath)
+    );
+    await save(OUTPUT_REVISION_PREEXISTING_NAME, encodePathList(preexisting));
+    return { outputDir, ...plan, documents, preexisting };
   }
 
   return withIndex(root, outputDir, plan.parent, async (index) => {
     if (command === "baseline") {
-      const tree = worktreeTree(root, index, documents);
+      const preexisting = decodePathList(
+        await requiredOutput(outputDir, OUTPUT_REVISION_PREEXISTING_NAME),
+        "修订开始时的既有改动清单"
+      );
+      const revisionFiles = collectRevisionFiles({
+        root,
+        outputDir,
+        parent: plan.parent,
+        requiredDocuments: documents,
+        preexisting,
+      });
+      const tree = snapshotRevisionTree(root, index, revisionFiles, documents);
       const changed = changedPaths(root, plan.parent, tree);
       checkRequired(items, changed);
+      await save(OUTPUT_REVISION_FILES_NAME, encodePathList(revisionFiles));
       const result = await save(
         OUTPUT_REVISION_BASELINE_NAME,
-        diff(root, plan.parent, tree, documents)
+        diff(root, plan.parent, tree, revisionFiles)
       );
-      return { outputDir, baseline: result.path, documents: changed };
+      return { outputDir, baseline: result.path, documents: changed, revisionFiles };
     }
 
+    const revisionFiles = decodePathList(
+      await requiredOutput(outputDir, OUTPUT_REVISION_FILES_NAME),
+      "修订文件集"
+    );
     applyPatch(root, index, await requiredOutput(outputDir, OUTPUT_REVISION_BASELINE_NAME));
     const baselineTree = writeTree(root, index);
     if (command === "compare") {
-      const tree = worktreeTree(root, index, documents);
+      const tree = snapshotRevisionTree(root, index, revisionFiles, documents);
       const changed = changedPaths(root, plan.parent, tree);
       const manual = await save(
         OUTPUT_MANUAL_EDITS_NAME,
-        diff(root, baselineTree, tree, documents, ["--unified=0"])
+        diff(root, baselineTree, tree, revisionFiles, ["--unified=0"])
       );
       return {
         outputDir,
@@ -231,6 +366,7 @@ async function runRevision(command, commit) {
         manualDiff: manual.path,
         manualDocuments: changedPaths(root, baselineTree, tree),
         documents: changed,
+        revisionFiles,
         missingRequired: items.filter((item) => !changed.includes(item.documents[0])),
         items,
       };

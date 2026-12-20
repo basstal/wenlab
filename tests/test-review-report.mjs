@@ -227,9 +227,12 @@ try {
     assertEqual(before.code, 0, cliDetail(before));
     const plan = JSON.parse(before.stdout);
     assertEqual(plan.items[0].documents[0], "AGENTS.md");
+    assert(plan.preexisting.includes("unrelated.md"), "start 须记下修订开始前已有的无关改动");
     await writeFile(target, "# Audit\n\nAgent revision.\n\nAgent retained paragraph.\n");
     const baseline = await revise(["baseline"]);
     assertEqual(baseline.code, 0, cliDetail(baseline));
+    const baselineResult = JSON.parse(baseline.stdout);
+    assertEqual(baselineResult.revisionFiles.join(","), "AGENTS.md");
     const baselinePath = path.join(outputDir, "batch", "revision-baseline.diff");
     const baselineBytes = await bytesOf(baselinePath);
 
@@ -242,6 +245,7 @@ try {
     assertEqual(result.items[0].itemId, plan.items[0].itemId);
     assertEqual(result.manualDocuments.join(","), "AGENTS.md");
     assertEqual(result.documents.join(","), "AGENTS.md");
+    assertEqual(result.revisionFiles.join(","), "AGENTS.md");
     const manual = await readText(result.manualDiff);
     assert(manual.includes("-Agent revision.\n+User revision."), "只从 Agent 基线计算手动修改");
     assert(
@@ -284,10 +288,101 @@ try {
     for (const file of ["revision-baseline.diff", "manual-edits.diff"]) {
       assertEqual(await readText(path.join(outputDir, "batch", file)), "", "无修改时保留空差异");
     }
+    const revisionFiles = JSON.parse(
+      await readText(path.join(outputDir, "batch", "revision-files.json"))
+    );
+    assertEqual(revisionFiles.paths.length, 0, "无必改项时修订文件集为空");
     const reconciliation = await runCli(REVIEW_EVIDENCE_CLI, ["reconcile"], { cwd: repoDir });
     assertEqual(reconciliation.code, 0, cliDetail(reconciliation));
     const record = JSON.parse(await readText(path.join(outputDir, "batch", "reconcile.json")));
     assertEqual(record.commit, head, "无提交分支须绑定原复核 SHA");
+  });
+
+  await scenario("修订交接：基线纳入扩大范围、新建文件和 CSV，并排除既有脏文件", async () => {
+    const repoDir = await makeTempRepo("revision-expanded-scope");
+    cleanups.push(repoDir);
+    const target = path.join(repoDir, "AGENTS.md");
+    const extra = path.join(repoDir, "extra.md");
+    const preexisting = path.join(repoDir, "preexisting.md");
+    const routes = path.join(repoDir, "docs", "routes.csv");
+    await fs.mkdir(path.dirname(routes), { recursive: true });
+    await writeFile(target, "# Audit\n\nOriginal text.\n");
+    await writeFile(extra, "# Extra\n\nOriginal extra.\n");
+    await writeFile(preexisting, "# Preexisting\n\nKeep me.\n");
+    await writeFile(routes, "type,path\nagents,AGENTS.md\n");
+    await commitAll(repoDir, "audited state");
+    const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+    await writeAuditInput(outputDir);
+    await fillWork(path.join(outputDir, "batch", "work.md"), "确认缺陷");
+    const revise = (args) => runCli(REVIEW_REVISION_CLI, args, { cwd: repoDir });
+
+    await writeFile(preexisting, "# Preexisting\n\nAlready dirty.\n");
+    const started = await revise(["start"]);
+    assertEqual(started.code, 0, cliDetail(started));
+    const plan = JSON.parse(started.stdout);
+    assert(plan.preexisting.includes("preexisting.md"), "start 须记下修订开始前已脏的文件");
+
+    await writeFile(target, "# Audit\n\nAgent revision.\n");
+    await writeFile(extra, "# Extra\n\nAgent extra revision.\n");
+    await writeFile(path.join(repoDir, "created.md"), "# Created\n\nNew file.\n");
+    await writeFile(routes, "type,path\nagents,AGENTS.md\nskill,SKILL.md\n");
+    const baseline = await revise(["baseline"]);
+    assertEqual(baseline.code, 0, cliDetail(baseline));
+    const baselineResult = JSON.parse(baseline.stdout);
+    assertEqual(
+      baselineResult.revisionFiles.join(","),
+      "AGENTS.md,created.md,docs/routes.csv,extra.md",
+      "基线须纳入位置文档、扩大修改、新建文件和 CSV"
+    );
+    assert(
+      !baselineResult.revisionFiles.includes("preexisting.md"),
+      "修订开始前已脏且不属于本轮修订的文件须排除"
+    );
+    const baselineText = await readText(path.join(outputDir, "batch", "revision-baseline.diff"));
+    assert(baselineText.includes("AGENTS.md"), "基线差异须包含位置文档");
+    assert(baselineText.includes("extra.md"), "基线差异须包含扩大修改的文档");
+    assert(baselineText.includes("created.md"), "基线差异须包含新建文件");
+    assert(baselineText.includes("docs/routes.csv"), "基线差异须包含 CSV");
+    assert(!baselineText.includes("preexisting.md"), "基线差异不得包含既有脏文件");
+
+    await writeFile(extra, "# Extra\n\nUser extra revision.\n");
+    const compared = await revise(["compare"]);
+    assertEqual(compared.code, 0, cliDetail(compared));
+    const result = JSON.parse(compared.stdout);
+    assertEqual(result.revisionFiles.join(","), "AGENTS.md,created.md,docs/routes.csv,extra.md");
+    assertEqual(result.manualDocuments.join(","), "extra.md");
+    assertEqual(
+      [...result.documents].sort().join(","),
+      "AGENTS.md,created.md,docs/routes.csv,extra.md"
+    );
+    const manual = await readText(result.manualDiff);
+    assert(
+      manual.includes("-Agent extra revision.\n+User extra revision."),
+      "手动差异只记基线后的改动"
+    );
+    assert(!manual.includes("preexisting.md"), "手动差异不得纳入既有脏文件");
+
+    const added = await run("git", ["add", "--", ...result.documents], { cwd: repoDir });
+    assertEqual(added.code, 0, added.stderr);
+    const committed = await run(
+      "git",
+      [
+        "commit",
+        "-q",
+        "--only",
+        "-m",
+        "confirmed expanded review edits",
+        "--",
+        ...result.documents,
+      ],
+      { cwd: repoDir }
+    );
+    assertEqual(committed.code, 0, committed.stderr);
+    const sha = (await run("git", ["rev-parse", "HEAD"], { cwd: repoDir })).stdout.trim();
+    const verified = await revise(["verify", sha]);
+    assertEqual(verified.code, 0, cliDetail(verified));
+    const leftover = await run("git", ["diff", "--name-only"], { cwd: repoDir });
+    assertEqual(leftover.stdout.trim(), "preexisting.md", "既有脏文件继续留给维护者处理");
   });
 
   await scenario("确认漏报按人工复核判定为必改项，不看人工说明", async () => {

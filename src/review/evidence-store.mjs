@@ -220,8 +220,15 @@ export const OUTPUT_CONTEXT_NAME = "batch/context.json";
 export const OUTPUT_RECONCILE_NAME = "batch/reconcile.json";
 export const OUTPUT_REVISION_BASELINE_NAME = "batch/revision-baseline.diff";
 export const OUTPUT_MANUAL_EDITS_NAME = "batch/manual-edits.diff";
+export const OUTPUT_REVISION_PREEXISTING_NAME = "batch/revision-preexisting.json";
+export const OUTPUT_REVISION_FILES_NAME = "batch/revision-files.json";
 
-const IMMUTABLE_REVISION_FILES = new Set([OUTPUT_REVISION_BASELINE_NAME, OUTPUT_MANUAL_EDITS_NAME]);
+const IMMUTABLE_REVISION_FILES = new Set([
+  OUTPUT_REVISION_BASELINE_NAME,
+  OUTPUT_MANUAL_EDITS_NAME,
+  OUTPUT_REVISION_PREEXISTING_NAME,
+  OUTPUT_REVISION_FILES_NAME,
+]);
 
 export const OUTPUT_FILES = Object.freeze([
   OUTPUT_AUDIT_INPUT_NAME,
