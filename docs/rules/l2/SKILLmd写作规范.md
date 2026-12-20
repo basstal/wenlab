@@ -24,12 +24,6 @@
 
 - `R13` **应当**：Skill 名称具体明确，采用动名词或领域短语，例如 `processing-pdfs`、`wenlab-docs-audit`。
   不要使用 `helper`、`utils`、`tools` 这类没有任务含义的名称。
-- `R14` **可以**：在确认目标宿主能够识别的前提下，使用下表中的宿主扩展字段。
-
-| 编号  | 字段                       | 宿主                                                                                                    | 用途                                                                                                                                                                  |
-| ----- | -------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `R15` | `paths`                    | [Cursor](https://cursor.com/docs/context/skills)、[Claude Code](https://code.claude.com/docs/en/skills) | 按 glob 限定仅在匹配文件上下文中暴露；Cursor 仍接受旧字段 `globs` 作兼容，新 Skill 应使用 `paths`（见 [Cursor Agent skills](https://cursor.com/docs/context/skills)） |
-| `R16` | `disable-model-invocation` | [Cursor](https://cursor.com/docs/context/skills)、[Claude Code](https://code.claude.com/docs/en/skills) | 为 `true` 时仅在用户显式调用时加载，不按上下文自动触发                                                                                                                |
 
 ## `description`
 

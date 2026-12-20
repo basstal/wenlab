@@ -27,22 +27,6 @@ wenlab 是一套中文文档写作规范，以及配套的格式质量和内容�
 [wenlab-docs-audit Skill](.agents/skills/wenlab-docs-audit/SKILL.md)，告诉它要看哪些文档。
 没指定范围时，它会看整个项目。然后按它接下来的提示做就行。审阅时它只读文档，不会改这些文档。
 
-## 可调配置
-
-在被检查项目的 `.wenlab/` 下放置：
-
-- `dictionary.txt`：项目词典
-- `docs-audit.yaml`：检查规则与排除范围
-- `l3.yaml`：项目自己的写作约束指针
-
-首次接入时，在 Agent 宿主中选择 [wenlab-docs-write Skill](.agents/skills/wenlab-docs-write/SKILL.md)、
-[wenlab-docs-audit Skill](.agents/skills/wenlab-docs-audit/SKILL.md) 或
-[wenlab-docs-diagnose Skill](.agents/skills/wenlab-docs-diagnose/SKILL.md) 处理文档任务，
-这些 Skill 都会读取 `.wenlab` 配置，在缺少上述文件时直接执行初始化，无需使用者事先确认。
-
-各检查工具的基础配置放在本仓库 [.wenlab/](.wenlab/)。
-完整配置项与参数见 [格式质量门禁说明](docs/格式质量门禁说明.md)；项目自己的写作约束指针见 [.wenlab/l3.yaml](.wenlab/l3.yaml)。
-
 ## 许可证
 
 本项目原创代码和文档采用 [LICENSE](LICENSE) 中的 MIT 协议。

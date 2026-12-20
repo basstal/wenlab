@@ -69,7 +69,7 @@ node "<wenlab>/src/init.mjs"
 
 ### 获取上下文与文档清单
 
-运行（不带 `-ArticleType`，仅用于取得文档清单与逐篇 `ProjectL3`）：
+运行时不带 `-ArticleType`，仅用于取得文档清单与逐篇 `ProjectL3`：
 
 ```text
 node "<wenlab>/src/context/get-audit-context.mjs" -Path "<审计范围的绝对路径>"
@@ -127,7 +127,7 @@ node "<wenlab>/src/local-gate.mjs" -Path "<审计范围的绝对路径>" -Report
    ```
 
    取得的 `Specifications.L1` 为有序字符串数组、`Specifications.L2` 为规范路径或 `null`。
-   解析失败（非零退出）或所列规范文件缺失、不可读时，停止本篇所有依赖适用规范列表的审校步骤，
+   解析失败或所列规范文件缺失、不可读时，停止本篇所有依赖适用规范列表的审校步骤，
    报告失败原因、文章类型与涉及路径，将该篇对应层核对标为未完成，不派发该篇；
    - 项目 L3 直接使用上下文输出的 `ProjectL3` 逐篇结果，按 `DocumentPath` 绝对路径与本篇关联，不在本 Skill 内另写匹配器。
    - 状态为 `matched` 时，项目 L3 适用，记录 `SpecificationPath` 作为本篇的依据。
@@ -136,9 +136,9 @@ node "<wenlab>/src/local-gate.mjs" -Path "<审计范围的绝对路径>" -Report
    - 状态为 `not-configured` 或 `unmatched` 时，本篇没有项目 L3，沿用原有路由。
    - `UsesWenlabProjectConvention` 只表示被审文档在 wenlab 仓库内，不因此加载 L3 文件。
 
-3. 记录每篇文档的名称、文章类型，以及实际应加载的 L1（按声明顺序逐篇记录文件名或路径）、L2、L3，
+3. 记录每篇文档的名称、文章类型，以及实际应加载的 L1、L2、L3。L1 按声明顺序逐篇记录文件名或路径。
    写入步骤 6.2 `audit-input.md` 的「文章类型与适用规范」节。判定以命中规范的原文为准。
-4. L1（空数组）、L2（`null`）与项目 L3 都无时，先完成本篇的类型和三层判定，再把它移出语义审阅清单。
+4. L1 为空数组、L2 为 `null` 且项目 L3 都无时，先完成本篇的类型和三层判定，再把它移出语义审阅清单。
    不执行内容质量审阅，不派发子代理，不记为未审阅、未通过或“未发现明显问题”。
    任务文本另给了 L3 时不移出。
    项目 L3 单独命中的文档也进入内容审阅；状态为 `error` 的文档保留在审阅清单中并标记未完成，不按“无 L3”处理。
@@ -250,17 +250,17 @@ node "<wenlab>/src/review-evidence.mjs" capture --report "<原始报告绝对路
 ```
 
 `capture` 读取被审仓库的 `.wenlab/review-pointer.json`，在批次目录写入 `original.md`
-（原始报告逐字节保留）和 `work.md`（按契约生成的工作稿，只含问题清单及人工字段），
-并把 `--context` 与目标仓库当前复核 commit SHA 写入 `audit-input.md` 的「执行记录」。
+和 `work.md`，并把 `--context` 与目标仓库当前复核 commit SHA 写入 `audit-input.md` 的「执行记录」。
+`original.md` 逐字节保留原始报告。`work.md` 是按契约生成的工作稿，只含问题清单及人工字段。
 相同原稿重复采集时复用；原稿不同时报错，不覆盖已保存版本。全部产物只落在输出目录内。
 `capture` 失败时，报告错误与退出码，不交付。
 
 ### 6.3 把工作稿交给人工
 
-1. 交接指针为被审仓库的 `.wenlab/review-pointer.json`（`prepare` 已覆盖写入，只含 `output`），
+1. 交接指针为被审仓库的 `.wenlab/review-pointer.json`。`prepare` 已覆盖写入该文件，且只含 `output`。
    人工不指定也不交接指针路径。
-2. 把批次目录里的 `work.md` 交给人工。人工在 `work.md` 的 `/*…*/` 占位处填写
-   「人工复核」（确认缺陷｜确认误报｜确认漏报｜证据不足｜范围外）与必要的「人工说明」；
+2. 把批次目录里的 `work.md` 交给人工。人工在 `work.md` 的占位处填写
+   「人工复核」与必要的「人工说明」。「人工复核」取值限于确认缺陷、确认误报、确认漏报、证据不足、范围外。
    未获人工确认的项保持待处理。步骤 7 的下一步给出该文件链接，并提示继续填写。
 3. 人工填完工作稿后，本技能交付结束。`wenlab-docs-reconcile` 读取交接指针，按工作稿修订并交付基线差异。
 
