@@ -11,12 +11,7 @@ import {
   versionOf,
   writeOutputFile,
 } from "./evidence-store.mjs";
-import {
-  fieldValue,
-  isUnfilledPlaceholder,
-  noteSignalsAction,
-  scanReviewMarkdown,
-} from "./evidence-markdown.mjs";
+import { fieldValue, scanReviewMarkdown } from "./evidence-markdown.mjs";
 import { locateWorktreeRoot } from "../core/git-worktree.mjs";
 import { validateWorkingDraft } from "./evidence-workflow.mjs";
 import { readBatchContext } from "./evidence-audit-input.mjs";
@@ -41,8 +36,6 @@ export const DISPOSITIONS = Object.freeze({
   outOfScope: "out-of-scope",
   confirmedFalsePositive: "confirmed-false-positive",
   confirmedDefect: "confirmed-defect",
-  confirmedDefectDeferred: "confirmed-defect-deferred",
-  confirmedDefectDuplicate: "confirmed-defect-duplicate",
   confirmedMiss: "confirmed-miss",
 });
 
@@ -222,7 +215,7 @@ function normalizeGitPath(value) {
     .replace(/\/+$/, "");
 }
 
-function dispositionForReview({ reviewRaw, noteSignal, typography }) {
+function dispositionForReview({ reviewRaw }) {
   if (reviewRaw === "证据不足") {
     return {
       status: DISPOSITIONS.insufficientEvidence,
@@ -249,27 +242,6 @@ function dispositionForReview({ reviewRaw, noteSignal, typography }) {
       status: DISPOSITIONS.confirmedMiss,
       pending: false,
       reason: "确认漏报：以工作稿人工复核为准",
-    };
-  }
-  if (noteSignal === "defer") {
-    return {
-      status: DISPOSITIONS.confirmedDefectDeferred,
-      pending: true,
-      reason: "确认缺陷但暂缓：保留待处理，暂不建立案例",
-    };
-  }
-  if (noteSignal === "duplicate") {
-    return {
-      status: DISPOSITIONS.confirmedDefectDuplicate,
-      pending: false,
-      reason: "确认为重复：追溯已有记录，不新建案例",
-    };
-  }
-  if (typography) {
-    return {
-      status: DISPOSITIONS.confirmedDefect,
-      pending: false,
-      reason: "确认缺陷（纯排版）：仅排版调整，不属于必改项，可凭理由结束",
     };
   }
   return {
@@ -380,23 +352,17 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
   const decisions = items.map((item) => {
     const reviewRaw = fieldValue(item, "人工复核").trim();
     const noteRaw = fieldValue(item, "人工说明").trim();
-    const noteSignal = isUnfilledPlaceholder(noteRaw) ? null : noteSignalsAction(noteRaw);
-    const typography = /纯排版|排版/.test(noteRaw);
     const document = extractDocumentPath(fieldValue(item, "位置"), repoRoot);
-    const required = isRequiredRevision(reviewRaw, noteRaw);
-    const disposition = dispositionForReview({
-      reviewRaw,
-      noteSignal,
-      typography,
-    });
+    const required = isRequiredRevision(reviewRaw);
+    const disposition = dispositionForReview({ reviewRaw });
     return {
       itemId: fieldValue(item, "审阅条目标识").trim(),
       ref: item.ref,
       number: item.number ?? null,
       document,
       required,
-      reasoning: required ? "人工复核确认缺陷且非暂缓/重复/纯排版" : disposition.reason,
-      review: { value: reviewRaw, note: noteRaw, noteSignal },
+      reasoning: required ? "人工复核确认缺陷或确认漏报" : disposition.reason,
+      review: { value: reviewRaw, note: noteRaw },
       disposition,
       basis: fieldValue(item, "判定依据"),
       modelSource:

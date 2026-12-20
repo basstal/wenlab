@@ -335,17 +335,6 @@ export function classifyItemAction({ originalItem, draftItem } = {}) {
   return "keep";
 }
 
-export function noteSignalsAction(noteValue) {
-  const text = String(noteValue ?? "");
-  if (text.includes("暂缓")) {
-    return "defer";
-  }
-  if (text.includes("重复")) {
-    return "duplicate";
-  }
-  return null;
-}
-
 export function requiresExplanation(action) {
   return typeof action === "string" && NOTE_REQUIRING_ACTIONS.includes(action);
 }

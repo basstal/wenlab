@@ -1,5 +1,5 @@
 import path from "node:path";
-import { fieldValue, isUnfilledPlaceholder, noteSignalsAction } from "./evidence-markdown.mjs";
+import { fieldValue } from "./evidence-markdown.mjs";
 
 function stripLineRangeSuffix(value) {
   return String(value ?? "")
@@ -68,14 +68,8 @@ export function extractDocumentPath(locationText, repoRoot) {
   return null;
 }
 
-export function isRequiredRevision(review, note) {
-  const signal = isUnfilledPlaceholder(note) ? null : noteSignalsAction(note);
-  return (
-    (review === "确认缺陷" || review === "确认漏报") &&
-    signal !== "defer" &&
-    signal !== "duplicate" &&
-    !/排版/.test(note)
-  );
+export function isRequiredRevision(review) {
+  return review === "确认缺陷" || review === "确认漏报";
 }
 
 export function isTrackedMarkdownDocument(document, tracked) {
@@ -134,10 +128,7 @@ export function locationDocumentIssues({ draftItem, repoRoot, tracked } = {}) {
     documents.push(resolved);
   }
 
-  if (
-    isRequiredRevision(fieldValue(draftItem, "人工复核"), fieldValue(draftItem, "人工说明")) &&
-    documents.length === 0
-  ) {
+  if (isRequiredRevision(fieldValue(draftItem, "人工复核")) && documents.length === 0) {
     issues.push({
       code: "REQUIRED_DOCUMENT_MISSING",
       ref,

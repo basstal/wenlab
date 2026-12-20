@@ -52,9 +52,7 @@ function listPaths(root, args) {
 
 function revisionItems(work, root) {
   return scanReviewMarkdown(work.toString("utf8").replace(/^\uFEFF/, ""))
-    .items.filter((item) =>
-      isRequiredRevision(fieldValue(item, "人工复核"), fieldValue(item, "人工说明"))
-    )
+    .items.filter((item) => isRequiredRevision(fieldValue(item, "人工复核")))
     .map((item) => {
       const locations = fieldValue(item, "位置");
       const documents = [

@@ -319,6 +319,31 @@ try {
     assertEqual(reconcile.code, 1, `确认漏报无提交时 reconcile 应退出 1：${cliDetail(reconcile)}`);
   });
 
+  await scenario("确认缺陷按人工复核判定为必改项，不看人工说明关键词", async () => {
+    const repoDir = await makeTempRepo("required-ignores-note-keywords");
+    cleanups.push(repoDir);
+    await writeFile(path.join(repoDir, "AGENTS.md"), AGENTS_AUDITED);
+    await commitAll(repoDir, "audited state");
+    const outputDir = await prepareBatch(repoDir, reportPath, contextPath);
+    await writeAuditInput(outputDir);
+    const workPath = path.join(outputDir, "batch", "work.md");
+    await fillWork(workPath, "确认缺陷");
+    const work = await readText(workPath);
+    await writeFile(
+      workPath,
+      work.replace("   - 人工说明：", "   - 人工说明：该项与既有记录重复，本轮暂缓，仅作排版说明。")
+    );
+
+    const validation = await runCli(REVIEW_EVIDENCE_CLI, ["validate"], { cwd: repoDir });
+    assertEqual(validation.code, 0, `确认缺陷应通过校验：${cliDetail(validation)}`);
+
+    const start = await runCli(REVIEW_REVISION_CLI, ["start"], { cwd: repoDir });
+    assertEqual(start.code, 0, cliDetail(start));
+    const plan = JSON.parse(start.stdout);
+    assertEqual(plan.items.length, 1, "确认缺陷须列为必改项，不因人工说明关键词排除");
+    assertEqual(plan.items[0].documents[0], "AGENTS.md");
+  });
+
   await scenario(
     "validate-report（T021）：完整对账链路后退出 0，无 report.md/review-summary.md，命令只读",
     async () => {
