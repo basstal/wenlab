@@ -1,16 +1,8 @@
 ---
 name: wenlab-docs-audit
 description: >-
-  对 git 仓库中的 Markdown 文档同时做格式质量和内容质量审阅；被审目标不是 git 仓库时
-  不开始任何检查。用户未指定审计范围时，默认审阅当前工作区对应 git 项目的全部文档。
-  格式质量调用 wenlab 的格式质量门禁脚本，诊断报告写在同一次 prepare 输出目录内。
-  内容质量先按文章类型判定说明确定类型，再由确定性工具列出适用规范并做语义审校。
-  审阅前先按路由 CSV 结果文件的条文编号计数；任一文章类型合计超过固定阈值时阻断审阅并汇报。
-  在目标仓库运行 prepare 创建输出目录与 batch/，覆盖写入只含 output 的
-  .wenlab/review-pointer.json 交接指针，本技能在输出目录根写出 audit-input.md，
-  并调用 capture 生成只含内容质量问题的工作稿。采集后核对并修复工作稿，
-  直到 validate 不再报告可由本技能修复的问题。人工复核已填写时，须在输出对话总结前使 validate 通过。
-  人工复核后由 wenlab-docs-reconcile 按工作稿修订并交付差异。
+  对当前 git 项目内的 Markdown 文档同时做格式质量和内容质量审阅。
+  作用于当前 git 项目内的文件、目录或整个当前 git 项目。
   用户要求审计、检查或审阅 Markdown 文档质量时使用。
   不用于只审格式质量或只审内容质量。
 ---
@@ -18,7 +10,7 @@ description: >-
 # wenlab 文档审计
 
 按以下步骤执行审阅。审阅不修改被审阅文档正文；缺少 `.wenlab` 初始化产物时可以补齐，
-并写入本次输出目录和交接指针。`<wenlab>` 表示完整 wenlab 仓库的绝对路径。
+产物写入该仓库的 `.wenlab/` 下。`<wenlab>` 表示完整 wenlab 仓库的绝对路径。
 先解析当前 Skill 目录。该目录是目录联接或符号链接时，取目标的真实位置；否则当前目录就是真实位置。
 再从真实位置向上定位包含 `docs/文章类型路由.csv` 的仓库根目录。链接路径上的上级目录不作为仓库根。
 正文中的相对链接以 Skill 文件的真实目录为基准解析。脚本按 `<wenlab>` 的仓库绝对路径调用。
@@ -26,14 +18,18 @@ description: >-
 
 ## 步骤 1：确定范围
 
-1. 在当前工作目录执行 `git rev-parse --show-toplevel`，定位当前工作区对应的 git 项目。
+本技能支持的审计范围是当前 git 项目内的文件或目录，或整个当前 git 项目。
+不支持用户指定另一个 git 项目。默认范围是当前 Agent 工作区、工作路径对应的 git 项目。
+
+1. 在当前工作目录执行 `git rev-parse --show-toplevel`，定位当前 Agent 工作区、工作路径对应的 git 项目。
    命令失败时，立刻停止：不初始化项目配置、不获取上下文、不运行格式质量门禁、不做内容质量审校、不调用 `prepare`、`capture` 或其他证据命令，
    也不改用当前工作目录顶替；直接进入步骤 6 汇报，格式质量与内容质量都判为未开始。
-2. 用户指定了文件、目录或 Git 项目时，审计范围为该指定范围。未指定审计范围时，审计范围为第 1 项得到的 git 项目根目录，覆盖该项目的全部文档。
-3. 判断审计范围是否位于 git 仓库内。指定范围为文件时，在该文件所在目录执行 `git rev-parse --is-inside-work-tree`；否则在目标路径执行该命令。
-   退出码为 0 且标准输出为 `true` 时，才判定为位于 git 仓库内。
-   仓库根为 `git rev-parse --show-toplevel` 的输出。
-   指定范围不在任何 git 仓库内时，按第 1 项同样停止。
+2. 未指定审计范围时，审计范围为第 1 项得到的 git 项目根目录，覆盖该项目的全部文档。
+   用户指定了文件或目录时，审计范围为该指定范围。
+3. 用户指定了文件或目录时，判断该路径是否位于第 1 项得到的 git 项目内。
+   指定范围为文件时，在该文件所在目录执行 `git rev-parse --show-toplevel`；否则在目标路径执行该命令。
+   输出与第 1 项的仓库根相同，才判定为位于当前 git 项目内。
+   用户指定的文件或目录不在当前 git 项目内时，终止审阅，按第 1 项同样停止。
 4. 本技能每次都执行格式质量门禁和内容质量审校，固定走步骤 2 → 3 → 4 → 5 → 6。
    步骤 2 的规范编号计数未通过时，跳过步骤 3 至步骤 5，直接进入步骤 6 汇报。
 5. 确认完整仓库、Node.js 和上下文脚本可用。准备要求见 [README 的运行环境准备](../../../README.md#运行环境准备)。
@@ -174,7 +170,7 @@ node "<wenlab>/src/local-gate.mjs" -Path "<审计范围的绝对路径>" -Report
 把只含问题清单的原始报告交给 `capture`，由 `capture` 写入 `batch/original.md`、`batch/work.md`，
 并把复核 SHA 与上下文写入 `audit-input.md` 的「执行记录」。采集后按[步骤 5.3](#53-核对并修复工作稿)核对并修复工作稿。
 输出对话总结前必须运行 `validate`。本技能**不**执行 git 提交，不调用 `reconcile`、
-`validate-report`。`compose` 与 `accept` 不是命令。
+`validate-report`。
 人工填完工作稿且 `validate` 通过后，由 `wenlab-docs-reconcile` 技能读取交接指针，修订目标文档并交付差异供人工核对。
 用户确认修订结果后由 `wenlab-docs-finalize` 留存手动修改、提交并对账。
 一次性脚本、上下文、变更材料与清单写入 `<wenlab>/.tmp/` 下。
@@ -284,7 +280,6 @@ node "<wenlab>/src/review-evidence.mjs" validate
 ### 5.5 交接边界
 
 本技能不执行 git 提交，不调用 `reconcile` 或 `validate-report`。
-`compose` 与 `accept` 不是命令。
 对账不得改写 `audit-input.md` 与 `batch/original.md`。
 
 ## 步骤 6：汇报

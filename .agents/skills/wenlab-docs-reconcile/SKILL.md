@@ -51,12 +51,15 @@ node "<wenlab>/src/review-revision.mjs" start
 
 只写用户此刻需要执行的动作。
 
-- 工作稿需要补填时，链接 `work.md`，说明需要填写的条目和字段。填写后重新调用本 Skill。
+- 工作稿需要补填时，链接 `batch/work.md`，说明需要填写的条目和字段。填写后重新调用本 Skill。
+  链接目标是审阅输出目录下 `batch/work.md` 的绝对路径，写成 `file:///` URL，路径用正斜杠，链接文字为 `work.md`。
 - 差异已冻结且有必改项时，请用户逐项核对差异，有异议可直接修改目标文档。全部确认后，调用 `wenlab-docs-finalize`。
 - 没有必改项时，请用户确认本轮修订结果，再调用 `wenlab-docs-finalize`。
 - 没有需要用户处理的事项时写「无」。
 
 ### 相关文件
 
-链接用户核对结论需要打开的文件。差异已冻结且有必改项时，链接本轮 `revision-baseline.diff`。
+链接用户核对结论需要打开的文件。差异已冻结且有必改项时，链接本轮 `batch/revision-baseline.diff`。
+链接目标是审阅输出目录下 `batch/revision-baseline.diff` 的绝对路径，写成 `file:///` URL，路径用正斜杠，
+链接文字为 `revision-baseline.diff`。
 没有相关文件时写「无」。

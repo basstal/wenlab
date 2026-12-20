@@ -302,8 +302,6 @@ node "<wenlab>/src/review-evidence.mjs" validate
 
 ### 6.5 交接边界
 
-本技能不执行 git 提交，不调用 `reconcile` 或 `validate-report`。
-`compose` 与 `accept` 不是命令。
 对账不得改写 `audit-input.md` 与 `batch/original.md`。
 
 ## 步骤 7：汇报
