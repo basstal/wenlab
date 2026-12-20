@@ -5,7 +5,14 @@ import { fileURLToPath } from "node:url";
 import { discoverAuditScope } from "../core/docs-audit.mjs";
 import { createRuntime, pathExists, repoRoot } from "../core/audit-runtime.mjs";
 import { evaluateProjectL3, findNearestExistingParent } from "./project-l3.mjs";
-import { resolveArticleTypeSpecifications } from "./article-type-routes.mjs";
+import {
+  ARTICLE_TYPE_ROUTES_FILE,
+  ARTICLE_TYPE_RULES_FILE,
+  classifyArticleTypeByFileName,
+  loadAlignedArticleTypeTables,
+  matchArticleTypeRoute,
+  toProjectRelativePath,
+} from "./article-type-routes.mjs";
 
 function parse(argv) {
   const options = {
@@ -68,7 +75,94 @@ function toProjectL3Entry(entry) {
   };
 }
 
-async function buildSingleDocumentContext({ documentPath, wenlabRoot, specifications }) {
+function tablePaths(wenlabRoot) {
+  return {
+    rulesFilePath: path.join(wenlabRoot, "docs", ARTICLE_TYPE_RULES_FILE),
+    routeFilePath: path.join(wenlabRoot, "docs", ARTICLE_TYPE_ROUTES_FILE),
+  };
+}
+
+async function assertTablesExist(wenlabRoot) {
+  const { rulesFilePath, routeFilePath } = tablePaths(wenlabRoot);
+  if (!(await pathExists(routeFilePath, "file"))) {
+    throw new Error(
+      `article type route file (docs/${ARTICLE_TYPE_ROUTES_FILE}) not found under ${wenlabRoot}; pass -WenlabRoot.`
+    );
+  }
+  if (!(await pathExists(rulesFilePath, "file"))) {
+    throw new Error(
+      `article type rules file (docs/${ARTICLE_TYPE_RULES_FILE}) not found under ${wenlabRoot}; pass -WenlabRoot.`
+    );
+  }
+  return { rulesFilePath, routeFilePath };
+}
+
+function mergeSpecifications({ routeSpecifications, routeFiles, l3Entry, wenlabRoot }) {
+  const specifications = [...routeSpecifications];
+  const specificationFiles = [...routeFiles];
+  if (l3Entry?.Status === "matched" && l3Entry.SpecificationPath) {
+    const relative =
+      l3Entry.ProjectRoot !== null
+        ? toProjectRelativePath(l3Entry.ProjectRoot, l3Entry.SpecificationPath)
+        : toProjectRelativePath(wenlabRoot, l3Entry.SpecificationPath);
+    if (relative) {
+      specifications.push(relative);
+      specificationFiles.push(l3Entry.SpecificationPath);
+    }
+  }
+  return { specifications, specificationFiles };
+}
+
+async function resolveDocumentRoute({ documentPath, explicitType, tables, l3Entry, wenlabRoot }) {
+  let articleType = null;
+  let source;
+  let needsSemanticType = false;
+  if (typeof explicitType === "string" && explicitType.trim() !== "") {
+    articleType = matchArticleTypeRoute(tables.routes, explicitType.trim()).articleType;
+    source = "explicit";
+  } else if (documentPath) {
+    const classified = classifyArticleTypeByFileName(documentPath, tables.rules);
+    articleType = classified.articleType;
+    source = classified.source;
+    needsSemanticType = classified.needsSemanticType;
+  } else {
+    needsSemanticType = true;
+    source = "fallback";
+  }
+
+  let routeSpecifications = [];
+  let routeFiles = [];
+  if (articleType) {
+    const route = matchArticleTypeRoute(tables.routes, articleType);
+    routeSpecifications = [...route.specifications];
+    routeFiles = [...route.specificationFiles];
+    for (const filePath of routeFiles) {
+      try {
+        await realpath(filePath);
+      } catch {
+        throw new Error(
+          `文章类型「${articleType}」的规范目标不存在或不可读 (does not exist): ${filePath}`
+        );
+      }
+    }
+  }
+
+  const merged = mergeSpecifications({
+    routeSpecifications,
+    routeFiles,
+    l3Entry,
+    wenlabRoot,
+  });
+  return {
+    ArticleType: articleType,
+    ArticleTypeSource: source,
+    NeedsSemanticType: needsSemanticType,
+    Specifications: merged.specifications,
+    SpecificationFiles: merged.specificationFiles,
+  };
+}
+
+async function buildSingleDocumentContext({ documentPath, wenlabRoot, explicitType, tables }) {
   const resolved = path.isAbsolute(documentPath)
     ? path.resolve(documentPath)
     : path.resolve(process.cwd(), documentPath);
@@ -81,6 +175,13 @@ async function buildSingleDocumentContext({ documentPath, wenlabRoot, specificat
   const entry = entries[0];
   const targetRoot = entry.projectRoot ?? contextRoot;
   const [wenlabReal, projectReal] = await Promise.all([realpath(wenlabRoot), realpath(targetRoot)]);
+  const routed = await resolveDocumentRoute({
+    documentPath: resolved,
+    explicitType,
+    tables,
+    l3Entry: toProjectL3Entry(entry),
+    wenlabRoot,
+  });
   return {
     Scope: resolved,
     DocumentPath: resolved,
@@ -88,30 +189,26 @@ async function buildSingleDocumentContext({ documentPath, wenlabRoot, specificat
     InGit: entry.projectRoot !== null,
     FileListRule: "file",
     ExcludePatterns: [],
-    ArticleTypeGuide: path.join(wenlabRoot, "docs", "文章类型路由.md"),
-    Specifications: specifications,
+    ArticleTypeGuide: tablePaths(wenlabRoot).routeFilePath,
+    ArticleTypeRules: tablePaths(wenlabRoot).rulesFilePath,
+    ArticleType: routed.ArticleType,
+    ArticleTypeSource: routed.ArticleTypeSource,
+    NeedsSemanticType: routed.NeedsSemanticType,
+    Specifications: routed.Specifications,
+    SpecificationFiles: routed.SpecificationFiles,
     UsesWenlabProjectConvention: sameDirectory(wenlabReal, projectReal),
     MarkdownCount: 1,
     MarkdownFiles: [entry.path],
     ProjectL3: [toProjectL3Entry(entry)],
+    Documents: [
+      {
+        Path: entry.path,
+        DocumentPath: resolved,
+        ...routed,
+        ProjectL3: toProjectL3Entry(entry),
+      },
+    ],
   };
-}
-
-async function resolveSpecifications(articleTypeGuide, articleType) {
-  if (articleType === undefined || articleType === null) {
-    return { L1: [], L2: null };
-  }
-  if (typeof articleType !== "string" || articleType.trim().length === 0) {
-    throw new Error(
-      `-ArticleType 不能为空（收到「${String(articleType)}」）：请提供 docs/文章类型路由.md 中登记的文章类型或其顿号分隔别名。`
-    );
-  }
-  const resolved = await resolveArticleTypeSpecifications({
-    routeFilePath: articleTypeGuide,
-    articleType: articleType.trim(),
-    verifyReadable: true,
-  });
-  return { L1: [...resolved.l1Paths], L2: resolved.l2Path };
 }
 
 export async function getAuditContext({
@@ -120,16 +217,31 @@ export async function getAuditContext({
   articleType,
   wenlabRoot = repoRoot,
 }) {
-  const articleTypeGuide = path.join(wenlabRoot, "docs", "文章类型路由.md");
-  if (!(await pathExists(articleTypeGuide, "file"))) {
-    throw new Error(
-      `article type route file (docs/文章类型路由.md) not found under ${wenlabRoot}; pass -WenlabRoot.`
-    );
+  const { rulesFilePath, routeFilePath } = await assertTablesExist(wenlabRoot);
+  const tables = await loadAlignedArticleTypeTables({
+    rulesFilePath,
+    routeFilePath,
+    wenlabRoot,
+  });
+  if (articleType !== undefined && articleType !== null) {
+    if (typeof articleType !== "string" || articleType.trim().length === 0) {
+      throw new Error(
+        `-ArticleType 不能为空（收到「${String(articleType)}」）：请提供 docs/${ARTICLE_TYPE_ROUTES_FILE} 中登记的文档类型或其顿号分隔别名。`
+      );
+    }
   }
-  const specifications = await resolveSpecifications(articleTypeGuide, articleType);
+  const explicitType =
+    typeof articleType === "string" && articleType.trim() !== "" ? articleType.trim() : null;
+
   if (documentPath) {
-    return await buildSingleDocumentContext({ documentPath, wenlabRoot, specifications });
+    return await buildSingleDocumentContext({
+      documentPath,
+      wenlabRoot,
+      explicitType,
+      tables,
+    });
   }
+
   const runtime = createRuntime();
   const reportRoot = path.join(repoRoot, ".tmp", "docs-audit");
   const scope = path.isAbsolute(scopePath)
@@ -139,6 +251,15 @@ export async function getAuditContext({
     throw new Error(`Path not found: ${scope}`);
   }
   const isFile = await pathExists(scope, "file");
+  if (isFile) {
+    return await buildSingleDocumentContext({
+      documentPath: scope,
+      wenlabRoot,
+      explicitType,
+      tables,
+    });
+  }
+
   const discovered = await discoverAuditScope({
     scopePath: scope,
     reportRoot,
@@ -153,18 +274,65 @@ export async function getAuditContext({
     contextRoot: discovered.docRoot,
     git: "git",
   });
+  const documents = [];
+  for (let index = 0; index < discovered.files.length; index += 1) {
+    const relative = discovered.files[index];
+    const absolute = path.join(discovered.docRoot, relative);
+    const routed = await resolveDocumentRoute({
+      documentPath: absolute,
+      explicitType,
+      tables,
+      l3Entry: toProjectL3Entry(projectL3[index]),
+      wenlabRoot,
+    });
+    documents.push({
+      Path: relative,
+      DocumentPath: absolute,
+      ...routed,
+      ProjectL3: toProjectL3Entry(projectL3[index]),
+    });
+  }
+
+  let scoped;
+  if (explicitType) {
+    const route = matchArticleTypeRoute(tables.routes, explicitType);
+    scoped = {
+      ArticleType: route.articleType,
+      ArticleTypeSource: "explicit",
+      NeedsSemanticType: false,
+      Specifications: [...route.specifications],
+      SpecificationFiles: [...route.specificationFiles],
+    };
+  } else if (documents.length === 1) {
+    scoped = documents[0];
+  } else {
+    scoped = {
+      ArticleType: null,
+      ArticleTypeSource: null,
+      NeedsSemanticType: documents.some((entry) => entry.NeedsSemanticType),
+      Specifications: [],
+      SpecificationFiles: [],
+    };
+  }
+
   return {
     Scope: scope,
     ProjectRoot: discovered.docRoot,
     InGit: discovered.inGit,
     FileListRule: isFile ? "file" : discovered.scanMode,
     ExcludePatterns: discovered.effectiveExcludes,
-    ArticleTypeGuide: path.join(wenlabRoot, "docs", "文章类型路由.md"),
-    Specifications: specifications,
+    ArticleTypeGuide: routeFilePath,
+    ArticleTypeRules: rulesFilePath,
+    ArticleType: scoped.ArticleType,
+    ArticleTypeSource: scoped.ArticleTypeSource,
+    NeedsSemanticType: scoped.NeedsSemanticType,
+    Specifications: scoped.Specifications,
+    SpecificationFiles: scoped.SpecificationFiles,
     UsesWenlabProjectConvention: sameDirectory(wenlabReal, projectReal),
     MarkdownCount: discovered.files.length,
     MarkdownFiles: discovered.files,
     ProjectL3: projectL3.map(toProjectL3Entry),
+    Documents: documents,
   };
 }
 

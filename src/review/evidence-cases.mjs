@@ -46,7 +46,7 @@ const MODEL_VERIFICATION_LABELS = {
 };
 
 const RULE_PATH_RE =
-  /^(docs\/rules\/|\.agents\/skills\/|templates\/|docs\/文章类型路由\.md|docs\/规范候选条文审查要点\.md)/i;
+  /^(docs\/rules\/|\.agents\/skills\/|templates\/|docs\/文章类型路由\.csv|docs\/文章类型语义判定\.csv|docs\/文章类型判定\.md|docs\/规范候选条文审查要点\.md)/i;
 
 export class EvidenceCasesError extends Error {
   constructor(message, options = {}) {

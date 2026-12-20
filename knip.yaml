@@ -4,6 +4,7 @@ entry:
   - "src/remote-gate.mjs"
   - "src/init.mjs"
   - "src/context/get-audit-context.mjs"
+  - "src/context/count-route-rules.mjs"
   - "src/environment/check-dependencies.mjs"
   - "src/formatting/check-markdown.mjs"
   - "src/formatting/format-previews.mjs"

@@ -155,9 +155,18 @@ async function withBatchReadTracking(fn) {
 }
 
 function assertAllowedBatchRead(batchDir, target) {
-  const relative = path.relative(batchDir, target).split(path.sep).join("/");
-  const allowed = relative === "work.md" || relative === "reconcile.json";
-  assert(allowed, `归因/案例查找读取了两项以外的批次文件：${target}（批次目录 ${batchDir}）`);
+  const resolved = path.resolve(target);
+  const relative = path.relative(batchDir, resolved).split(path.sep).join("/");
+  const allowedBatch = relative === "work.md" || relative === "reconcile.json";
+  const routeFile = path.join(repoRoot, "docs", "文章类型路由.csv");
+  const allowedRoute =
+    process.platform === "win32"
+      ? resolved.toLowerCase() === routeFile.toLowerCase()
+      : resolved === routeFile;
+  assert(
+    allowedBatch || allowedRoute,
+    `归因/案例查找读取了批次工作稿、对账证据和路由表以外的文件：${target}（批次目录 ${batchDir}）`
+  );
 }
 
 async function runAndVerifyBatchOnly(batchDir) {

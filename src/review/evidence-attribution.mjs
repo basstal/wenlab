@@ -1,4 +1,10 @@
 import path from "node:path";
+import { repoRoot } from "../core/audit-runtime.mjs";
+import {
+  ARTICLE_TYPE_ROUTES_FILE,
+  loadArticleTypeRoutes,
+  matchArticleTypeRoute,
+} from "../context/article-type-routes.mjs";
 import { normalizeCaseId } from "./evidence-identity.mjs";
 import { collectCasesFromBatch, readBatchEvidenceContext } from "./evidence-cases.mjs";
 
@@ -39,21 +45,22 @@ export const OPEN_REASONS = Object.freeze({
 
 export const ATTRIBUTION_TARGETS = Object.freeze({
   l1: "docs/rules/l1/通用写作规范.md",
-  route: "docs/文章类型路由.md",
+  route: `docs/${ARTICLE_TYPE_ROUTES_FILE}`,
   skill: ".agents/skills/wenlab-docs-audit/SKILL.md",
   l3Registration: ".wenlab/l3.yaml",
 });
 
-const L2_TARGET_BY_TYPE = Object.freeze({
-  "AGENTS.md": "docs/rules/l2/AGENTSmd写作规范.md",
-  README: "docs/rules/l2/READMEmd写作规范.md",
-  当前状态文档: "docs/rules/l2/当前状态文档写作规范.md",
-  剪藏: "docs/rules/l2/剪藏写作规范.md",
-  学习笔记: "docs/rules/l2/学习笔记写作规范.md",
-  "游戏攻略-游戏内容实录": "docs/rules/l2/游戏攻略-游戏内容实录写作规范.md",
-  技术踩坑: "docs/rules/l2/技术踩坑写作规范.md",
-  运维实践与实践记录: "docs/rules/l2/运维实践与实践记录写作规范.md",
-});
+let cachedRoutes = null;
+
+async function ensureRouteCache() {
+  if (cachedRoutes === null) {
+    cachedRoutes = await loadArticleTypeRoutes(
+      path.join(repoRoot, "docs", ARTICLE_TYPE_ROUTES_FILE),
+      repoRoot
+    );
+  }
+  return cachedRoutes;
+}
 
 const SKILL_BEHAVIOR_TEXT = Object.freeze({
   "wrong-type": "按正确文章类型装载并应用规范（现行按错误类型判定）",
@@ -72,7 +79,17 @@ export class EvidenceAttributionError extends Error {
 }
 
 function l2Target(articleType) {
-  return L2_TARGET_BY_TYPE[articleType] ?? `docs/rules/l2/${articleType}写作规范.md`;
+  if (!Array.isArray(cachedRoutes)) {
+    throw new EvidenceAttributionError("归因前必须先加载文章类型路由表", {
+      code: "EVIDENCE_ATTRIBUTION_ROUTES",
+    });
+  }
+  try {
+    const route = matchArticleTypeRoute(cachedRoutes, articleType);
+    return route.l2Relative ?? ATTRIBUTION_TARGETS.route;
+  } catch {
+    return ATTRIBUTION_TARGETS.route;
+  }
 }
 
 function skillBehaviorText(behavior) {
@@ -277,7 +294,7 @@ export function attributeCase(rawEvidence) {
           expectedBehavior: `正确判定：${skillBehaviorText(input.skillBehavior)}`,
           basis: [
             "当时启用条文允许该写法（ruleAllows=true）",
-            "docs/文章类型路由.md（已装载规范）",
+            "docs/文章类型路由.csv（已装载规范）",
             "wenlab-docs-audit 技能加载与证据核验步骤",
           ],
         };
@@ -349,7 +366,7 @@ function rootCauseFromRuleDocs(ruleDocs) {
   if (docs.some((doc) => /\.agents\/skills\//i.test(doc))) {
     return { rootCause: ROOT_CAUSES.skillExecution, ruleAllows: true };
   }
-  if (docs.some((doc) => /docs\/文章类型路由\.md$/i.test(doc))) {
+  if (docs.some((doc) => /docs\/文章类型路由\.csv$/i.test(doc))) {
     return {
       rootCause: ROOT_CAUSES.routeRegistration,
       routeTypeCorrect: true,
@@ -449,6 +466,7 @@ export async function attributeBatchCases(batchDir, options = {}) {
       : {};
   const evidenceFor = typeof options.evidenceFor === "function" ? options.evidenceFor : null;
   const stored = storedAttributionsFromReconcile(context.reconcile);
+  await ensureRouteCache();
   const decisions = [];
 
   for (const record of records) {

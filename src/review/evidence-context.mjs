@@ -171,20 +171,23 @@ export async function collectEvidenceContext({
 
   const articleTypeInput =
     articleType && String(articleType).trim() ? String(articleType).trim() : null;
+  const resolvedType =
+    (typeof base.ArticleType === "string" && base.ArticleType.trim()) || articleTypeInput;
   const routes = {
-    ArticleType: articleTypeInput,
+    ArticleType: resolvedType,
     ArticleTypeGuide: base.ArticleTypeGuide ?? null,
-    L1: Array.isArray(base.Specifications?.L1) ? [...base.Specifications.L1] : [],
-    L2: base.Specifications?.L2 ?? null,
+    ArticleTypeSource: base.ArticleTypeSource ?? null,
+    NeedsSemanticType: base.NeedsSemanticType === true,
+    Specifications: Array.isArray(base.Specifications) ? [...base.Specifications] : [],
     Availability: "available",
     Reason: null,
   };
   if (!auditContext) {
     routes.Availability = "unavailable";
     routes.Reason = "审阅上下文不可用，无法解析文章类型路由";
-  } else if (!articleTypeInput) {
+  } else if (!resolvedType) {
     routes.Availability = "unavailable";
-    routes.Reason = "未提供文章类型（articleType），路由未解析，L1/L2 为空";
+    routes.Reason = "文章类型尚未判定，路由未解析";
   }
   if (routes.Availability === "unavailable") {
     gap("Routes", routes.Reason);
@@ -273,8 +276,7 @@ export async function collectEvidenceContext({
     TargetDocuments: targetDocuments,
     Routes: routes,
     Specifications: {
-      L1Hit: [...routes.L1],
-      L2Hit: routes.L2,
+      Paths: [...routes.Specifications],
       L3Hit: l3Hit,
       L3NotHit: l3NotHit,
     },

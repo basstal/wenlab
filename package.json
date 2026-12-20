@@ -7,7 +7,7 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test": "node tests/test-docs-audit.mjs && node tests/test-real-tools.mjs && node tests/test-review-artifacts.mjs && node tests/test-review-evidence.mjs && node tests/test-review-report.mjs && node tests/test-review-acceptance.mjs && node tests/test-review-attribution.mjs && node tests/test-review-regression.mjs && node tests/test-project-dictionary.mjs && node tests/test-project-config.mjs && node tests/test-init.mjs",
+    "test": "node tests/test-docs-audit.mjs && node tests/test-real-tools.mjs && node tests/test-review-artifacts.mjs && node tests/test-review-evidence.mjs && node tests/test-review-report.mjs && node tests/test-review-acceptance.mjs && node tests/test-review-attribution.mjs && node tests/test-review-regression.mjs && node tests/test-project-dictionary.mjs && node tests/test-project-config.mjs && node tests/test-route-rule-count.mjs && node tests/test-init.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --config .wenlab/.prettierrc.yaml --ignore-path .wenlab/.prettierignore --write src/**/*.mjs tests/**/*.mjs tools/**/*.mjs *.mjs",
