@@ -72,7 +72,7 @@ node "<wenlab>/src/init.mjs"
 
 ### 获取上下文与文档清单
 
-运行（不带 `-ArticleType`，用于取得文档清单、逐篇文件名判定和已合并的规范路径）：
+运行时不带 `-ArticleType`，用于取得文档清单、逐篇文件名判定和已合并的规范路径：
 
 ```text
 node "<wenlab>/src/context/get-audit-context.mjs" -Path "<审计范围的绝对路径>"
@@ -146,7 +146,7 @@ node "<wenlab>/src/local-gate.mjs" -Path "<审计范围的绝对路径>" -Report
    ```
 
 2. 以该次工具输出的 `Specifications` 相对路径数组和 `SpecificationFiles` 绝对路径为准。
-   解析失败（非零退出）或所列规范文件缺失、不可读时，停止本篇所有依赖适用规范列表的审校步骤，
+   解析失败或所列规范文件缺失、不可读时，停止本篇所有依赖适用规范列表的审校步骤，
    报告失败原因、文章类型与涉及路径，将该篇对应层核对标为未完成，不派发该篇。
    - 项目 L3 状态仍按该篇 `ProjectL3` 核对。
    - 状态为 `error` 时，记录 `Diagnostic` 的路径、字段和原因，将本篇的项目 L3 核对标记为未完成；
@@ -265,8 +265,8 @@ node "<wenlab>/src/review-evidence.mjs" capture --report "<原始报告绝对路
 ```
 
 `capture` 读取被审仓库的 `.wenlab/review-pointer.json`，在批次目录写入 `original.md`
-（原始报告逐字节保留）和 `work.md`（生成的工作稿，只含问题清单及人工字段），
-并把 `--context` 与目标仓库当前复核 commit SHA 写入 `audit-input.md` 的「执行记录」。
+和 `work.md`，并把 `--context` 与目标仓库当前复核 commit SHA 写入 `audit-input.md` 的「执行记录」。
+`original.md` 逐字节保留原始报告。`work.md` 是生成的工作稿，只含问题清单及人工字段。
 相同原稿重复采集时复用；原稿不同时报错，不覆盖已保存版本。全部产物只落在输出目录内。
 `capture` 失败时，报告错误与退出码，不交付。
 
@@ -294,10 +294,10 @@ node "<wenlab>/src/review-evidence.mjs" validate
 
 ### 6.4 把工作稿交给人工
 
-1. 交接指针为被审仓库的 `.wenlab/review-pointer.json`，其中 `prepare` 已覆盖写入，且只含 `output`。
+1. 交接指针为被审仓库的 `.wenlab/review-pointer.json`。`prepare` 已覆盖写入该文件，且只含 `output`。
    人工不指定也不交接指针路径。
 2. 把批次目录里的 `work.md` 交给人工。人工在 `work.md` 的占位处填写
-   「人工复核」，取值限于确认缺陷、确认误报、确认漏报、证据不足、范围外，并填写必要的「人工说明」。
+   「人工复核」与必要的「人工说明」。「人工复核」取值限于确认缺陷、确认误报、确认漏报、证据不足、范围外。
    未获人工确认的项保持待处理。步骤 7 的下一步给出该文件链接，并提示继续填写。
 3. 人工填完工作稿后，回到[步骤 6.3](#63-核对并修复工作稿)运行 `validate`。退出码为 0 后本技能交付结束。
    `wenlab-docs-reconcile` 读取交接指针，按工作稿修订并交付基线差异。
