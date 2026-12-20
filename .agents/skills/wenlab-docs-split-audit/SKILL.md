@@ -13,8 +13,6 @@ description: >-
 
 # wenlab 分篇文档审计
 
-<!-- cspell:ignore toplevel -->
-
 按以下步骤执行审阅。父 Agent 负责范围、格式质量门禁、类型判定、派发、归并和交接。
 子代理只审父 Agent 指定的一篇文档，并按 [子代理审阅说明](subagent.md) 写出分篇结果。
 审阅不修改被审阅文档正文；缺少 `.wenlab` 初始化产物时可以补齐，

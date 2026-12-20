@@ -10,6 +10,7 @@ entry:
   - "src/formatting/format-previews.mjs"
   - "src/formatting/prettier-plugin-asterisk-emphasis.mjs"
   - "src/review/open-comparison.mjs"
+  - "src/review-metrics.mjs"
   - "tests/test-*.mjs"
   - "tools/*.mjs"
 project:

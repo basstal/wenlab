@@ -36,6 +36,7 @@ Obsidian			# 以本地 Markdown 文件为基础的笔记与知识管理软件
 PowerShell			# 微软的命令行外壳与脚本语言
 pyproject			# Python 项目配置文件 pyproject.toml 的文件名主体
 rumdl				# 基于 Rust 的 Markdown 检查与格式化工具
+toplevel			# Git 命令 git rev-parse --show-toplevel 中的参数词
 rustc				# Rust 语言编译器
 SKILLmd				# 本仓库 SKILL.md 写作规范文件名主体，对应 AGENTSmd 命名方式
 speckit				# Spec Kit 命令示例里的 agent 标识，写作 speckit.plan
