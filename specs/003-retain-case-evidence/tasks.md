@@ -72,7 +72,7 @@ description: "Task list for 规范迭代案例与证据留存"
 - [X] T011 [US1] 从 `src/review-evidence.mjs` 删除 `accept`、`compose`、例外批准、逾期和补核的命令分发
 - [X] T012 [US1] 在 `src/review/evidence-report-validation.mjs` 把 `validate-report` 改为只校验 `batch/` 的对账留存是否绑定工作稿版本和 SHA，并确认 `audit-input.md` 与 `batch/original.md` 仍是审阅技能写出的字节。失败时保留 `reconcile.json`，该轮不记为对账完成。删除对 `src/review/evidence-compose.mjs` 生成 `report.md` 与 `review-summary.md` 的调用
 - [X] T013 [P] [US1] 更新 `.agents/skills/wenlab-docs-audit/SKILL.md`：目标不是 git 仓库时，格式质量、内容质量和证据命令都不开始。下一步只说明打开 `batch/work.md` 并填写「人工复核」和必要的「人工说明」，不要求人工审阅格式质量，也不要求人工指定指针
-- [X] T014 [P] [US1] 更新 `.agents/skills/wenlab-docs-reconcile/SKILL.md`：自行读取 `.wenlab/review-pointer.json`，验证工作稿，按必改项提交后调用 `reconcile`，再调用 `validate-report`。不生成过程汇报，不改写 `audit-input.md` 与 `batch/original.md`
+- [X] T014 [P] [US1] 更新 `.agents/skills/wenlab-docs-revise/SKILL.md`：自行读取 `.wenlab/review-pointer.json`，验证工作稿，按必改项提交后调用 `reconcile`，再调用 `validate-report`。不生成过程汇报，不改写 `audit-input.md` 与 `batch/original.md`
 
 **Checkpoint**: 用户故事 1 可按 quickstart 第 2 至 4 节独立验证
 
@@ -169,7 +169,7 @@ description: "Task list for 规范迭代案例与证据留存"
 
 # T012 完成后同时改两份技能：
 # .agents/skills/wenlab-docs-audit/SKILL.md
-# .agents/skills/wenlab-docs-reconcile/SKILL.md
+# .agents/skills/wenlab-docs-revise/SKILL.md
 ```
 
 ---
@@ -204,7 +204,7 @@ description: "Task list for 规范迭代案例与证据留存"
 - `[P]` 表示不同文件且不依赖未完成任务
 - 用户故事阶段的任务带 `[US1]`、`[US2]` 或 `[US3]`
 - 人工复核只接受「确认缺陷、确认误报、确认漏报、证据不足、范围外」。误报与漏报只按该字段判定
-- 稳定条目 ID 不由行号或显示编号推导
+- 条目标识使用标题中的 C 编号
 - 行号不参与对账是否通过
 - 有必改项时，`--commit` 是对账技能形成提交后传给命令的参数，不是指针字段
 - 不要把产物写到指针所记输出目录之外

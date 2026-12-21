@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { locateWorktreeRoot } from "./core/git-worktree.mjs";
 import { readOutputPointer } from "./review/evidence-batch.mjs";
-import { fieldValue, scanReviewMarkdown } from "./review/evidence-markdown.mjs";
+import { fieldValue, itemIdOf, scanReviewMarkdown } from "./review/evidence-markdown.mjs";
 import { extractDocumentPath, isRequiredRevision } from "./review/evidence-location.mjs";
 import { readBatchContext } from "./review/evidence-audit-input.mjs";
 import {
@@ -94,7 +94,7 @@ function revisionItems(work, root) {
       if (documents.length === 0) {
         throw new Error(`必改项缺少目标文档：${item.ref}`);
       }
-      return { itemId: fieldValue(item, "审阅条目标识"), title: item.ref, documents };
+      return { itemId: itemIdOf(item), title: item.ref, documents };
     });
 }
 

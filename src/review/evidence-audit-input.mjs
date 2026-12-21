@@ -111,12 +111,6 @@ function runtimeThinkingOf(contextData) {
     : "";
 }
 
-function demoItemIdOf(contextData) {
-  return typeof contextData?.fixture?.demoItemId === "string"
-    ? contextData.fixture.demoItemId.trim()
-    : "";
-}
-
 function reviewCommitOf(contextData) {
   return contextData?.reviewCommit ?? contextData?.target?.auditedVersion?.commit ?? "";
 }
@@ -203,7 +197,6 @@ function dropSection(lines, heading) {
 export function renderAuditContextSection(contextData) {
   const items = itemsFromContext(contextData);
   const runtimeThinking = runtimeThinkingOf(contextData);
-  const demoItemId = demoItemIdOf(contextData);
   const lines = [
     AUDIT_RECORD_HEADING,
     "",
@@ -214,9 +207,6 @@ export function renderAuditContextSection(contextData) {
   ];
   if (runtimeThinking !== "") {
     lines.push(fieldLine("思考强度", runtimeThinking));
-  }
-  if (demoItemId !== "") {
-    lines.push(fieldLine("演示条目标识", demoItemId));
   }
   if (items.length > 0) {
     lines.push("", ...renderItemRegistry(items));
@@ -238,7 +228,6 @@ export function mergeAuditInputContext(existingText, contextData) {
   const items = itemsFromContext(contextData);
   const runtimeModel = runtimeModelOf(contextData);
   const runtimeThinking = runtimeThinkingOf(contextData);
-  const demoItemId = demoItemIdOf(contextData);
   const start = lines.findIndex((line) => line.trim() === AUDIT_RECORD_HEADING);
   if (start < 0) {
     return `${lines.join("\n").trimEnd()}\n\n${renderAuditContextSection(contextData)}`;
@@ -261,9 +250,6 @@ export function mergeAuditInputContext(existingText, contextData) {
   }
   if (runtimeThinking !== "") {
     upsertField(sectionLines, "思考强度", runtimeThinking, { overwrite: false });
-  }
-  if (demoItemId !== "") {
-    upsertField(sectionLines, "演示条目标识", demoItemId);
   }
   replaceItemRegistry(sectionLines, items);
   const next = [...lines.slice(0, start + 1), ...sectionLines, ...lines.slice(end)];
@@ -324,7 +310,6 @@ export function parseAuditInputContext(text) {
   const workFormatVersionRaw = fields.get("工作稿格式版本") ?? "";
   const runtimeModel = fields.get("模型来源") ?? "";
   const runtimeThinking = fields.get("思考强度") ?? "";
-  const demoItemId = fields.get("演示条目标识") ?? "";
   const context = {
     repoRoot,
     reviewCommit,
@@ -340,9 +325,6 @@ export function parseAuditInputContext(text) {
   if (workFormatVersionRaw !== "" && workFormatVersionRaw !== "无") {
     const parsed = Number(workFormatVersionRaw);
     context.workFormatVersion = Number.isFinite(parsed) ? parsed : workFormatVersionRaw;
-  }
-  if (demoItemId !== "" && demoItemId !== "无") {
-    context.fixture = { demoItemId };
   }
   if (documents.length === 1) {
     context.target = {

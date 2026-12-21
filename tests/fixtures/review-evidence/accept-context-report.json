@@ -26,7 +26,7 @@
   },
   "items": [
     {
-      "itemId": "ACCEPT-RUN-01/C1",
+      "itemId": "C1",
       "action": "retained",
       "humanReview": "确认缺陷",
       "disposition": "confirmed-defect",

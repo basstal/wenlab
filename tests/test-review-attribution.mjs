@@ -23,7 +23,7 @@ const T015_RUN_ROOT = path.join(repoRoot, ".tmp", "orchestration", "t015-run");
 
 const t015TempRoots = [];
 
-const T015_ITEM_ID = "att-t015-batch-only";
+const T015_ITEM_ID = "C1";
 const T015_RUN_ID = "attribution-t015";
 const T015_CASE_ID = `CASE-${T015_RUN_ID}-${T015_ITEM_ID}`;
 
@@ -93,7 +93,6 @@ async function makeT015BatchOnlyDir() {
       "   - 判定证据：",
       "     T015 只从工作稿与对账证据还原条目。",
       "   - 修订建议：保持工作稿条目可回查。",
-      `   - 审阅条目标识：${T015_ITEM_ID}`,
       "   - 人工复核：确认缺陷",
       "   - 人工说明：",
       "",

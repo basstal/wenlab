@@ -26,7 +26,7 @@
   - `.agents/skills/wenlab-docs-diagnose/SKILL.md` — 针对缺陷描述核对文档并查找适用条文；未覆盖时提出规范建议
   - `.agents/skills/wenlab-docs-write/SKILL.md` — 新建或修订文档时从上下文判定类型，按路由加载规范并辅助写作与自检
   - `.agents/skills/wenlab-norm-doc/SKILL.md` — 新建、修订或审阅单篇规范文档
-  - `.agents/skills/wenlab-docs-reconcile/SKILL.md` — 按工作稿修订目标文档并冻结差异供人工核对
+  - `.agents/skills/wenlab-docs-revise/SKILL.md` — 按工作稿修订目标文档并冻结差异供人工核对
   - `.agents/skills/wenlab-docs-finalize/SKILL.md` — 用户确认修订后留存手动修改、提交并对账
   - `.agents/skills/wenlab-review-metrics/SKILL.md` — 汇总一次审阅批次的有效指标，并列出无法测量的部分
 - `GOAL.md` — 当前仓库目标清单

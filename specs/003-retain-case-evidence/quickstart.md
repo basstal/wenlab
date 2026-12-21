@@ -30,7 +30,7 @@ node ./src/review-evidence.mjs validate
 
 ## 3. 用一次提交完成对账
 
-新批次先调用 `wenlab-docs-reconcile` 按工作稿修订和留存基线差异。用户确认修订结果后调用
+新批次先调用 `wenlab-docs-revise` 按工作稿修订和留存基线差异。用户确认修订结果后调用
 `wenlab-docs-finalize` 留存手动差异、提交并对账。命令和产物见[修订交接契约](contracts/revision-handoff.md)。
 
 以下使用已有提交验收历史对账命令。
@@ -89,8 +89,8 @@ npm test
 
 - 未取得「真实且已确认的误报」：2026-12-16 审计在 AGENTS.md 上的 C1、C2 两项均确认为真实缺陷并被 `21e4adc` 修复落实，修复后无回退提交，也没有维护者对任一真实发现作出「确认误报」人工判定的记录。因此本仓历史与试点中没有可复核的真实误报。
 - 试点中的「确认误报」均为模拟确认，不冒充真实反馈：
-  - `.tmp/t014-validate/j-work.md` 对真实 C2 原文填写「人工复核：确认误报」，但条目标识为契约演示 `AUDIT-DEMO-01/C2`；
-  - `.tmp/t025-smoke/draft-1.md` 同样填写「确认误报」，条目标识 `SMOKE-ITEM-01`、模型来源 `runtime-smoke-model`。
+  - `.tmp/t014-validate/j-work.md` 对真实 C2 原文填写「人工复核：确认误报」，条目标识为 `C2`；
+  - `.tmp/t025-smoke/draft-1.md` 同样填写「确认误报」，条目标识 `C1`、模型来源 `runtime-smoke-model`。
 - 缺项记录：SC-001 要求试点取得一个「真实且已确认的误报」，本次缺项；SC-003 要求的确认误报对照回归（至少覆盖原案例与一个相邻边界案例）随之缺省。
 
 ### 7.3 真实且已确认的漏报：缺项（SC-001、SC-003 缺口）

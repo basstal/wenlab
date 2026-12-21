@@ -171,7 +171,7 @@ node "<wenlab>/src/local-gate.mjs" -Path "<审计范围的绝对路径>" -Report
 并把复核 SHA 与上下文写入 `audit-input.md` 的「执行记录」。采集后按[步骤 5.3](#53-核对并修复工作稿)核对并修复工作稿。
 输出对话总结前必须运行 `validate`。本技能**不**执行 git 提交，不调用 `reconcile`、
 `validate-report`。
-人工填完工作稿且 `validate` 通过后，由 `wenlab-docs-reconcile` 技能读取交接指针，修订目标文档并交付差异供人工核对。
+人工填完工作稿后，由 `wenlab-docs-revise` 技能读取交接指针，校验工作稿，按必改项修订目标文档并交付差异供人工核对。
 用户确认修订结果后由 `wenlab-docs-finalize` 留存手动修改、提交并对账。
 一次性脚本、上下文、变更材料与清单写入 `<wenlab>/.tmp/` 下。
 
@@ -188,7 +188,7 @@ node "<wenlab>/src/review-evidence.mjs" prepare
    其下的 `batch/`，并覆盖写入交接指针 `.wenlab/review-pointer.json`，JSON 只含 `output`
    一个字段，值为相对该仓库根的输出目录路径。
 2. 交接指针固定为被审仓库根目录的 `.wenlab/review-pointer.json`，人工与本技能都不指定指针
-   路径，`capture` 与 `wenlab-docs-reconcile` 技能都从这个固定位置读取。
+   路径，`capture` 与 `wenlab-docs-revise` 技能都从这个固定位置读取。
 3. `prepare` 失败时，报告错误与退出码并停止证据留存，不更改已写出的内容。目标不是 git
    仓库时已在步骤 1 停止，不会走到本步。
 
@@ -225,7 +225,7 @@ node "<wenlab>/src/review-evidence.mjs" prepare
    判定依据按该模板成对书写：来源行写相对路径和条文编号或「无编号」，下一行写该条完整原文，并且只占一行。
    按文档顺序和问题在文档中的位置列出已确认的问题，按 C1、C2、C3 连续编号。已完成审校且无问题写“未发现明显问题”；
    已移出语义审阅的文档不写“未发现明显问题”。只完成部分文档时写明已审校范围并列出其中已确认的问题。
-   **禁止**在问题项中写「模型来源」或「所用版本」，或在判定依据来源行写入完整提交 SHA，或在原始报告中写入汇总报告的章节。
+   **禁止**在问题项中写「审阅条目标识」「模型来源」或「所用版本」，或在判定依据来源行写入完整提交 SHA，或在原始报告中写入汇总报告的章节。标题中的 C 编号就是该条标识。
    `capture` 把原始报告逐字节写入 `batch/original.md`，并据此生成 `batch/work.md`。
 3. 准备供工具读取的上下文 JSON，保存到 `<wenlab>/.tmp/` 下。将「执行记录」中「模型来源」字段的本轮运行模型全称写入 `models.runtime.model`。
    能确定思考强度时写入 `models.runtime.thinking`，不能确定则省略该字段。
@@ -272,8 +272,7 @@ node "<wenlab>/src/review-evidence.mjs" validate
 2. 把批次目录里的 `work.md` 交给人工。人工在 `work.md` 的 `/*…*/` 占位处填写
    「人工复核」与必要的「人工说明」；
    未获人工确认的项保持待处理。步骤 6 的下一步给出该文件链接，并提示继续填写。
-3. 人工填完工作稿后，回到[步骤 5.3](#53-核对并修复工作稿)运行 `validate`。退出码为 0 后本技能交付结束。
-   `wenlab-docs-reconcile` 技能读取交接指针，按工作稿修订并交付基线差异。
+3. 人工填完工作稿后，本技能结束。下一步执行 `wenlab-docs-revise`。
 
 ### 5.5 交接边界
 
@@ -310,9 +309,9 @@ node "<wenlab>/src/review-evidence.mjs" validate
 
 - 内容工作稿仍有待填写的「人工复核」：给出 `work.md` 的 Markdown 链接。
   链接目标是 `batch/work.md` 的绝对路径，写成 `file:///` URL，路径用正斜杠，链接文字为 `work.md`。
-  正文只写两件事：在该文件填写「人工复核」与必要的「人工说明」；填完后重新执行本技能，校验工作稿。
+  正文只写两件事：在该文件填写「人工复核」与必要的「人工说明」；填完后执行 `wenlab-docs-revise`。
 - 工作稿校验未通过：给出 `work.md` 的 Markdown 链接，写明未通过的条目和字段，修复后重新校验。
-- 「人工复核」已填写且工作稿校验已通过：执行 `wenlab-docs-reconcile`。
+- 「人工复核」已填写：执行 `wenlab-docs-revise`。
 - 目标不是 git 仓库：检查未开始。把被审目标纳入 git 仓库后重跑本技能。
 - 规范编号计数超限：列出超限文章类型与合计，待修剪或合并对应规范后再重跑本技能。
 - 存在待裁定的规范冲突：列出冲突各方文件名，等待用户裁定后再继续判定。

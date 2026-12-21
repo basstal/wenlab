@@ -11,7 +11,7 @@ import {
   versionOf,
   writeOutputFile,
 } from "./evidence-store.mjs";
-import { fieldValue, scanReviewMarkdown } from "./evidence-markdown.mjs";
+import { fieldValue, itemIdOf, scanReviewMarkdown } from "./evidence-markdown.mjs";
 import { locateWorktreeRoot } from "../core/git-worktree.mjs";
 import { validateWorkingDraft } from "./evidence-workflow.mjs";
 import { readBatchContext } from "./evidence-audit-input.mjs";
@@ -356,7 +356,7 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
     const required = isRequiredRevision(reviewRaw);
     const disposition = dispositionForReview({ reviewRaw });
     return {
-      itemId: fieldValue(item, "审阅条目标识").trim(),
+      itemId: itemIdOf(item),
       ref: item.ref,
       number: item.number ?? null,
       document,
@@ -365,10 +365,7 @@ export async function reconcileFromStartDirectory({ startDirectory = process.cwd
       review: { value: reviewRaw, note: noteRaw },
       disposition,
       basis: fieldValue(item, "判定依据"),
-      modelSource:
-        fieldValue(item, "模型来源").trim() ||
-        draftValidation.modelSources.get(fieldValue(item, "审阅条目标识")) ||
-        "",
+      modelSource: draftValidation.modelSources.get(itemIdOf(item)) || "",
       revisionSuggestion: fieldValue(item, "修订建议"),
       bodyFix: {
         status: BODY_FIX_STATUS.unverified,

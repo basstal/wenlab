@@ -64,10 +64,3 @@
 # 修订规范
 
 - `R41` **禁止**：修订时用追加的纠正句维持旧步骤。
-
-# 参考来源
-
-- [Agent Skills Overview](https://agentskills.io/home)
-- [Agent Skills Specification](https://agentskills.io/specification)
-- [Cursor Agent skills](https://cursor.com/docs/context/skills)
-- [Claude Code Skills](https://code.claude.com/docs/en/skills)

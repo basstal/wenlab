@@ -34,6 +34,8 @@ MDX					# 支持在 Markdown 中使用 JSX 的文档格式
 nonword				# Vale 规则中控制是否省略自动单词边界的配置项
 Obsidian			# 以本地 Markdown 文件为基础的笔记与知识管理软件
 PowerShell			# 微软的命令行外壳与脚本语言
+pathspec			# Git 路径规格参数词，见于 --pathspec-from-file
+pathspecs			# Git 参数 --literal-pathspecs 中的复数形式
 pyproject			# Python 项目配置文件 pyproject.toml 的文件名主体
 rumdl				# 基于 Rust 的 Markdown 检查与格式化工具
 toplevel			# Git 命令 git rev-parse --show-toplevel 中的参数词

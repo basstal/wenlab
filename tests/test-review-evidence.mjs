@@ -314,6 +314,9 @@ try {
         "batch/work.md 必须包含同一批内容质量问题"
       );
       assert(workText.includes("人工复核"), "batch/work.md 必须附加人工复核字段");
+      assert(workText.includes("C2."), "batch/work.md 必须保留标题中的 C 编号");
+      assert(!workText.includes("审阅条目标识"), "batch/work.md 问题条目不得再写审阅条目标识");
+      assert(!workText.includes("模型来源："), "batch/work.md 问题条目不得再写模型来源");
       assert(!workText.includes("文章分类"), "batch/work.md 不得含文章分类");
       assert(!workText.includes("过程汇报"), "batch/work.md 不得含过程汇报");
       assert(!workText.includes("C2. P1 —"), "batch/work.md 按契约省略旧标题中的严重度 P1");

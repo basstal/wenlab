@@ -457,6 +457,7 @@ try {
       const originalLocation = "[AGENTS.md:1-5](file:///D:/tmp/repo/AGENTS.md#1)";
       assert(work.includes(originalLocation), "链接文字须保留行号范围，链接目标须使用起始行");
       assert(!work.includes("模型来源："), "新工作稿的问题项不显示模型来源");
+      assert(!work.includes("审阅条目标识"), "新工作稿的问题项不显示审阅条目标识");
       const targetUrl = pathToFileURL(path.join(repoDir, "docs", "guide.md"));
       targetUrl.hash = "25";
       assertEqual(

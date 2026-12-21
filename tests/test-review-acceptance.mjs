@@ -33,8 +33,6 @@ function draftText(review) {
     "   - 判定证据：",
     "     第 84–140 行分别为审计配置、初始化、词典、依赖、审阅包、其他脚本及缺陷修复列出专用触发条件与测试步骤。",
     "   - 修订建议：把这些子系统级测试映射集中到专项验证指南，在 `AGENTS.md` 保留高频验证入口并链接至该指南。",
-    "   - 审阅条目标识：AUDIT-DEMO-01/C2",
-    "   - 模型来源：未知模型",
     `   - 人工复核：${reviewLine}`,
     `   - 人工说明：${REASON_FILLED}`,
     "",
@@ -163,7 +161,6 @@ async function makeReviewCase(repo, { review, auditedSha }) {
 
   const context = JSON.parse((await fs.readFile(CONTEXT_FIXTURE, "utf8")).replace(/^\uFEFF/, ""));
   const runtimeModel = context?.models?.runtime?.model ?? "";
-  const demoItemId = context?.fixture?.demoItemId ?? "";
   const auditInput = [
     "# 审阅报告汇总",
     "",
@@ -175,7 +172,6 @@ async function makeReviewCase(repo, { review, auditedSha }) {
     `- 复核 SHA：\`${auditedSha}\``,
     "- 工作稿格式版本：无",
     `- 模型来源：${runtimeModel === "" || runtimeModel === null ? "无" : runtimeModel}`,
-    `- 演示条目标识：\`${demoItemId || "无"}\``,
     "",
   ].join("\n");
   await fs.writeFile(path.join(outputDir, "audit-input.md"), auditInput, "utf8");

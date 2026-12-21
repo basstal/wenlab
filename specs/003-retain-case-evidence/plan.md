@@ -43,7 +43,7 @@ specs/003-retain-case-evidence/
 
 ```text
 .agents/skills/wenlab-docs-audit/SKILL.md      # 先确认 git，再使用脚本创建的输出目录写汇总和工作稿
-.agents/skills/wenlab-docs-reconcile/SKILL.md  # 读固定指针，验证、提交、只写对账留存
+.agents/skills/wenlab-docs-revise/SKILL.md  # 读固定指针，验证工作稿，按必改项修订并冻结差异
 .wenlab/l3.yaml                                # 本仓库规范文档的项目 L3，同时作为配置示例
 .wenlab/.gitignore                             # 忽略 review-pointer.json 与 wenlab-docs-audit/；初始化为其他项目补上缺失行
 docs/文章类型路由.md                            # wenlab 规范、标准示例的 L3 指向审查要点

@@ -17,20 +17,17 @@ import { mergeAuditInputContext, readBatchContext } from "./evidence-audit-input
 import { locateWorktreeRoot } from "../core/git-worktree.mjs";
 import {
   CANONICAL_FIELDS,
-  TOOL_FIELDS,
   buildWorkingDraft,
   draftIssues,
   duplicateItemIdIssues,
   fieldValue,
   scanReviewMarkdown,
 } from "./evidence-markdown.mjs";
-import { normalizeItemId, stableItemId } from "./evidence-identity.mjs";
+import { normalizeItemId } from "./evidence-identity.mjs";
 import {
-  PROVENANCE_GAPS,
   UNKNOWN_MODEL_LABEL,
   formatModelSourceLabel,
   normalizeModelSourceLabel,
-  parseModelSourceText,
 } from "./evidence-provenance.mjs";
 import { locationDocumentIssues, locationDocuments } from "./evidence-location.mjs";
 
@@ -49,22 +46,6 @@ export class WorkflowError extends Error {
   }
 }
 
-function normalizeLines(text) {
-  return String(text ?? "")
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "\n")
-    .split("\n");
-}
-
-function rawItemContent(text, item) {
-  const lines = normalizeLines(text);
-  let end = item.endLine;
-  while (end > item.startLine && lines[end].trim() === "") {
-    end -= 1;
-  }
-  return lines.slice(item.startLine, end + 1).join("\n");
-}
-
 async function readJsonFile(filePath) {
   try {
     const text = await fs.readFile(filePath, "utf8");
@@ -74,13 +55,8 @@ async function readJsonFile(filePath) {
   }
 }
 
-function assignItemMetadata(contextData, scanned, text) {
+function assignItemMetadata(contextData, scanned) {
   const contextItems = Array.isArray(contextData?.items) ? contextData.items : [];
-  const single = scanned.items.length === 1;
-  const demoItemId =
-    typeof contextData?.fixture?.demoItemId === "string"
-      ? contextData.fixture.demoItemId.trim()
-      : "";
   const runtimeModel =
     typeof contextData?.models?.runtime?.model === "string"
       ? contextData.models.runtime.model.trim()
@@ -92,12 +68,7 @@ function assignItemMetadata(contextData, scanned, text) {
 
   return scanned.items.map((item, index) => {
     const ctx = contextItems[index] ?? {};
-    const ctxItemId =
-      typeof ctx.itemId === "string" && ctx.itemId.trim() !== "" ? ctx.itemId.trim() : "";
-    const itemId = normalizeItemId(
-      ctxItemId ||
-        (single && demoItemId ? demoItemId : stableItemId(rawItemContent(text, item), { index }))
-    );
+    const itemId = normalizeItemId(item.number ?? "");
 
     const itemThinking =
       typeof ctx.thinking === "string" && ctx.thinking.trim() !== ""
@@ -309,12 +280,18 @@ export async function captureReviewEvidence({
   }
   const reviewCommit = head.reviewCommit;
 
-  const scanned = scanReviewMarkdown(text);
-  const itemMeta = assignItemMetadata(contextData, scanned, text);
-  const draft = buildWorkingDraft(text, {
-    items: itemMeta,
-    runId: "run",
-  });
+  let itemMeta;
+  let draft;
+  try {
+    const scanned = scanReviewMarkdown(text);
+    itemMeta = assignItemMetadata(contextData, scanned);
+    draft = buildWorkingDraft(text);
+  } catch (assignFailure) {
+    return failure(
+      2,
+      `无法为问题条目分配 C 编号标识：${assignFailure instanceof Error ? assignFailure.message : String(assignFailure)}`
+    );
+  }
   const draftDigest = versionOf(draft.lf);
 
   let originalResult;
@@ -351,7 +328,16 @@ export async function captureReviewEvidence({
     name: OUTPUT_WORK_NAME,
     data: draft.lf,
   });
-  const mergedContext = { ...contextData, repoRoot, reviewCommit, workFormatVersion: 2 };
+  const mergedContext = {
+    ...contextData,
+    repoRoot,
+    reviewCommit,
+    workFormatVersion: 3,
+    items: itemMeta.map((meta) => ({
+      itemId: meta.itemId,
+      modelSource: meta.modelSource,
+    })),
+  };
   const existingAudit = await readOutputFile({ outputDir, name: OUTPUT_AUDIT_INPUT_NAME });
   const auditResult = await writeOutputFile({
     outputDir,
@@ -381,18 +367,12 @@ export async function captureReviewEvidence({
 
 function deriveExpectedDraft(contextData, originalText) {
   const scanned = scanReviewMarkdown(originalText);
-  const itemMeta = assignItemMetadata(contextData, scanned, originalText);
-  const includeLegacyModelSource = contextData.workFormatVersion === undefined;
-  const expected = buildWorkingDraft(originalText, {
-    items: itemMeta,
-    includeLegacyModelSource,
-    runId: "run",
-  });
+  const itemMeta = assignItemMetadata(contextData, scanned);
+  const expected = buildWorkingDraft(originalText);
   return {
     lf: expected.lf,
     itemIds: new Set(itemMeta.map((meta) => meta.itemId)),
     modelSources: new Map(itemMeta.map((meta) => [meta.itemId, meta.modelSource])),
-    includeLegacyModelSource,
     itemCount: itemMeta.length,
   };
 }
@@ -548,10 +528,7 @@ export async function validateWorkingDraft({ draft, startDirectory = process.cwd
   const issues = [];
   const gaps = [];
   const numberRefs = new Map();
-  const requiredFields = [
-    ...CANONICAL_FIELDS,
-    ...TOOL_FIELDS.filter((label) => label !== "模型来源" || expected.includeLegacyModelSource),
-  ];
+  const requiredFields = [...CANONICAL_FIELDS];
 
   for (let index = 0; index < scanned.items.length; index += 1) {
     const draftItem = scanned.items[index];
@@ -573,39 +550,6 @@ export async function validateWorkingDraft({ draft, startDirectory = process.cwd
           detail: `字段缺失：${label}`,
         });
       }
-    }
-
-    if (!expected.includeLegacyModelSource) {
-      continue;
-    }
-    const modelSource = fieldValue(draftItem, "模型来源");
-    if (modelSource !== "" && modelSource !== UNKNOWN_MODEL_LABEL) {
-      const parsed = parseModelSourceText(modelSource);
-      const legacyStatus = /未审阅|未核验|待核验|已核验|实际运行|派发记录|模型自述/.test(
-        modelSource
-      );
-      if (parsed.verification === "unverified" && legacyStatus) {
-        gaps.push({
-          code: PROVENANCE_GAPS.unverified,
-          ref: draftItem.ref,
-          line,
-          detail: "模型来源仍带有核验状态或运行定语，字段只应保留模型全称与思考强度",
-        });
-      } else if (parsed.verification === "unknown") {
-        gaps.push({
-          code: PROVENANCE_GAPS.unknown,
-          ref: draftItem.ref,
-          line,
-          detail: "模型来源无法取得运行模型全称",
-        });
-      }
-    } else if (modelSource === UNKNOWN_MODEL_LABEL) {
-      gaps.push({
-        code: PROVENANCE_GAPS.unknown,
-        ref: draftItem.ref,
-        line,
-        detail: "模型来源为未知模型",
-      });
     }
   }
 

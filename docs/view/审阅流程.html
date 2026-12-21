@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>从 audit 开始的审阅流程</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f4ef;
+        --fg: #1c1915;
+        --muted: #6b645c;
+        --frame: #1c1915;
+        --frame-bg: #efeae2;
+        --node: #fffdf8;
+        --node-fg: #1c1915;
+        --human: #c45c26;
+        --human-bg: #f8e6d8;
+        --file: #1d4e89;
+        --file-bg: #d9e6f5;
+        --concept: #5b3a8c;
+        --concept-bg: #e7dff3;
+        --side: #6b645c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161412;
+          --fg: #f3efe8;
+          --muted: #b3aaa0;
+          --frame: #f3efe8;
+          --frame-bg: #241f1b;
+          --node: #2c2723;
+          --node-fg: #f3efe8;
+          --human: #e08a4f;
+          --human-bg: #4a2c18;
+          --file: #7eb0e8;
+          --file-bg: #16324f;
+          --concept: #c4a6e8;
+          --concept-bg: #332448;
+          --side: #b3aaa0;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 16px/1.45 system-ui, "Segoe UI", sans-serif;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px 24px;
+        margin-bottom: 24px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 1.35rem;
+        font-weight: 500;
+      }
+      .subtitle {
+        margin: 4px 0 0;
+        color: var(--muted);
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .swatch {
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        border: 1.5px solid var(--frame);
+      }
+      .swatch.human {
+        background: var(--human-bg);
+        border-color: var(--human);
+      }
+      .swatch.file {
+        background: var(--file-bg);
+        border-color: var(--file);
+      }
+      .swatch.concept {
+        background: var(--concept-bg);
+        border-color: var(--concept);
+      }
+      .swatch.skill {
+        background: var(--frame-bg);
+      }
+      .flow {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .skill {
+        border: 1.5px solid var(--frame);
+        border-radius: 12px;
+        background: var(--frame-bg);
+        padding: 12px;
+      }
+      .skill.side {
+        border-style: dashed;
+        border-color: var(--side);
+      }
+      .skill h2 {
+        margin: 0 0 4px;
+        font-size: 1rem;
+        font-weight: 500;
+      }
+      .note {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      .node {
+        border: 1.5px solid var(--frame);
+        border-radius: 8px;
+        background: var(--node);
+        color: var(--node-fg);
+        padding: 10px 12px;
+        text-align: center;
+      }
+      .node.human {
+        background: var(--human-bg);
+        border-color: var(--human);
+      }
+      .node.file {
+        background: var(--file-bg);
+        border-color: var(--file);
+      }
+      .node.concept {
+        background: var(--concept-bg);
+        border-color: var(--concept);
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+        gap: 8px;
+      }
+      .arrow {
+        width: 0;
+        height: 16px;
+        margin: 0 auto;
+        border-left: 1.5px solid var(--frame);
+        position: relative;
+      }
+      .arrow::after {
+        content: "";
+        position: absolute;
+        left: -4px;
+        bottom: -1px;
+        border-left: 4px solid transparent;
+        border-right: 4px solid transparent;
+        border-top: 6px solid var(--frame);
+      }
+      .arrow.muted {
+        border-left-color: var(--side);
+      }
+      .arrow.muted::after {
+        border-top-color: var(--side);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>从 audit 开始的审阅流程</h1>
+          <p class="subtitle">人工、产物与概念分色</p>
+        </div>
+        <div class="legend" aria-label="图例">
+          <span><i class="swatch human"></i>人工步骤</span>
+          <span><i class="swatch file"></i>输出文件</span>
+          <span><i class="swatch concept"></i>概念性指令</span>
+          <span><i class="swatch skill"></i>Skill 范围</span>
+        </div>
+      </header>
+      <div class="flow">
+        <div class="node human">发起审阅</div>
+        <div class="arrow"></div>
+        <section class="skill" aria-label="wenlab-docs-audit 或 wenlab-docs-split-audit">
+          <h2>wenlab-docs-audit</h2>
+          <p class="note">分篇时改用 wenlab-docs-split-audit</p>
+          <div class="flow">
+            <div class="node">prepare</div>
+            <div class="arrow"></div>
+            <div class="pair">
+              <div class="node concept">审阅轮次</div>
+              <div class="node file">review-pointer.json</div>
+            </div>
+            <div class="arrow"></div>
+            <div class="node">格式质量门禁</div>
+            <div class="arrow"></div>
+            <div class="node file">diagnosis.md</div>
+            <div class="arrow"></div>
+            <div class="node">内容质量审校</div>
+            <div class="arrow"></div>
+            <div class="pair">
+              <div class="node concept">审阅报告汇总</div>
+              <div class="node file">audit-input.md</div>
+            </div>
+            <div class="pair">
+              <div class="node concept">模型来源</div>
+              <div class="node concept">所用版本</div>
+            </div>
+            <div class="arrow"></div>
+            <div class="node">capture</div>
+            <div class="arrow"></div>
+            <div class="pair">
+              <div class="node concept">原始报告</div>
+              <div class="node file">original.md</div>
+            </div>
+            <div class="pair">
+              <div class="node concept">审阅工作稿</div>
+              <div class="node file">work.md</div>
+            </div>
+            <div class="pair">
+              <div class="node concept">复核 SHA</div>
+              <div class="node concept">审阅条目标识</div>
+            </div>
+            <div class="arrow"></div>
+            <div class="node">交付前校验工作稿格式</div>
+          </div>
+        </section>
+        <div class="arrow"></div>
+        <div class="node human">填写人工复核与人工说明</div>
+        <div class="arrow"></div>
+        <div class="pair">
+          <div class="node concept">确认缺陷</div>
+          <div class="node concept">确认误报</div>
+          <div class="node concept">确认漏报</div>
+          <div class="node concept">证据不足</div>
+          <div class="node concept">范围外</div>
+        </div>
+        <div class="arrow"></div>
+        <div class="node human">执行按工作稿修订</div>
+        <div class="arrow"></div>
+        <section class="skill" aria-label="wenlab-docs-revise">
+          <h2>wenlab-docs-revise</h2>
+          <div class="flow">
+            <div class="node concept">校验已填写的工作稿</div>
+            <div class="arrow"></div>
+            <div class="node">start</div>
+            <div class="arrow"></div>
+            <div class="pair">
+              <div class="node concept">修订起点</div>
+              <div class="node concept">既有改动</div>
+            </div>
+            <div class="node file">revision-preexisting.json</div>
+            <div class="arrow"></div>
+            <div class="node concept">必改项</div>
+            <div class="arrow"></div>
+            <div class="node">按必改项修订文档</div>
+            <div class="arrow"></div>
+            <div class="node">baseline</div>
+            <div class="arrow"></div>
+            <div class="pair">
+              <div class="node concept">修订文件集</div>
+              <div class="node file">revision-files.json</div>
+            </div>
+            <div class="pair">
+              <div class="node concept">修订基线</div>
+              <div class="node file">revision-baseline.diff</div>
+            </div>
+          </div>
+        </section>
+        <div class="arrow"></div>
+        <div class="node human">核对差异，可直接改文件</div>
+        <div class="arrow"></div>
+        <div class="node human">确认后执行 finalize</div>
+        <div class="arrow"></div>
+        <section class="skill" aria-label="wenlab-docs-finalize">
+          <h2>wenlab-docs-finalize</h2>
+          <div class="flow">
+            <div class="node">compare</div>
+            <div class="arrow"></div>
+            <div class="pair">
+              <div class="node concept">手动修改</div>
+              <div class="node file">manual-edits.diff</div>
+            </div>
+            <div class="pair">
+              <div class="node concept">额外人工改动</div>
+              <div class="node concept">提交范围</div>
+              <div class="node concept">必改项无差异</div>
+            </div>
+            <div class="arrow"></div>
+            <div class="node human">归属不清时确认处置</div>
+            <div class="arrow"></div>
+            <div class="pair">
+              <div class="node concept">确认提交</div>
+              <div class="node file">Git 提交</div>
+            </div>
+            <div class="arrow"></div>
+            <div class="node">verify 提交核对</div>
+            <div class="arrow"></div>
+            <div class="pair">
+              <div class="node concept">对账</div>
+              <div class="node file">reconcile.json</div>
+            </div>
+            <div class="arrow"></div>
+            <div class="node concept">对账留存校验</div>
+            <div class="node">validate-report</div>
+          </div>
+        </section>
+        <div class="arrow"></div>
+        <div class="node human">可选：汇总本批次指标</div>
+        <div class="arrow"></div>
+        <section class="skill" aria-label="wenlab-review-metrics">
+          <h2>wenlab-review-metrics</h2>
+          <div class="flow">
+            <div class="node">读取交接指针</div>
+            <div class="arrow"></div>
+            <div class="pair">
+              <div class="node file">audit-input.md</div>
+              <div class="node file">work.md</div>
+            </div>
+            <div class="arrow"></div>
+            <div class="node">review-metrics.mjs</div>
+            <div class="arrow"></div>
+            <div class="node concept">人工复核分布</div>
+            <div class="node file">对话中的指标报告</div>
+          </div>
+        </section>
+        <div class="arrow muted"></div>
+        <section class="skill side" aria-label="未接入主流程的案例与回归">
+          <h2>案例与回归库</h2>
+          <p class="note">主流程与 metrics 都不调用</p>
+          <div class="flow">
+            <div class="node concept">案例</div>
+            <div class="arrow"></div>
+            <div class="pair">
+              <div class="node concept">历史观察</div>
+              <div class="node concept">对照基线</div>
+              <div class="node concept">对照回归</div>
+            </div>
+            <div class="pair">
+              <div class="node concept">触发案例</div>
+              <div class="node concept">边界案例</div>
+              <div class="node concept">必验案例</div>
+            </div>
+            <div class="pair">
+              <div class="node concept">冻结回归计划</div>
+              <div class="node concept">运行观察</div>
+              <div class="node concept">回归台账</div>
+            </div>
+            <div class="pair">
+              <div class="node concept">关闭校验</div>
+              <div class="node concept">待验证</div>
+              <div class="node concept">已验证关闭</div>
+            </div>
+            <div class="arrow"></div>
+            <div class="node">回归测试调用库模块</div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

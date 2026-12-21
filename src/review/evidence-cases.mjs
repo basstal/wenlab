@@ -5,6 +5,7 @@ import {
   fieldValue,
   isUnfilledPlaceholder,
   isValidReviewValue,
+  itemIdOf,
   scanReviewMarkdown,
 } from "./evidence-markdown.mjs";
 import {
@@ -178,7 +179,7 @@ function itemsFromWorkText(workText) {
     const noteRaw = fieldValue(item, "人工说明").trim();
     const reviewFilled = !isUnfilledPlaceholder(reviewValue);
     return {
-      itemId: fieldValue(item, "审阅条目标识").trim(),
+      itemId: itemIdOf(item),
       ref: item.ref,
       number: item.number ?? null,
       document: fieldValue(item, "位置"),

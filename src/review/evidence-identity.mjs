@@ -9,8 +9,6 @@ export const IDENTITY_KINDS = Object.freeze({
 
 export const DIGEST_PATTERN = /^[0-9a-f]{64}$/;
 
-const STABLE_ITEM_ID_PATTERN = /^[0-9a-f]{8,64}(-[0-9]+)?$/;
-
 export class IdentityError extends Error {
   constructor(message, options = {}) {
     super(message, { cause: options.cause });
@@ -219,10 +217,6 @@ export function stableItemId(content, { index = 0, prefixLength = 16 } = {}) {
   }
   const base = fingerprintOf(content).slice(0, prefixLength);
   return index === 0 ? base : `${base}-${index}`;
-}
-
-export function isStableItemId(value) {
-  return typeof value === "string" && STABLE_ITEM_ID_PATTERN.test(value);
 }
 
 function normalizeMappingEntry(entry, side) {
