@@ -7,8 +7,6 @@ description: >-
 
 # wenlab 确认修订并对账
 
-<!-- cspell:ignore pathspecs -->
-
 在被审仓库中操作。`<wenlab>` 是本 Skill 真实目录向上找到的 wenlab 仓库根，
 以 `docs/文章类型路由.csv` 定位。若 Skill 目录是符号链接或联接点，先解析真实位置。
 基线、工作稿和对账产物通过固定交接指针定位。
@@ -37,10 +35,11 @@ node "<wenlab>/src/review-revision.mjs" compare
 有待提交文件时，只以 `compare` 返回的 `documents` 为提交范围。
 如果返回的 `missingRequired` 非空，说明有必改项的目标文档在人工确认后已无差异。
 交付已保存的手动修改与对应条目，请用户确认该项处置，再以新批次修订或对账。
-提交前重跑 `compare`，确认它能复用已保存的手动差异。
+提交前重跑 `compare`，用当前工作区重新生成并覆盖 `manual-edits.diff`，确认它捕获了全部待提交的手动改动。
 对 `documents` 中尚未被 Git 跟踪的路径，先逐条执行 `git --literal-pathspecs add -- <路径>`。
-再用 `git --literal-pathspecs commit --only -m "<提交说明>" -- <路径>` 生成单父提交。
-每条路径单独传给 Git，从而保留工作区已有的其他暂存内容。提交后取完整 SHA，并运行：
+把待提交路径逐行写入 `<wenlab>/.tmp/` 下的临时文件。
+再用一条 `git --literal-pathspecs commit --only -m "<提交说明>" --pathspec-from-file="<该临时文件绝对路径>"` 生成单父提交。
+该命令只提交临时文件列出的路径，从而保留工作区已有的其他暂存内容。提交后取完整 SHA，并运行：
 
 ```text
 node "<wenlab>/src/review-revision.mjs" verify "<完整 SHA>"

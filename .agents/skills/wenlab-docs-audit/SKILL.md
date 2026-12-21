@@ -239,8 +239,7 @@ node "<wenlab>/src/review-evidence.mjs" prepare
 node "<wenlab>/src/review-evidence.mjs" capture --report "<原始报告绝对路径>" --context "<上下文 JSON 绝对路径>"
 ```
 
-`capture` 读取被审仓库的 `.wenlab/review-pointer.json`，在批次目录写入 `original.md`
-（原始报告逐字节保留）和 `work.md`（生成的工作稿，只含问题清单及人工字段），
+`capture` 读取被审仓库的 `.wenlab/review-pointer.json`，在批次目录写入 `original.md` 和 `work.md`，
 并把 `--context` 与目标仓库当前复核 commit SHA 写入 `audit-input.md` 的「执行记录」。
 相同原稿重复采集时复用；原稿不同时报错，不覆盖已保存版本。全部产物只落在输出目录内。
 `capture` 失败时，报告错误与退出码，不交付。
@@ -269,10 +268,9 @@ node "<wenlab>/src/review-evidence.mjs" validate
 
 ### 5.4 把工作稿交给人工
 
-1. 交接指针为被审仓库的 `.wenlab/review-pointer.json`（`prepare` 已覆盖写入，只含 `output`），
-   人工不指定也不交接指针路径。
+1. 交接指针为被审仓库的 `.wenlab/review-pointer.json`，人工不指定也不交接指针路径。
 2. 把批次目录里的 `work.md` 交给人工。人工在 `work.md` 的 `/*…*/` 占位处填写
-   「人工复核」（确认缺陷｜确认误报｜确认漏报｜证据不足｜范围外）与必要的「人工说明」；
+   「人工复核」与必要的「人工说明」；
    未获人工确认的项保持待处理。步骤 6 的下一步给出该文件链接，并提示继续填写。
 3. 人工填完工作稿后，回到[步骤 5.3](#53-核对并修复工作稿)运行 `validate`。退出码为 0 后本技能交付结束。
    `wenlab-docs-reconcile` 技能读取交接指针，按工作稿修订并交付基线差异。
